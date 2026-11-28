@@ -19,7 +19,14 @@ export default {
         lavender,
         gray: platinum,
         brand: { 50: lavender[100], 100: lavender[200], 200: lavender[300], 500: mocha[500], 600: mocha[600], 700: mocha[700], 800: mocha[800] },
-        blue: { 50: lavender[50], 100: lavender[200], 200: lavender[300], 500: mocha[400], 600: mocha[600], 700: mocha[700] },
+        // Complete blue-family overrides so no utility falls back to Tailwind's default blues.
+        blue: { 50: lavender[50], 100: lavender[100], 200: lavender[200], 300: lavender[300], 400: mocha[400], 500: mocha[400], 600: mocha[600], 700: mocha[700], 800: mocha[800], 900: mocha[900] },
+        cyan: { 50: lavender[50], 100: lavender[100], 200: lavender[200], 300: lavender[300], 400: lavender[500], 500: lavender[600], 600: lavender[700], 700: lavender[800], 800: lavender[900], 900: lavender[900] },
+        sky: { 50: lavender[50], 100: lavender[100], 200: lavender[200], 300: lavender[300], 400: lavender[400], 500: lavender[500], 600: lavender[600], 700: lavender[700], 800: lavender[800], 900: lavender[900] },
+        indigo: { 50: mocha[50], 100: mocha[100], 200: mocha[200], 300: mocha[300], 400: mocha[400], 500: mocha[500], 600: mocha[600], 700: mocha[700], 800: mocha[800], 900: mocha[900] },
+        violet: { 50: lavender[50], 100: lavender[100], 200: lavender[200], 300: lavender[300], 400: lavender[500], 500: lavender[600], 600: lavender[700], 700: lavender[800], 800: lavender[900], 900: lavender[900] },
+        purple: { 50: lavender[50], 100: lavender[100], 200: lavender[200], 300: lavender[300], 400: lavender[500], 500: lavender[600], 600: lavender[700], 700: lavender[800], 800: lavender[900], 900: lavender[900] },
+        slate: { 50: platinum[50], 100: platinum[100], 200: platinum[200], 300: platinum[300], 400: platinum[400], 500: platinum[500], 600: platinum[600], 700: platinum[700], 800: platinum[800], 900: platinum[900] },
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
