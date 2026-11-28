@@ -181,6 +181,16 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
       const values = JSON.parse(decrypt(valuesEnc, passFor(vm, id)));
 
       const save = async (patch) => { Object.assign(meta, patch); await driver.writeMeta(r, id, meta); };
+
+      // Re-sync the runner with the CURRENT backend code before executing. A runner left on the VM
+      // by an older prepare/code version may still carry obsolete arguments (e.g. the old dummy
+      // -BackendStatusEndpoint http://127.0.0.1:9/kubeforge-unused), which causes a guaranteed-failing
+      // callback and misleading "Unable to connect" warnings. This makes stale runners self-heal.
+      const built = entry.build(values);
+      await driver.putFile(r, id, driver.runnerName, driver.runner(id, entry, built), '0700');
+      const currentCommand = driver.describeCommand(id, entry, built);
+      if (meta.command !== currentCommand) await save({ command: currentCommand });
+
       const finish = async (state, message, extra = {}) => {
         await save({ state, ...extra });
         await driver.appendHistory(r, id, state, message);

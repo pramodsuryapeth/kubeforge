@@ -63,6 +63,14 @@ async function scenario(project, mode, expectState, expectFn) {
 }
 
 (async () => {
+  // Regression: an older catalog version passed a guaranteed-failing dummy callback
+  // (-BackendStatusEndpoint http://127.0.0.1:9/kubeforge-unused -ApiToken unused) to the
+  // Windows Docker script. The runner generated from current code must never contain it.
+  const dockerWinArgs = catalog.CATALOG.docker.windows.winArgs;
+  assert(!JSON.stringify(dockerWinArgs).includes('BackendStatusEndpoint'), 'Docker runner must not pass a backend callback');
+  assert(!JSON.stringify(dockerWinArgs).includes('127.0.0.1:9'), 'Docker runner must not pass the old dummy endpoint');
+  log('ok: Windows Docker runner has no stale backend callback argument');
+
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   const project = { id: 'p1', autoApproveRisky: false, vms: [{ name: 'vm1', ip: '127.0.0.1', port, credentialRef: 'c' }] };
