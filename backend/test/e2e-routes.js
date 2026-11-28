@@ -1,0 +1,232 @@
+/**
+ * HTTP-level test of the install + Kerberos routes (stub Project model, fake SSH server, real AI service not needed).
+ * Run:  node test/e2e-routes.js
+ */
+process.env.CREDENTIAL_ENCRYPTION_KEY = require('crypto').randomBytes(32).toString('hex');
+// real Docker script (only uploaded + decrypted-config checked, never executed) + a harmless stand-in for the Kerberos worker script
+const tmpScripts = '/tmp/kf-route-scripts';
+// Quote paths: the workspace directory may contain spaces or parentheses.
+const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+require('child_process').execSync(`rm -rf ${shellQuote(tmpScripts)} && mkdir -p ${shellQuote(tmpScripts)} && cp ${shellQuote(`${__dirname}/../scripts/linux/DockerInstallation.sh`)} ${shellQuote(`${__dirname}/fixtures/KerberosWorker.sh`)} ${shellQuote(`${__dirname}/fixtures/DockerUninstall.sh`)} ${shellQuote(tmpScripts)}/`);
+process.env.KF_SCRIPT_DIR = tmpScripts;
+const path = require('path');
+const fs = require('fs');
+const assert = require('assert');
+const { spawn, execSync } = require('child_process');
+const express = require('express');
+const { Server, utils } = require('ssh2');
+
+const stub = (rel, exports) => { const p = require.resolve(rel); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
+stub('../src/services/cryptoVault', { getCredential: async () => ({ username: 'tester', authType: 'password', secret: 'testpw', passphrase: null }) });
+const projects = {};
+stub('../src/models/Project', {
+  findById: async (id) => projects[id] || null,
+  findOne: async (q) => (projects[q._id] && String(projects[q._id].owner) === String(q.owner) ? projects[q._id] : null),
+});
+
+const hostKey = utils.generateKeyPairSync('ed25519').private;
+const env = { ...process.env, PATH: `${path.join(__dirname, 'fakebin')}:${process.env.PATH}` };
+const ssh = new Server({ hostKeys: [hostKey] }, (client) => {
+  client.on('authentication', (ctx) => (ctx.method === 'password' && ctx.password === 'testpw' ? ctx.accept() : ctx.reject()));
+  client.on('ready', () => client.on('session', (accept) => accept().on('exec', (ok, no, info) => {
+    const stream = ok(); const p = spawn('bash', ['-c', info.command], { env });
+    stream.pipe(p.stdin).on('error', () => {}); p.stdout.on('data', (d) => stream.write(d)); p.stderr.on('data', (d) => stream.stderr.write(d));
+    p.on('close', (c) => { stream.exit(c === null ? 1 : c); stream.end(); });
+  })));
+});
+
+const kerberos = require('../src/install/kerberos');
+const { derivePassphrase, encrypt } = require('../src/install/crypto');
+const pipelineRouter = require('../src/routes/pipeline');
+const router = require('../src/routes/install');
+const publicRouter = require('../src/routes/kerberosPublic');
+const app = express(); app.use(express.json());
+app.use('/api/kerberos', publicRouter); // token-protected, no session (as in server.js)
+app.use('/api', (req, res, next) => { req.user = { id: 'u1' }; next(); }); // stands in for requireAuth
+app.use('/api/projects', pipelineRouter);
+app.use('/api', router);
+app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message, details: err.details })); // eslint-disable-line no-unused-vars
+
+async function sse(url) {
+  const res = await fetch(url); const text = await res.text();
+  return text.split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  execSync('rm -rf /opt/kubeforge/docker /opt/kubeforge/kerberos /opt/kubeforge/nginx');
+  await new Promise((r) => ssh.listen(0, '127.0.0.1', r));
+  const sshPort = ssh.address().port;
+  const web = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const base = `http://127.0.0.1:${web.address().port}/api`;
+  const vm = (name, ip, os, role) => ({ name, ip, port: sshPort, credentialRef: 'c', os, role });
+  // Kerberos details were captured at project creation; the wizard should be able to reuse them
+  // without the user retyping the domain, DSRM password or backend URL.
+  const savedDsrm = encrypt('Passw0rd!Passw0rd', derivePassphrase('kerberos-dsrm:p1')).toString('base64');
+  const project = {
+    id: 'p1', owner: 'u1', autoApproveRisky: false, kerberos: null,
+    kerberosSetup: { domain_fqdn: 'corp.example.com', netbios_name: 'CORP', baseUrl: 'http://10.0.0.5:5000', dsrm: savedDsrm },
+    vms: [vm('dc01', '10.9.9.1', 'windows', 'DC'), vm('w1', '127.0.0.1', 'linux', 'Worker')],
+    markModified() {}, async save() {},
+  };
+  projects.p1 = project;
+  // A separate SSH-reachable project for the Software/Kerberos connection step tests.
+  const project2 = {
+    id: 'p2', owner: 'u1', type: 'software', status: 'Pending', vms: [vm('a', '127.0.0.1', 'linux'), vm('b', '127.0.0.1', 'linux')],
+    markModified() {}, async save() {},
+  };
+  projects.p2 = project2;
+  // Kerberos setup guard test: roles exist, but setup must refuse to run before discovery.
+  const project3 = {
+    id: 'p3', owner: 'u1', type: 'kerberos', status: 'Draft',
+    vms: [vm('dcx', '127.0.0.1', 'windows', 'DC'), vm('wx', '127.0.0.1', 'linux', 'Worker')],
+    kerberosSetup: { domain_fqdn: 'corp.example.com', netbios_name: 'CORP', baseUrl: 'http://10.0.0.5:5000' },
+    markModified() {}, async save() {},
+  };
+  projects.p3 = project3;
+
+  // Ticked hosts: only the named host is checked; the last result for other hosts survives.
+  let cev = await sse(`${base}/projects/p2/connection/check/stream?hosts=a`);
+  assert(cev.at(-1).type === 'done', JSON.stringify(cev));
+  assert.deepStrictEqual(Object.keys(cev.at(-1).project.connection), ['a']);
+  assert(cev.some((e) => e.type === 'log' && e.entry.host.startsWith('a ')));
+  assert(!cev.some((e) => e.type === 'log' && e.entry.host.startsWith('b ')));
+  cev = await sse(`${base}/projects/p2/connection/check/stream?hosts=b`);
+  assert.deepStrictEqual(Object.keys(cev.at(-1).project.connection).sort(), ['a', 'b']);
+  // No hosts ticked: all hosts are checked.
+  cev = await sse(`${base}/projects/p2/connection/check/stream`);
+  assert(cev.at(-1).type === 'done', JSON.stringify(cev));
+  assert.deepStrictEqual(Object.keys(cev.at(-1).project.connection).sort(), ['a', 'b']);
+  assert(Object.values(cev.at(-1).project.connection).every((c) => c.result === 'Connected'));
+  console.log('ok: connection check supports ticked hosts and all hosts');
+
+  // Kerberos discovery: OS-aware inspection feeds the same Discover step used by Kubernetes.
+  const dev = await sse(`${base}/projects/p2/kerberos/discovery/run/stream`);
+  assert(dev.at(-1).type === 'done', JSON.stringify(dev));
+  const discovery = dev.at(-1).project.discovery;
+  assert(Object.values(discovery).every((d) => d.connection === 'Connected'), JSON.stringify(discovery));
+  assert(discovery.a.osLabel && discovery.b.osLabel);
+  console.log('ok: Kerberos discovery inspects hosts and stores per-host results');
+
+  const sev = await sse(`${base}/projects/p3/kerberos/setup/start/stream`);
+  assert(sev.at(-1).type === 'error', JSON.stringify(sev));
+  assert(/Run Discover/.test(sev.at(-1).message), JSON.stringify(sev));
+  console.log('ok: Kerberos Start Setup requires discovery first');
+
+  // catalog
+  const cat = await (await fetch(`${base}/install/catalog`)).json();
+  assert.deepStrictEqual(cat.software.map((s) => s.id).sort(), ['docker', 'harbor', 'iis', 'kerberos', 'mysql', 'nginx', 'postgresql', 'tomcat', 'wildfly']);
+  assert(cat.software.every((s) => Array.isArray(s.fields)) && !JSON.stringify(cat).includes('build'));
+  console.log('ok: catalog served (9 entries, no server code leaked)');
+
+  // validation errors come back as 400 + details
+  let r = await fetch(`${base}/projects/p1/vms/w1/installations/tomcat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: { version: 'abc', instances: [{ name: 'a', port: 80 }], manager_user: 'x' } }) });
+  let body = await r.json();
+  assert.strictEqual(r.status, 400); assert(body.details.length >= 2, JSON.stringify(body));
+  console.log('ok: invalid Tomcat form rejected:', body.details.join(' | '));
+
+  // unknown VM -> 404
+  r = await fetch(`${base}/projects/p1/vms/nope/installations/docker`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: { storage_mb: 100 } }) });
+  assert.strictEqual(r.status, 404);
+
+  // prepare a real catalog entry (Docker) -> files land on the "VM", encrypted
+  r = await fetch(`${base}/projects/p1/vms/w1/installations/docker`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: { storage_mb: 100 } }) });
+  assert.strictEqual(r.status, 201);
+  assert(execSync('ls /opt/kubeforge/docker /opt/kubeforge/docker/config').toString().includes('worker-config.json.enc'));
+  console.log('ok: Docker prepared; encrypted config on the host');
+
+  // Check Connection is the only trigger that reads the host; it saves the snapshot on the project.
+  const cev1 = await sse(`${base}/projects/p1/connection/check/stream?hosts=w1`);
+  assert(cev1.at(-1).type === 'done' && cev1.at(-1).project.hostStatus.w1.installations.some((i) => i.software === 'docker'), JSON.stringify(cev1));
+  assert.strictEqual(cev1.at(-1).project.hostStatus.w1.reachable, true);
+  console.log('ok: Check Connection saved the host snapshot on the project');
+
+  // details now come from the saved snapshot, not from a fresh host call
+  const det = await (await fetch(`${base}/projects/p1/vms/w1/installations/docker`)).json();
+  assert.deepStrictEqual(det.config, { docker: { install: true, storage_required_bytes: 100 * 1024 * 1024, symlink: { enabled: false, source_path: '', link_path: '' } } });
+  console.log('ok: saved host details include the decrypted config');
+
+  // overview reads that saved snapshot — no host contact
+  const ov = await (await fetch(`${base}/projects/p1/installations`)).json();
+  assert(ov.find((x) => x.vm === 'w1').installations.some((i) => i.software === 'docker' && i.meta.state === 'prepared'));
+  console.log('ok: overview lists prepared install per VM');
+
+  // The same host in a Kubernetes project must not expose software installation details.
+  projects.p4 = {
+    id: 'p4', owner: 'u1', type: 'kubernetes', status: 'Draft', vms: [vm('w1', '127.0.0.1', 'linux')],
+    markModified() {}, async save() {},
+  };
+  const kov = await (await fetch(`${base}/projects/p4/vms/w1/installations`)).json();
+  assert.deepStrictEqual(kov.installations, []);
+  let kev = await sse(`${base}/projects/p4/vms/w1/installations/docker/uninstall`);
+  assert(kev.some((e) => e.type === 'error' && /kubernetes project/.test(e.message)), JSON.stringify(kev));
+  console.log('ok: a shared host shows no software installs in a Kubernetes project');
+
+  // Uninstall is refused until this exact software has completed on this host.
+  let uev = await sse(`${base}/projects/p1/vms/w1/installations/docker/uninstall`);
+  assert(uev.some((e) => e.type === 'error' && /completed/.test(e.message)), JSON.stringify(uev));
+  console.log('ok: uninstall refused for a prepared (not completed) install');
+
+  // A completed Docker install can be uninstalled with its matching script, even though
+  // the uninstaller deletes its own state directory while the runner is still active.
+  const metaPath = '/opt/kubeforge/docker/meta.json';
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  fs.writeFileSync(metaPath, JSON.stringify({ ...meta, state: 'completed' }, null, 2));
+  fs.rmSync('/tmp/kf-route-uninstall-marker', { force: true });
+  uev = await sse(`${base}/projects/p1/vms/w1/installations/docker/uninstall`);
+  assert(uev.at(-1).type === 'done' && uev.at(-1).result.state === 'uninstalled', JSON.stringify(uev));
+  assert(fs.readFileSync('/tmp/kf-route-uninstall-marker', 'utf8').includes('uninstall config:'));
+  assert(!fs.existsSync(metaPath));
+  console.log('ok: matching uninstaller ran for a completed install');
+
+  // ---- Kerberos
+  // Role selection must drive the DC dropdown: a Worker host cannot be the DC.
+  r = await fetch(`${base}/projects/p1/kerberos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dcVm: 'w1', workers: ['dc01'] }) });
+  body = await r.json();
+  assert.strictEqual(r.status, 400, JSON.stringify(body));
+  assert(body.details.some((d) => d.includes('DC role')) && body.details.some((d) => d.includes('Worker role')), JSON.stringify(body));
+  console.log('ok: Kerberos rejects a non-DC domain controller and non-Worker workers');
+
+  // Domain, NetBIOS, DSRM password and backend URL come from the creation-time setup.
+  r = await fetch(`${base}/projects/p1/kerberos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dcVm: 'dc01', workers: ['w1'] }) });
+  body = await r.json();
+  assert.strictEqual(r.status, 201, JSON.stringify(body)); assert(!('dsrm' in body));
+  assert(body.endpoints.config.endsWith('/api/kerberos/config?project=p1'));
+  console.log('ok: Kerberos prepared from saved setup, endpoints =', body.endpoints.config, '|', body.endpoints.ready);
+  const tok = kerberos.tokenFor('p1');
+
+  assert.strictEqual((await fetch(`${base}/kerberos/config?project=p1`)).status, 401);
+  assert.strictEqual((await fetch(`${base}/kerberos/config?project=p1`, { headers: { Authorization: 'Bearer wrong' } })).status, 401);
+  assert.strictEqual((await fetch(`${base}/kerberos/config?project=nope`, { headers: { Authorization: `Bearer ${tok}` } })).status, 401);
+  const cfg = await (await fetch(`${base}/kerberos/config?project=p1`, { headers: { Authorization: `Bearer ${tok}` } })).json();
+  assert(cfg.domain_fqdn === 'corp.example.com' && cfg.netbios_name === 'CORP' && cfg.dsrm_password === 'Passw0rd!Passw0rd');
+  assert(cfg.workers[0].ip === '127.0.0.1' && cfg.workers[0].os === 'linux' && cfg.workers[0].destination === '/opt/kubeforge/kerberos/config/worker-config.enc');
+  assert(Buffer.from(cfg.config_package, 'base64').subarray(0, 8).toString() === 'Salted__');
+  console.log('ok: DC config endpoint: token enforced, shape matches kerberos-dc-setup.ps1 (domain_fqdn, netbios_name, workers[], config_package)');
+
+  // DC "copies" the package to the worker, then signals ready
+  execSync(`mkdir -p /opt/kubeforge/kerberos/config && printf '%s' '${cfg.config_package}' | base64 -d > /opt/kubeforge/kerberos/config/worker-config.enc`);
+  r = await fetch(`${base}/kerberos/worker-ready?project=p1`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: JSON.stringify({ 'dc info file transfer host': '127.0.0.1' }) });
+  assert.strictEqual(r.status, 202);
+  assert.strictEqual((await fetch(`${base}/kerberos/worker-ready?project=p1`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: JSON.stringify({ 'dc info file transfer host': '6.6.6.6' }) })).status, 404);
+  let state = '';
+  for (let i = 0; i < 30 && state !== 'completed'; i++) {
+    await sleep(500);
+    const row = await (await fetch(`${base}/projects/p1/vms/w1/installations`)).json();
+    state = (row.installations.find((x) => x.software === 'kerberos') || {}).meta?.state || '';
+  }
+  assert.strictEqual(state, 'completed');
+  // reveal=1 is the explicit live read; ordinary details stay on the saved snapshot.
+  const wd = await (await fetch(`${base}/projects/p1/vms/w1/installations/kerberos?reveal=1`)).json();
+  assert(wd.status && wd.status.status === 'READY_FOR_BACKEND_EXECUTION' && wd.history.some((h) => h.type === 'completed'));
+  console.log('ok: worker-ready signal -> backend connected to the worker VM and ran the worker script (state=completed, status.json read back)');
+
+  // SSE route end-to-end on a fixture-free path: re-run docker's route must stream and end with exactly one terminal event
+  const ev = await sse(`${base}/projects/p1/vms/w1/installations/kerberos/run`);
+  assert(ev.filter((e) => e.type === 'done' || e.type === 'error').length === 1 && ev.at(-1).type === 'done');
+  console.log('ok: SSE run route streams and ends with a single done event');
+
+  execSync('rm -rf /opt/kubeforge/docker /opt/kubeforge/kerberos');
+  ssh.close(); web.close();
+  console.log('\nROUTE TESTS PASSED'); process.exit(0);
+})().catch((e) => { console.error('\nROUTE TEST FAILED:', e); process.exit(1); });

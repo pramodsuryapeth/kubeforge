@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+CONFIG="${1:-/opt/kubeforge/tomcat/config/worker-config.json}"
+ROOT="/opt/kubeforge/tomcat"
+LOG_DIR="$ROOT/logs"
+AUDIT_DIR="$ROOT/audit"
+STATUS_DIR="$ROOT/status"
+mkdir -p "$LOG_DIR" "$AUDIT_DIR" "$STATUS_DIR"
+LOG="$LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log"
+AUDIT="$AUDIT_DIR/audit-$(date +%Y%m%d-%H%M%S).jsonl"
+STATUS="$STATUS_DIR/status.json"
+exec > >(tee -a "$LOG") 2>&1
+
+log(){ echo "[$(date -Is)] [$1] $2"; }
+audit(){
+  python3 - "$1" "$2" "$3" <<'PY' >> "$AUDIT"
+import json,sys,datetime
+print(json.dumps({"time":datetime.datetime.now(datetime.timezone.utc).isoformat(),"step":sys.argv[1],"result":sys.argv[2],"detail":sys.argv[3]},ensure_ascii=False))
+PY
+}
+fail(){ log ERROR "$*"; audit execution FAILED "$*"; write_status failed "$*"; exit 1; }
+run(){ "$@"; local rc=$?; audit "$(printf '%q ' "$@")" "$([ "$rc" -eq 0 ] && echo success || echo failed)" "exit=$rc"; return "$rc"; }
+write_status(){
+  local state="$1" message="$2"
+  python3 - "$STATUS" "$state" "$message" <<'PY'
+import json,sys,datetime
+p,state,msg=sys.argv[1:]
+with open(p,'w') as f: json.dump({"status":state,"message":msg,"updated_at":datetime.datetime.now(datetime.timezone.utc).isoformat()},f,indent=2)
+PY
+}
+[[ $EUID -eq 0 ]] || fail "Run as root or through sudo."
+command -v python3 >/dev/null || fail "python3 is required."
+[[ -f "$CONFIG" ]] || fail "Configuration file not found: $CONFIG"
+cfg="$(cat "$CONFIG")"
+get(){ python3 - "$cfg" "$1" <<'PY'
+import json,sys
+d=json.loads(sys.argv[1])
+v=d
+for k in sys.argv[2].split('.'): v=v.get(k,{}) if isinstance(v,dict) else {}
+if isinstance(v,dict) and not v: print("")
+elif isinstance(v,(dict,list)): print(json.dumps(v))
+elif v is not None: print(v)
+PY
+}
+TOMCAT_VERSION="$(get tomcat.version)"
+INSTALL_ROOT="$(get tomcat.install_root)"
+[[ -n "$TOMCAT_VERSION" && "$TOMCAT_VERSION" != "null" ]] || fail "tomcat.version is required."
+[[ -n "$INSTALL_ROOT" && "$INSTALL_ROOT" != "null" ]] || INSTALL_ROOT="/opt"
+STORAGE_REQUIRED="$(get tomcat.storage_required_bytes)"
+[[ "$STORAGE_REQUIRED" =~ ^[0-9]+$ ]] || STORAGE_REQUIRED=0
+DATA_REQUIRED="$(get tomcat.data_storage_required_bytes)"
+[[ "$DATA_REQUIRED" =~ ^[0-9]+$ ]] || DATA_REQUIRED=0
+ALLOW_REMOTE="$(get tomcat.firewall.allow_remote)"; ALLOW_REMOTE="${ALLOW_REMOTE,,}"
+MANAGER_USER="$(get tomcat.manager.username)"
+MANAGER_PASSWORD_ENV="$(get tomcat.manager.password_env)"
+MANAGER_PASSWORD="${!MANAGER_PASSWORD_ENV:-}"
+BACKEND_ENDPOINT_ENV="$(get backend.endpoint_env)"
+BACKEND_TOKEN_ENV="$(get backend.token_env)"
+BACKEND_ENDPOINT="${!BACKEND_ENDPOINT_ENV:-}"
+BACKEND_TOKEN="${!BACKEND_TOKEN_ENV:-}"
+
+mkdir -p "$INSTALL_ROOT"
+free_bytes="$(df -PB1 "$INSTALL_ROOT" | awk 'NR==2{print $4}')"
+required_with_headroom=$(( STORAGE_REQUIRED + STORAGE_REQUIRED / 5 ))
+(( free_bytes >= required_with_headroom )) || fail "Insufficient free space: need ${required_with_headroom} bytes including 20% headroom."
+if [[ "$DATA_REQUIRED" -gt 0 ]]; then
+  data_root="$(get tomcat.data_root)"
+  [[ -n "$data_root" && "$data_root" != "null" ]] || fail "tomcat.data_root required when data_storage_required_bytes is set."
+  mkdir -p "$data_root"
+  data_free="$(df -PB1 "$data_root" | awk 'NR==2{print $4}')"
+  (( data_free >= DATA_REQUIRED + DATA_REQUIRED/5 )) || fail "Insufficient data volume space."
+fi
+
+command -v systemctl >/dev/null || fail "systemd is required."
+REQUIRED_JAVA="$(get tomcat.java_required_major)"
+[[ "$REQUIRED_JAVA" =~ ^[0-9]+$ ]] || REQUIRED_JAVA=17
+if ! command -v java >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    run apt-get update || fail "apt metadata update failed."
+    run apt-get install -y "openjdk-${REQUIRED_JAVA}-jdk" || fail "Java package installation failed."
+  elif command -v dnf >/dev/null 2>&1; then
+    run dnf install -y "java-${REQUIRED_JAVA}-openjdk-devel" || fail "Java package installation failed."
+  elif command -v yum >/dev/null 2>&1; then
+    run yum install -y "java-${REQUIRED_JAVA}-openjdk-devel" || fail "Java package installation failed."
+  else
+    fail "Java is missing and no supported package manager (apt/dnf/yum) was found."
+  fi
+fi
+JAVA_BIN="$(readlink -f "$(command -v java)")"
+JAVA_HOME="$(dirname "$(dirname "$JAVA_BIN")")"
+JAVA_VERSION_RAW="$(java -version 2>&1 | sed -n '1s/.*version "\([^"]*\)".*/\1/p')"
+JAVA_VERSION="${JAVA_VERSION_RAW%%.*}"
+if [[ "$JAVA_VERSION_RAW" == 1.* ]]; then JAVA_VERSION="$(echo "$JAVA_VERSION_RAW" | cut -d. -f2)"; fi
+[[ "$JAVA_VERSION" =~ ^[0-9]+$ ]] || fail "Could not determine Java version."
+if (( JAVA_VERSION < REQUIRED_JAVA )); then
+  fail "Java $JAVA_VERSION is below required Java $REQUIRED_JAVA. Install the required major version and rerun."
+fi
+
+# Tomcat archive URL is derived from the selected major/minor branch.
+case "$TOMCAT_VERSION" in
+  11.*) BRANCH=tomcat-11 ;;
+  10.1.*|10.0.*) BRANCH=tomcat-10 ;;
+  9.*) BRANCH=tomcat-9 ;;
+  8.5.*|8.0.*) BRANCH=tomcat-8 ;;
+  *) fail "Unsupported Tomcat version branch: $TOMCAT_VERSION" ;;
+esac
+ARCHIVE="apache-tomcat-${TOMCAT_VERSION}.tar.gz"
+URL="https://archive.apache.org/dist/tomcat/${BRANCH}/v${TOMCAT_VERSION}/bin/${ARCHIVE}"
+SHARED_HOME="$INSTALL_ROOT/apache-tomcat-${TOMCAT_VERSION}"
+if [[ ! -x "$SHARED_HOME/bin/catalina.sh" ]]; then
+  tmp="$(mktemp)"
+  log INFO "Downloading $URL"
+  curl -fL "$URL" -o "$tmp" || fail "Tomcat download failed."
+  # Verify SHA512 when Apache publishes the checksum; fail closed on mismatch.
+  if curl -fsSL "${URL}.sha512" -o "${tmp}.sha512"; then
+    expected="$(awk '{print tolower($1); exit}' "${tmp}.sha512")"
+    actual="$(sha512sum "$tmp" | awk '{print tolower($1)}')"
+    [[ "$expected" == "$actual" ]] || fail "Tomcat SHA512 checksum mismatch."
+  else
+    log WARN "SHA512 checksum unavailable; continuing with HTTPS download."
+  fi
+  tar -xzf "$tmp" -C "$INSTALL_ROOT" || fail "Tomcat extraction failed."
+  rm -f "$tmp" "${tmp}.sha512"
+  audit download_extract success "$TOMCAT_VERSION"
+else
+  log INFO "Tomcat binaries already exist; skipping download."
+  audit download_extract skipped "Existing $SHARED_HOME"
+fi
+
+# Ensure service account exists without changing an existing account.
+if ! id tomcat >/dev/null 2>&1; then
+  useradd --system --home-dir "$SHARED_HOME" --shell /usr/sbin/nologin tomcat
+  audit tomcat_user success created
+else
+  log INFO "tomcat service account already exists."
+  audit tomcat_user skipped exists
+fi
+
+instances="$(get tomcat.instances)"
+python3 - "$instances" <<'PY' || fail "Invalid tomcat.instances configuration."
+import json,sys
+items=json.loads(sys.argv[1])
+if not isinstance(items,list) or not items: raise SystemExit("tomcat.instances must be a non-empty array")
+ports=[]
+names=set()
+for x in items:
+    n=x.get("name"); p=x.get("port")
+    if not n or not isinstance(p,int) or p<1024 or p>65535: raise SystemExit("Each instance needs name and valid TCP port")
+    if n in names or p in ports: raise SystemExit("Instance names and ports must be unique")
+    names.add(n); ports.append(p)
+PY
+while IFS= read -r inst; do
+  name="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["name"])' "$inst")"
+  port="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["port"])' "$inst")"
+  base_dir="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1]).get("base_dir",""))' "$inst")"
+  [[ -n "$base_dir" ]] || base_dir="$INSTALL_ROOT/tomcat-instances/$name"
+  service="tomcat-${name}.service"
+  mkdir -p "$base_dir"/{conf,logs,temp,webapps,work}
+  if [[ -f "$base_dir/conf/server.xml" ]]; then
+    log INFO "Instance $name already has server.xml; preserving it."
+  else
+    cp -a "$SHARED_HOME/conf/." "$base_dir/conf/"
+    python3 - "$base_dir/conf/server.xml" "$port" <<'PYXML'
+import sys, xml.etree.ElementTree as ET
+path, port = sys.argv[1], int(sys.argv[2])
+tree = ET.parse(path)
+root = tree.getroot()
+connectors = root.findall(".//Connector")
+if not connectors:
+    raise SystemExit("No Tomcat Connector found in server.xml")
+connectors[0].set("port", str(port))
+server = root if root.tag == "Server" else root.find(".//Server")
+if server is not None and server.get("port", "").isdigit():
+    server.set("port", str(port + 1))
+for connector in connectors:
+    if connector.get("redirectPort") == "8443":
+        connector.set("redirectPort", str(port + 2))
+tree.write(path, encoding="UTF-8", xml_declaration=True)
+PYXML
+  fi
+  if [[ ! -f "$base_dir/conf/tomcat-users.xml" ]]; then cp "$SHARED_HOME/conf/tomcat-users.xml" "$base_dir/conf/"; fi
+  if [[ -n "$MANAGER_USER" && -n "$MANAGER_PASSWORD" ]]; then
+    # Build the XML with an XML library: sed interpolation breaks on passwords
+    # containing &, \, # or quotes, and does not XML-escape special characters.
+    python3 - "$base_dir/conf/tomcat-users.xml" "$MANAGER_USER" "$MANAGER_PASSWORD" <<'PYXML'
+import sys, xml.etree.ElementTree as ET
+path, user, password = sys.argv[1], sys.argv[2], sys.argv[3]
+tree = ET.parse(path)
+root = tree.getroot()
+if not any(node.get("username") == user for node in root.findall("user")):
+    ET.SubElement(root, "user", {
+        "username": user,
+        "password": password,
+        "roles": "manager-gui,manager-script,manager-status",
+    })
+tree.write(path, encoding="UTF-8", xml_declaration=True)
+PYXML
+  fi
+  chown -R tomcat:tomcat "$base_dir" "$SHARED_HOME"
+  cat > "/etc/systemd/system/$service" <<EOF
+[Unit]
+Description=Apache Tomcat instance $name
+After=network.target
+
+[Service]
+Type=forking
+User=tomcat
+Group=tomcat
+Environment=JAVA_HOME=$JAVA_HOME
+Environment=CATALINA_HOME=$SHARED_HOME
+Environment=CATALINA_BASE=$base_dir
+Environment=CATALINA_PID=$base_dir/temp/tomcat.pid
+ExecStart=$SHARED_HOME/bin/startup.sh
+ExecStop=$SHARED_HOME/bin/shutdown.sh
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable "$service"
+  if systemctl is-active --quiet "$service"; then
+    log INFO "$service already active; restarting to apply configuration."
+    systemctl restart "$service"
+  else
+    systemctl start "$service"
+  fi
+  for _ in $(seq 1 45); do
+    if ss -ltn 2>/dev/null | grep -q ":${port}[[:space:]]"; then break; fi
+    sleep 2
+  done
+  ss -ltn 2>/dev/null | grep -q ":${port}[[:space:]]" || fail "$service did not listen on port $port."
+  audit "instance_$name" success "service=$service port=$port base=$base_dir"
+  log PASS "Instance $name is running on port $port."
+done < <(python3 -c 'import json,sys;[print(json.dumps(x)) for x in json.loads(sys.argv[1])]' "$instances")
+
+# Symlink configuration is optional and entirely config-driven.
+symlink_source="$(get tomcat.symlink.source_path)"
+symlink_link="$(get tomcat.symlink.link_path)"
+if [[ -n "$symlink_source" && "$symlink_source" != "null" && -n "$symlink_link" && "$symlink_link" != "null" ]]; then
+  [[ -e "$symlink_source" ]] || fail "Symlink source does not exist: $symlink_source"
+  if [[ -L "$symlink_link" && "$(readlink -f "$symlink_link")" == "$(readlink -f "$symlink_source")" ]]; then
+    log INFO "Correct symlink already exists; skipping."
+    audit symlink skipped already_correct
+  elif [[ -e "$symlink_link" || -L "$symlink_link" ]]; then
+    fail "Symlink destination exists and is not the requested link: $symlink_link"
+  else
+    mkdir -p "$(dirname "$symlink_link")"
+    ln -s "$symlink_source" "$symlink_link"
+    audit symlink success "$symlink_link -> $symlink_source"
+  fi
+elif [[ -n "$symlink_source" || -n "$symlink_link" ]]; then
+  fail "Both symlink.source_path and symlink.link_path must be supplied together."
+fi
+
+# Only add the required instance port when remote access is explicitly requested and firewall is active.
+if [[ "$ALLOW_REMOTE" == "true" ]]; then
+  while IFS= read -r port; do
+    if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+      if ! firewall-cmd --query-port="${port}/tcp" >/dev/null 2>&1; then firewall-cmd --permanent --add-port="${port}/tcp" && firewall-cmd --reload; fi
+    elif command -v ufw >/dev/null 2>&1 && ufw status | grep -q 'Status: active'; then
+      if ! ufw status | grep -qE "^${port}/tcp[[:space:]]+ALLOW"; then ufw allow "${port}/tcp"; fi
+    else
+      log INFO "No active supported firewall detected; no rule added."
+    fi
+    audit firewall success "port=$port remote=$ALLOW_REMOTE"
+  done < <(python3 -c 'import json,sys;[print(x["port"]) for x in json.loads(sys.argv[1])]' "$instances")
+else
+  log INFO "Remote access disabled; firewall unchanged."
+  audit firewall skipped remote_disabled
+fi
+
+write_status success "Tomcat $TOMCAT_VERSION installation validated."
+log PASS "Tomcat installation completed."
+if [[ -n "$BACKEND_ENDPOINT" ]]; then
+  payload="$(python3 - "$TOMCAT_VERSION" "$instances" <<'PY'
+import json,sys
+print(json.dumps({"status":"completed","software":"Tomcat","version":sys.argv[1],"instances":[{"name":x["name"],"port":x["port"]} for x in json.loads(sys.argv[2])]}))
+PY
+)"
+  curl -fsS -X POST "$BACKEND_ENDPOINT" -H "Content-Type: application/json" ${BACKEND_TOKEN:+-H "Authorization: Bearer $BACKEND_TOKEN"} -d "$payload" >/dev/null || log WARN "Backend completion callback failed; local status is retained."
+fi

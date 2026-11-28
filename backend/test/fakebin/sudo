@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Test shim for `sudo -S -p '' <cmd...>`: consumes the password line from stdin like real sudo, then runs the command.
+[[ "$1" == "-S" ]] && shift
+[[ "$1" == "-p" ]] && shift 2
+IFS= read -r pw
+[[ "$pw" == "testpw" ]] || { echo "sudo: incorrect password" >&2; exit 1; }
+exec "$@"

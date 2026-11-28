@@ -1,0 +1,462 @@
+/**
+ * Shared repair harness for every KubeForge setup flow.
+ *
+ * Kubernetes preflight/provisioning, software installs and Kerberos setup all
+ * fail in different places, but they all need the same discipline:
+ *
+ *   normalise failure -> investigate -> collect fresh evidence -> retrieve a
+ *   known diagnosis -> calibrate/safety-gate it -> apply the fix -> VERIFY it
+ *   -> feed only the verified outcome back into retrieval ranking.
+ *
+ * The harness owns that sequence. Flow-specific code only supplies how to
+ * apply a fix and how to verify that the host really recovered. No LLM, no
+ * hidden agent, no background monitoring; it runs only after a real failure.
+ */
+const aiClient = require('./aiClient');
+const { evaluateSafety } = require('./safetyEngine');
+const { collectDynamicEvidence } = require('./evidenceEngine');
+const { investigate, extractSignatures } = require('./failureInvestigator');
+const { selectProbes } = require('./evidenceCatalog');
+
+const DEFAULT_MAX_ATTEMPTS = 3;
+const MIN_ADAPTIVE_CONFIDENCE = 0.62;
+const MAX_ADAPTIVE_PROBES = 2;
+const noop = () => {};
+
+function emitStep(emit, message) {
+  if (emit) emit({ type: 'step', message });
+}
+
+function appendText(base, extra) {
+  return [base, extra].filter(Boolean).join('\n').slice(0, 4000);
+}
+
+function uniqueEvidence(items) {
+  const seen = new Set();
+  return (items || []).filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const key = JSON.stringify([item.command, item.stdout, item.stderr, item.exit_code]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 16);
+}
+
+function normalizeEntries(entries) {
+  return (Array.isArray(entries) ? entries : []).map((entry) => ({
+    ...entry,
+    success: entry && entry.success !== false && (entry.exitCode === undefined || entry.exitCode === 0),
+  }));
+}
+
+function failedEntryLines(entries) {
+  return (entries || [])
+    .filter((entry) => entry && !entry.success)
+    .map((entry) => [entry.command, entry.stderr, entry.stdout, entry.note].filter(Boolean).join(' '))
+    .filter(Boolean);
+}
+
+function hasExecutableFix(diagnosis) {
+  return (diagnosis && diagnosis.remediation_plan || []).some((step) => step && step.command && String(step.command).trim());
+}
+
+function manualNote(diagnosis) {
+  const plan = (diagnosis && diagnosis.remediation_plan) || [];
+  return plan.map((step) => step && step.description).filter(Boolean).join('; ')
+    || 'No automated fix is known for this failure';
+}
+
+/** Records an outcome only when there is a real knowledge entry to credit. Best-effort by design. */
+async function recordOutcome(diagnosis, success, details = {}) {
+  if (!diagnosis || !diagnosis.matched_id) return false;
+  return aiClient.reportOutcome({
+    matchedId: diagnosis.matched_id,
+    success: Boolean(success),
+    case: details.verifiedCase || null,
+  });
+}
+
+// The per-VM host drawer shows "what failed and which command fixed it". This
+// is a compact ring buffer, not an audit log: no stdout, no credentials, and a
+// hard cap on both entries and string lengths so a large fleet stays cheap.
+const MAX_VM_REPAIR_HISTORY = 5;
+const MAX_HISTORY_COMMAND_LENGTH = 240;
+const MAX_HISTORY_TEXT_LENGTH = 200;
+
+const clipHistory = (value, limit = MAX_HISTORY_TEXT_LENGTH) => String(value === undefined || value === null ? '' : value).slice(0, limit);
+
+function caseContext(project, vmName, stage, issue = {}, currentState, desiredState) {
+  const vm = (project && project.vms || []).find((v) => v.name === vmName);
+  const discovered = currentState || (project && project.discovery && project.discovery[vmName]) || {};
+  const desired = desiredState || (project && project.desiredState) || {};
+  return {
+    os: (vm && vm.os) || discovered.os || 'linux',
+    distro: clipHistory(discovered.distro || discovered.os_release || desired.distro || (vm && vm.os), 80),
+    cni: clipHistory(desired.cni || discovered.cni, 60),
+    method: clipHistory(desired.provisioningMethod || desired.method || issue.method, 60),
+    stage: clipHistory(stage || issue.stage, 60),
+    software: clipHistory(issue.software || issue.softwareName || desired.software, 80),
+  };
+}
+
+function verifiedCommands(entries) {
+  return (entries || [])
+    .filter((entry) => entry && entry.command && entry.success !== false && (entry.exitCode === undefined || entry.exitCode === 0 || entry.exit_code === 0))
+    .map((entry) => ({
+      command: clipHistory(entry.command, MAX_HISTORY_COMMAND_LENGTH),
+      exitCode: Number.isFinite(Number(entry.exitCode ?? entry.exit_code)) ? Number(entry.exitCode ?? entry.exit_code) : 0,
+    }))
+    .slice(0, 4);
+}
+
+/**
+ * Builds the sanitized payload promoted into the AI service's local case
+ * library. It contains no stdout, credentials, or full command output.
+ */
+function buildVerifiedCase(project, vmName, {
+  issue = {}, investigation = {}, diagnosis = {}, entries = [], stage = 'repair',
+  currentState, desiredState,
+} = {}) {
+  const commands = verifiedCommands(entries);
+  if (!commands.length || !diagnosis.matched_id) return null;
+  const signature = investigation.fingerprint
+    || (investigation.signatures || [])[0]
+    || issue.output
+    || issue.description
+    || issue.key;
+  return {
+    signature: clipHistory(signature, MAX_HISTORY_TEXT_LENGTH),
+    failure: clipHistory((investigation.signatures || [])[0] || issue.label || issue.description || issue.key),
+    rootCause: clipHistory(diagnosis.root_cause),
+    riskLevel: ['low', 'medium', 'high'].includes(diagnosis.risk_level) ? diagnosis.risk_level : 'medium',
+    context: caseContext(project, vmName, stage, issue, currentState, desiredState),
+    commands: commands.map((item) => item.command),
+  };
+}
+
+/**
+ * Persists only fixes that were VERIFIED by the caller (re-run check, install
+ * success, etc.). Call this after verification succeeds, never just because a
+ * command exited 0.
+ */
+function rememberVerifiedFix(project, vmName, {
+  issue = {}, investigation = {}, diagnosis = {}, entries = [], stage = 'repair', verification,
+} = {}) {
+  const vm = (project && project.vms || []).find((v) => v.name === vmName);
+  if (!vm) return false;
+
+  const commands = verifiedCommands(entries);
+  if (!commands.length) return false;
+
+  const signature = (investigation.signatures || [])[0] || issue.output || issue.description;
+  vm.repairHistory = [
+    ...(vm.repairHistory || []),
+    {
+      at: new Date().toISOString(),
+      phase: clipHistory(stage, 80),
+      issueKey: investigation.key || issue.key || null,
+      label: investigation.label || issue.label || null,
+      failure: clipHistory(signature),
+      matchedId: diagnosis.matched_id || null,
+      rootCause: clipHistory(diagnosis.root_cause),
+      confidence: Number.isFinite(Number(diagnosis.confidence)) ? Number(diagnosis.confidence) : null,
+      commands,
+      verified: verification ? Boolean(verification.success) : true,
+    },
+  ].slice(-MAX_VM_REPAIR_HISTORY);
+  return true;
+}
+
+/** Investigation + evidence + retrieval + safety, without executing anything. */
+async function diagnoseFailure({
+  project,
+  vmName,
+  os = 'linux',
+  issue = {},
+  evidence = [],
+  currentState,
+  desiredState,
+  emit,
+  stage = 'repair',
+  enableAdaptiveProbes = true,
+}) {
+  const investigation = investigate({ ...issue, vmName, os });
+  emitStep(emit, `[${stage}] Investigating failure${investigation.key ? ` as ${investigation.key}` : ''}${investigation.signatures.length ? `: ${investigation.signatures.slice(0, 2).join(' | ')}` : ''}`);
+
+  let dynamicEvidence = [];
+  if (investigation.evidenceCommands.length) {
+    const vm = (project.vms || []).find((v) => v.name === vmName);
+    dynamicEvidence = await collectDynamicEvidence({
+      project,
+      vmName,
+      os: (vm && vm.os) || os,
+      commands: investigation.evidenceCommands,
+    });
+  }
+  let allEvidence = uniqueEvidence([
+    ...(evidence || []),
+    ...dynamicEvidence,
+  ]);
+  const context = caseContext(project, vmName, stage, issue, currentState, desiredState);
+  const aiIssue = {
+    ...issue,
+    key: investigation.key || issue.key,
+    label: investigation.label || issue.label,
+    description: appendText(issue.description, investigation.signatures.slice(0, 4).join('\n')),
+  };
+
+  const askAI = (items) => aiClient.diagnose({
+    vmName,
+    os,
+    currentState: currentState || (project.discovery && project.discovery[vmName]) || {},
+    desiredState: desiredState || project.desiredState || {},
+    issue: aiIssue,
+    evidence: items,
+    signatures: investigation.signatures,
+    suggestedIssueKey: investigation.key,
+    context,
+    stage,
+  });
+
+  let diagnosis;
+  try {
+    diagnosis = await askAI(allEvidence);
+
+    // One bounded adaptive round: a weak first diagnosis means the initial
+    // playbook evidence was not decisive. Choose only read-only probes that
+    // fit the failure, collect them, then retrieve again with the richer
+    // evidence. This stays inside the same harness; no fix is attempted yet.
+    const weak = diagnosis.abstained || Number(diagnosis.confidence || 0) < MIN_ADAPTIVE_CONFIDENCE;
+    if (weak && enableAdaptiveProbes !== false) {
+      const probes = selectProbes({
+        investigation,
+        issue: aiIssue,
+        context,
+        evidence: allEvidence,
+        limit: MAX_ADAPTIVE_PROBES,
+      });
+      if (probes.length) {
+        emitStep(emit, `[${stage}] Adaptive evidence probes: ${probes.join(' | ')}`);
+        // eslint-disable-next-line no-await-in-loop
+        const probed = await collectDynamicEvidence({
+          project,
+          vmName,
+          os: context.os,
+          commands: probes,
+        });
+        allEvidence = uniqueEvidence([...allEvidence, ...probed]);
+        diagnosis = await askAI(allEvidence);
+        emitStep(emit, `[${stage}] Refined diagnosis after ${probes.length} probe(s): ${diagnosis.matched_id || 'no match'} (confidence ${Number(diagnosis.confidence || 0).toFixed(2)})`);
+      }
+    }
+  } catch (err) {
+    emitStep(emit, `[${stage}] KubeForge AI was unavailable: ${err.message}`);
+    return {
+      status: 'ai_unavailable',
+      evidence: allEvidence,
+      investigation,
+      diagnosis: {
+        root_cause: 'KubeForge AI service unreachable',
+        explanation: err.message,
+        remediation_plan: [],
+        confidence: 0,
+        risk_level: 'high',
+        matched_knowledge: [],
+        matched_ids: [],
+        matched_id: null,
+        safety: 'RISKY',
+        safetyReason: 'KubeForge AI call failed — needs manual review',
+      },
+    };
+  }
+
+  const safety = evaluateSafety(diagnosis);
+  const enriched = {
+    ...diagnosis,
+    safety: safety.classification,
+    safetyReason: safety.reason,
+    investigation,
+    issue,
+  };
+  emitStep(emit, `[${stage}] Diagnosis: ${diagnosis.root_cause} (pattern ${diagnosis.matched_id || 'none'}, confidence ${Number(diagnosis.confidence || 0).toFixed(2)}, ${safety.classification})`);
+  return { status: 'diagnosed', evidence: allEvidence, investigation, diagnosis: enriched };
+}
+
+/**
+ * Diagnoses one failure and, when allowed, applies its fix. The caller keeps
+ * control of verification and outcome reporting (see runRepairLoop for the
+ * fully automated version).
+ */
+async function prepareFix(options) {
+  const diagnosed = await diagnoseFailure(options);
+  if (diagnosed.status === 'ai_unavailable') return diagnosed;
+  const { diagnosis } = diagnosed;
+
+  if (!hasExecutableFix(diagnosis)) {
+    return {
+      ...diagnosed,
+      status: 'manual_action',
+      reason: manualNote(diagnosis),
+    };
+  }
+
+  if (diagnosis.safety !== 'SAFE' && !options.autoApproveRisky) {
+    return {
+      ...diagnosed,
+      status: 'awaiting_approval',
+      reason: diagnosis.safetyReason,
+    };
+  }
+
+  let entries = [];
+  try {
+    entries = normalizeEntries(await options.applyFix(diagnosis, diagnosed.investigation));
+  } catch (err) {
+    entries = [{
+      vmName: options.vmName,
+      issueKey: diagnosed.investigation.key || diagnosis.matched_id || null,
+      command: null,
+      stdout: '',
+      stderr: err.message,
+      exitCode: null,
+      success: false,
+      note: `Fix could not be executed: ${err.message}`,
+    }];
+  }
+
+  const ok = entries.length > 0 && entries.every((entry) => entry.success);
+  return {
+    ...diagnosed,
+    status: ok ? 'applied' : 'fix_failed',
+    entries,
+    reason: ok ? null : (failedEntryLines(entries).slice(0, 2).join(' | ') || 'The fix command failed'),
+  };
+}
+
+function nextFailure(current, verification, prepared) {
+  const output = appendText(
+    verification && verification.message,
+    verification && verification.failure && verification.failure.output,
+  ) || failedEntryLines(prepared.entries).join('\n');
+  const signatures = extractSignatures(output);
+  return {
+    ...current,
+    description: appendText(
+      current.description,
+      `Retry after fix produced: ${signatures.slice(0, 4).join(' | ') || output || 'no new detail'}`,
+    ),
+    output,
+  };
+}
+
+/**
+ * Full automated loop used when a workflow has no other reason to keep its own
+ * retry state (Kubernetes provisioning, Kerberos DC). `verify` must resolve to
+ * { success: boolean } and may return `terminal: true` for a deliberate pause
+ * such as "domain controller is rebooting".
+ */
+async function runRepairLoop(options) {
+  const maxAttempts = Number.isFinite(options.maxAttempts) && options.maxAttempts > 0
+    ? options.maxAttempts : DEFAULT_MAX_ATTEMPTS;
+  let currentFailure = { ...(options.issue || {}) };
+  let evidence = options.evidence || [];
+  let previousFingerprint = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const prepared = await prepareFix({ ...options, issue: currentFailure, evidence, emit: options.emit || noop });
+
+    if (['ai_unavailable', 'manual_action', 'awaiting_approval'].includes(prepared.status)) {
+      return { ...prepared, attempt };
+    }
+
+    if (prepared.status === 'fix_failed') {
+      // eslint-disable-next-line no-await-in-loop
+      await recordOutcome(prepared.diagnosis, false);
+      // The failed fix's own output is the strongest signal that the next
+      // attempt would repeat the same mistake. An investigation fingerprint
+      // from the original failure would be too coarse here.
+      const fingerprint = failedEntryLines(prepared.entries).join('|')
+        || prepared.investigation.fingerprint
+        || prepared.reason;
+      if (fingerprint && fingerprint === previousFingerprint) {
+        return {
+          ...prepared,
+          status: 'failed',
+          attempt,
+          reason: 'The fix failed with the exact same error twice; retrying it again would not help',
+        };
+      }
+      previousFingerprint = fingerprint;
+      currentFailure = nextFailure(currentFailure, { message: prepared.reason }, prepared);
+      evidence = uniqueEvidence([...evidence, ...(prepared.entries || []).map((entry) => ({
+        command: entry.command || 'fix command',
+        stdout: entry.stdout || '',
+        stderr: entry.stderr || '',
+        exit_code: entry.exitCode,
+      }))]);
+      // eslint-disable-next-line no-continue
+      continue;
+    }
+
+    let verification;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      verification = await (options.verify || (async () => ({ success: true })))({
+        attempt,
+        diagnosis: prepared.diagnosis,
+        entries: prepared.entries,
+      });
+    } catch (err) {
+      verification = { success: false, message: err.message };
+    }
+
+    if (verification && verification.terminal) {
+      return { ...prepared, status: 'terminal', attempt, message: verification.message };
+    }
+
+    const success = Boolean(verification && verification.success);
+    const fixDetails = {
+      issue: currentFailure,
+      investigation: prepared.investigation,
+      diagnosis: prepared.diagnosis,
+      entries: prepared.entries,
+      stage: options.stage,
+      verification,
+    };
+    const verifiedCase = success
+      ? buildVerifiedCase(options.project, options.vmName, fixDetails) : null;
+    // eslint-disable-next-line no-await-in-loop
+    await recordOutcome(prepared.diagnosis, success, { verifiedCase });
+    if (success) {
+      rememberVerifiedFix(options.project, options.vmName, fixDetails);
+      return { ...prepared, status: 'success', attempt, verification };
+    }
+
+    currentFailure = nextFailure(currentFailure, verification || {}, prepared);
+    evidence = uniqueEvidence([
+      ...evidence,
+      ...((verification && verification.evidence) || []),
+    ]);
+  }
+
+  return {
+    status: 'failed',
+    attempt: maxAttempts,
+    reason: `KubeForge AI could not verify a fix after ${maxAttempts} attempts`,
+    diagnosis: null,
+  };
+}
+
+module.exports = {
+  diagnoseFailure,
+  prepareFix,
+  runRepairLoop,
+  recordOutcome,
+  rememberVerifiedFix,
+  buildVerifiedCase,
+  MAX_VM_REPAIR_HISTORY,
+  hasExecutableFix,
+  manualNote,
+  DEFAULT_MAX_ATTEMPTS,
+};

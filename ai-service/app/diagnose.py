@@ -1,0 +1,307 @@
+"""
+Synthesis half of the KubeForge AI RAG pipeline.
+
+retrieve() ranks knowledge base entries using failure text, fresh host
+evidence, exact error signatures and verified outcome history. This module
+turns the best hit into the structured response the backend's Safety Engine
+and Remediation Engine expect.
+
+Deliberately has no FastAPI/pydantic import so it can be unit tested and
+reused standalone — main.py is the only HTTP adapter.
+"""
+from app import local_model
+from app.retriever import retrieve
+
+MIN_MATCH_SCORE = 0.10
+MIN_AUTO_CONFIDENCE = 0.62
+MIN_ABSTAIN_CONFIDENCE = 0.30
+MAX_EVIDENCE_ITEMS = 12
+MAX_MODEL_STEPS = 8
+MODEL_CONFIDENCE_BONUS = 0.15
+
+
+def _clip(value, limit: int = 1500) -> str:
+    text = str(value if value is not None else "")
+    return text[:limit]
+
+
+def _flatten(value, depth: int = 0) -> str:
+    """Turns discovery/requirement objects into a compact query fragment."""
+    if depth > 2 or value is None:
+        return ""
+    if isinstance(value, dict):
+        return " ".join(
+            f"{k} {_flatten(v, depth + 1)}" for k, v in list(value.items())[:20]
+        )
+    if isinstance(value, (list, tuple)):
+        return " ".join(_flatten(v, depth + 1) for v in value[:20])
+    return _clip(value, 120)
+
+
+def build_query(
+    failure_info: str,
+    evidence: list,
+    os: str = "linux",
+    issue_key: str = None,
+    issue_label: str = None,
+    current_state: dict = None,
+    requirements: dict = None,
+    signatures: list = None,
+    suggested_issue_key: str = None,
+    context: dict = None,
+) -> str:
+    """Builds a document-focused query. The canonical check key, investigation
+    signature and label are repeated because they carry far more signal than a
+    long stream of log output."""
+    evidence_parts = []
+    for item in (evidence or [])[:MAX_EVIDENCE_ITEMS]:
+        if not isinstance(item, dict):
+            continue
+        evidence_parts.append(
+            " ".join([
+                _clip(item.get("command", ""), 300),
+                _clip(item.get("stdout", ""), 1500),
+                _clip(item.get("stderr", ""), 1500),
+                f"exit_code={_clip(item.get('exit_code', ''), 20)}",
+            ])
+        )
+
+    signature_text = " ".join(
+        _clip(value, 400) for value in (signatures or [])[:8]
+    )
+    context_text = " ".join(
+        f"{key} {_flatten(value, 1)}"
+        for key, value in (context or {}).items()
+        if key in {"distro", "cni", "method", "stage", "software"} and value
+    )
+    high_signal = " ".join(filter(None, [
+        os, suggested_issue_key, issue_key, issue_label, signature_text, context_text,
+    ]))
+    return " ".join(filter(None, [
+        high_signal,
+        _clip(failure_info, 2000),
+        high_signal,
+        " ".join(evidence_parts),
+        _flatten(current_state),
+        _flatten(requirements),
+    ]))
+
+
+def _manual_diagnosis(results: list, query: str) -> dict:
+    closest = ""
+    if results:
+        closest = f' The closest knowledge entry was "{results[0].entry.get("title", "unknown")}", but it was too weak to act on safely.'
+    return {
+        "root_cause": "Unable to confidently match this failure to a known KubeForge AI pattern.",
+        "explanation": (
+            "No knowledge base entry scored above the safe-action threshold for the "
+            f"supplied evidence.{closest} Inspect the host output and resolve it manually."
+        ),
+        "remediation_plan": [{
+            "action": "manual_review",
+            "description": "Inspect the host evidence and apply a manual fix; no automatic change was suggested.",
+            "command": None,
+            "rollback": None,
+        }],
+        "confidence": 0.15,
+        "risk_level": "medium",
+        "matched_knowledge": [h.entry.get("title", "") for h in results[:3]],
+        "matched_ids": [h.entry.get("id") for h in results[:3]],
+        "scores": [round(h.score, 3) for h in results[:3]],
+        "signals": [],
+        "matched_id": None,
+        "planner": "retrieval",
+        "planner_note": "",
+        "abstained": True,
+        "case_matches": [],
+    }
+
+
+def _apply_model_plan(raw: dict, results: list, base: dict, query: str) -> dict | None:
+    """Validates a local model response against the retrieved playbooks.
+
+    The model may only reference (source_id, step_index) pairs that exist in
+    the retrieval results. Commands always come from the knowledge base, so a
+    hallucinated or destructive command can never reach the safety gate.
+    """
+    if not isinstance(raw, dict):
+        return None
+    allowed = {hit.entry.get("id"): hit.entry for hit in results}
+    steps = raw.get("steps")
+
+    if raw.get("manual_review") is True or not isinstance(steps, list) or not steps:
+        manual = _manual_diagnosis(results, query)
+        manual["planner"] = "local-model"
+        manual["planner_note"] = "local model requested manual review"
+        return manual
+
+    combined = []
+    sources = []
+    case_sources = []
+    for item in steps[:MAX_MODEL_STEPS]:
+        if not isinstance(item, dict):
+            return None
+        source = str(item.get("source_id") or "")
+        entry = allowed.get(source)
+        if not entry:
+            return None
+        remediation = entry.get("remediation") or []
+        try:
+            index = int(item.get("step_index"))
+        except (TypeError, ValueError):
+            return None
+        if index < 0 or index >= len(remediation) or not isinstance(remediation[index], dict):
+            return None
+        combined.append(dict(remediation[index]))
+        if source not in sources:
+            sources.append(source)
+        if entry.get("verified_case") and source not in case_sources:
+            case_sources.append(source)
+    if not combined:
+        return None
+
+    try:
+        model_confidence = float(raw.get("confidence"))
+    except (TypeError, ValueError):
+        return None
+    model_confidence = max(0.0, min(1.0, model_confidence))
+    confidence = min(model_confidence, base["confidence"] + MODEL_CONFIDENCE_BONUS)
+    confidence = round(max(0.05, min(0.98, confidence)), 2)
+
+    risk_rank = {"low": 0, "medium": 1, "high": 2}
+    risks = [allowed[source].get("risk_level", "medium") for source in sources]
+    risks.append(base.get("risk_level", "medium"))
+    risk_level = max(risks, key=lambda value: risk_rank.get(value, 1))
+    if confidence < MIN_AUTO_CONFIDENCE:
+        risk_level = "medium"
+
+    # A verified case still credits the knowledge entry it came from, so the
+    # backend safety gate keeps validating a known, reviewable pattern.
+    kb_ids = []
+    for source in sources:
+        linked = allowed[source].get("kb_id") or source
+        if linked not in kb_ids:
+            kb_ids.append(linked)
+
+    result = dict(base)
+    result.update({
+        "root_cause": _clip(raw.get("root_cause") or base.get("root_cause"), 1000),
+        "explanation": _clip(raw.get("explanation") or base.get("explanation"), 1500),
+        "remediation_plan": combined,
+        "confidence": confidence,
+        "risk_level": risk_level,
+        "matched_id": kb_ids[0] if kb_ids else None,
+        "matched_ids": kb_ids,
+        "matched_knowledge": [allowed[source].get("title", "") for source in sources],
+        "planner": "local-model",
+        "planner_note": f"composed {len(combined)} step(s) from retrieved playbooks",
+        "abstained": confidence < MIN_ABSTAIN_CONFIDENCE,
+        "case_matches": case_sources,
+    })
+    signals = list(base.get("signals") or [])
+    signals.append(f"local model composed {len(combined)} step(s) from {len(sources)} playbook(s)")
+    if case_sources:
+        signals.append(f"local model reused {len(case_sources)} verified case(s)")
+    result["signals"] = signals
+    return result
+
+
+def diagnose(
+    failure_info: str,
+    evidence: list,
+    top_k: int = 3,
+    os: str = "linux",
+    issue_key: str = None,
+    issue_label: str = None,
+    current_state: dict = None,
+    requirements: dict = None,
+    signatures: list = None,
+    suggested_issue_key: str = None,
+    context: dict = None,
+) -> dict:
+    query = build_query(
+        failure_info, evidence, os=os, issue_key=issue_key, issue_label=issue_label,
+        current_state=current_state, requirements=requirements,
+        signatures=signatures, suggested_issue_key=suggested_issue_key,
+        context=context,
+    )
+    # The harness's exact-signature playbook wins over a generic caller label;
+    # both still prevent free-text guessing from selecting the wrong OS fix.
+    preferred_id = suggested_issue_key or issue_key
+    context = context or {}
+    results = retrieve(
+        query, top_k=top_k, os=os, preferred_id=preferred_id,
+        distro=context.get("distro"), cni=context.get("cni"),
+        method=context.get("method"), stage=context.get("stage"),
+        software=context.get("software"),
+    )
+
+    if not results or results[0].score < MIN_MATCH_SCORE:
+        return _manual_diagnosis(results, query)
+
+    best = results[0]
+    second_score = results[1].score if len(results) > 1 else 0.0
+    margin = max(0.0, best.score - second_score)
+
+    # Calibrated confidence: a good score alone is not enough when the next
+    # best match is nearly as good. A clear margin makes automation defensible.
+    confidence = 0.40 + (0.55 * min(1.0, best.score)) + (0.05 * min(1.0, margin / 0.25))
+    confidence = round(max(0.05, min(0.98, confidence)), 2)
+
+    risk_level = best.entry.get("risk_level", "medium")
+    if confidence < MIN_AUTO_CONFIDENCE:
+        risk_level = "medium"
+
+    signals = list(best.signals)
+    if signatures:
+        signals.insert(0, "investigator supplied " + str(min(8, len(signatures))) + " failure signature(s)")
+    if best.outcome_rate != 0.5:
+        signals.append(f"verified outcome rate {best.outcome_rate:.0%}")
+
+    matched_ids = []
+    for hit in results:
+        linked = hit.entry.get("kb_id") or hit.entry.get("id")
+        if linked not in matched_ids:
+            matched_ids.append(linked)
+    case_matches = [hit.entry.get("id") for hit in results if hit.entry.get("verified_case")]
+    source_label = "verified local case" if best.entry.get("verified_case") else "knowledge base entry"
+    explanation = (
+        f'Matched {source_label} "{best.entry.get("title", "unknown")}" '
+        f'(ranking score {best.score:.2f}, margin {margin:.2f}). '
+        + ("Evidence: " + "; ".join(signals) + "." if signals else "No exact error signature was present.")
+    )
+
+    result = {
+        "root_cause": best.entry.get("root_cause", ""),
+        "explanation": explanation,
+        "remediation_plan": best.entry.get("remediation", []),
+        "confidence": confidence,
+        "risk_level": risk_level,
+        "matched_knowledge": [h.entry.get("title", "") for h in results],
+        "matched_ids": matched_ids,
+        "scores": [round(h.score, 3) for h in results],
+        "signals": signals,
+        "matched_id": matched_ids[0] if matched_ids else None,
+        "planner": "retrieval",
+        "planner_note": "",
+        "abstained": confidence < MIN_ABSTAIN_CONFIDENCE,
+        "case_matches": case_matches,
+    }
+
+    # The optional local model may only recombine retrieved steps. If it is
+    # unavailable or returns anything unsafe, the deterministic result above
+    # is returned unchanged.
+    raw_plan = local_model.plan({
+        "os": os,
+        "issue_key": preferred_id,
+        "issue_label": issue_label,
+        "failure_info": failure_info,
+        "signatures": signatures or [],
+        "evidence": (evidence or [])[:MAX_EVIDENCE_ITEMS],
+        "entries": [hit.entry for hit in results],
+    })
+    if raw_plan:
+        planned = _apply_model_plan(raw_plan, results, result, query)
+        if planned:
+            return planned
+    return result

@@ -1,0 +1,28 @@
+# Dependencies and build output
+node_modules/
+frontend/dist/
+ai-service/.venv/
+
+# Local configuration and secrets (examples are tracked)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Runtime-generated learning state and local VM/session data
+ai-service/data/
+ai-service/app/outcomes.json
+backend/data/
+
+# Optional host Kubespray checkout mounted into Compose
+kubespray/
+
+# Logs and OS noise
+*.log
+.DS_Store

@@ -1,0 +1,200 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+
+body {
+  background: #F8FAFC;
+  color: #0F172A;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: #A5F3FC; color: #312E81; }
+
+.font-mono-log {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* keyboard focus is always visible */
+select { background-color: #fff; }
+
+:focus-visible { outline: 2px solid #4F46E5; outline-offset: 2px; }
+
+::-webkit-scrollbar { height: 8px; width: 8px; }
+::-webkit-scrollbar-thumb { background-color: rgba(100, 116, 139, 0.35); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(100, 116, 139, 0.55); }
+
+@layer components {
+  .kf-card { @apply rounded-xl border border-platinum-200 bg-white shadow-soft; }
+  .kf-input { @apply w-full rounded-lg border border-platinum-300 bg-white px-3 py-2 text-sm text-platinum-900 placeholder:text-platinum-400 focus:border-mocha-500 focus:outline-none focus:ring-2 focus:ring-lavender-300; }
+  .kf-btn { @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
+  .kf-btn-primary { @apply kf-btn bg-mocha-600 text-white hover:bg-mocha-700; }
+  .kf-btn-soft { @apply kf-btn bg-lavender-200 text-mocha-800 hover:bg-lavender-300; }
+  .kf-btn-ghost { @apply kf-btn border border-platinum-300 bg-white text-platinum-800 hover:bg-platinum-100; }
+  .kf-label { @apply mb-1 block text-sm font-medium text-platinum-800; }
+  .kf-hero { @apply relative overflow-hidden shadow-soft; }
+  .kf-hero::after {
+    content: '';
+    position: absolute;
+    right: -8rem;
+    top: -10rem;
+    width: 28rem;
+    height: 28rem;
+    border-radius: 9999px;
+    background: radial-gradient(circle, rgba(165, 243, 252, 0.3), transparent 65%);
+    pointer-events: none;
+  }
+  .kf-grid-overlay {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.14) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+    background-size: 32px 32px;
+    mask-image: linear-gradient(to bottom right, black, transparent 78%);
+    -webkit-mask-image: linear-gradient(to bottom right, black, transparent 78%);
+  }
+}
+
+/* Lightweight, pointer-reactive 3D motion for the landing hero. No canvas or animation library. */
+.kf-scene { perspective: 1400px; }
+
+.kf-tilt-scene {
+  --rx: 0deg;
+  --ry: 0deg;
+  --mx: 50%;
+  --my: 50%;
+  perspective: 1200px;
+}
+
+.kf-tilt-card {
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 220ms ease-out;
+  will-change: transform;
+}
+
+.kf-tilt-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.42), transparent 45%);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.kf-hero-3d {
+  transform-style: preserve-3d;
+  animation: kf-hero-float 9s ease-in-out infinite;
+  will-change: transform;
+}
+
+.kf-depth { transform: translateZ(28px); }
+
+.kf-float-chip {
+  transform-style: preserve-3d;
+  animation: kf-float-chip 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.kf-float-chip-delayed { animation-delay: -3s; }
+.kf-float-chip-third { animation-delay: -4.5s; }
+
+.kf-orbit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(42rem, 96%);
+  aspect-ratio: 1;
+  border: 1px solid rgba(79, 70, 229, 0.25);
+  border-radius: 50%;
+  transform-style: preserve-3d;
+  transform: translate(-50%, -50%) rotateX(68deg) rotateZ(0deg);
+  animation: kf-orbit-spin 18s linear infinite;
+  pointer-events: none;
+}
+
+.kf-orbit-two {
+  width: min(34rem, 80%);
+  border-color: rgba(6, 182, 212, 0.32);
+  animation-duration: 13s;
+  animation-direction: reverse;
+}
+
+.kf-orbit-dot {
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  height: 10px;
+  width: 10px;
+  border-radius: 9999px;
+  box-shadow: 0 0 18px currentColor;
+  transform: translate(-50%, -50%) translateZ(22px);
+}
+
+.kf-grid-drift { animation: kf-grid-drift 18s linear infinite; }
+
+@keyframes kf-hero-float {
+  0%, 100% { transform: translateY(0) translateZ(0); }
+  50% { transform: translateY(-10px) translateZ(24px); }
+}
+
+@keyframes kf-float-chip {
+  0%, 100% { transform: translateY(0) translateZ(30px) rotate(-1deg); }
+  50% { transform: translateY(-10px) translateZ(42px) rotate(1deg); }
+}
+
+@keyframes kf-orbit-spin {
+  from { transform: translate(-50%, -50%) rotateX(68deg) rotateZ(0deg); }
+  to { transform: translate(-50%, -50%) rotateX(68deg) rotateZ(360deg); }
+}
+
+@keyframes kf-grid-drift {
+  from { background-position: 0 0; }
+  to { background-position: 40px 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kf-tilt-card { transform: none !important; transition: none; }
+  .kf-hero-3d,
+  .kf-float-chip,
+  .kf-orbit,
+  .kf-grid-drift { animation: none !important; }
+}
+
+@media print {
+  header,
+  aside,
+  nav,
+  button {
+    display: none !important;
+  }
+
+  body {
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  .kf-hero {
+    background: #fff !important;
+    color: #111 !important;
+    padding: 0 0 1rem !important;
+  }
+
+  .kf-hero * {
+    color: #111 !important;
+  }
+
+  .kf-card,
+  figure,
+  details {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+
+  main {
+    width: 100% !important;
+    max-width: none !important;
+  }
+}
+

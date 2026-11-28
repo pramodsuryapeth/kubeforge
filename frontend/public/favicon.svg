@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">KubeForge</title>
+  <defs>
+    <linearGradient id="kf-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4F46E5"/>
+      <stop offset="1" stop-color="#0891B2"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#kf-bg)"/>
+  <path d="M32 9 53 20.5v23L32 55 11 43.5v-23z" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M32 9v23l21 11.5M32 32 11 43.5" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 20.5 41.5 30 32 39.5 22.5 30z" fill="#A5F3FC"/>
+  <path d="M32 24.5 37.5 30 32 35.5 26.5 30z" fill="#fff" fill-opacity=".9"/>
+  <circle cx="32" cy="30" r="2.2" fill="#4F46E5"/>
+</svg>

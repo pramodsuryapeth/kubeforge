@@ -1,0 +1,62 @@
+/**
+ * Final gate before anything from KubeForge AI is allowed to execute.
+ *
+ * A fix is auto-applied only when all of these hold:
+ *   - the plan has a real command (manual-review notes are never executable);
+ *   - the AI matched a known knowledge entry with calibrated confidence;
+ *   - the entry is low risk and contains no hard-blocked action;
+ *   - no command matches a destructive shell/PowerShell pattern.
+ *
+ * Everything else waits for a human. This keeps model output advisory rather
+ * than authoritative.
+ */
+const ALWAYS_RISKY_ACTIONS = new Set(['delete_data', 'wipe_etcd', 'reboot_host']);
+const MIN_AUTO_CONFIDENCE = 0.62;
+
+const DESTRUCTIVE_COMMAND_PATTERNS = [
+  /(^|[\s;])(rm|del)\s+(-rf|\/s\s+\/q)\s+["']?\/(?:\s|$|["'])/i,
+  /\bmkfs\b/i,
+  /\b(shutdown|reboot|halt|poweroff|Stop-Computer|Restart-Computer)\b/i,
+  /\biptables\s+-F\b/i,
+  /\bchmod\s+-R\s+777\s+\//i,
+  /\bdd\s+if=/i,
+  /\bRemove-Item\s+.+\s+-Recurse\s+.+\\\s*$/i,
+];
+
+function evaluateSafety(diagnosis) {
+  const plan = Array.isArray(diagnosis && diagnosis.remediation_plan) ? diagnosis.remediation_plan : [];
+  const executable = plan.filter((step) => step && typeof step.command === 'string' && step.command.trim());
+
+  if (executable.length === 0) {
+    return { classification: 'RISKY', reason: 'No executable command was supplied — manual action is required' };
+  }
+
+  const hasHardRiskyAction = plan.some((step) => step && ALWAYS_RISKY_ACTIONS.has(step.action));
+  if (hasHardRiskyAction) {
+    return { classification: 'RISKY', reason: 'Plan includes a destructive/irreversible action' };
+  }
+
+  const destructiveCommand = executable.find((step) => (
+    DESTRUCTIVE_COMMAND_PATTERNS.some((pattern) => pattern.test(step.command))
+  ));
+  if (destructiveCommand) {
+    return { classification: 'RISKY', reason: `Command matches a destructive pattern: ${destructiveCommand.command.slice(0, 160)}` };
+  }
+
+  const confidence = Number(diagnosis && diagnosis.confidence);
+  if (!Number.isFinite(confidence) || confidence < MIN_AUTO_CONFIDENCE) {
+    return { classification: 'RISKY', reason: `Diagnosis confidence ${Number.isFinite(confidence) ? confidence.toFixed(2) : 'unknown'} is below the ${MIN_AUTO_CONFIDENCE} auto-apply threshold` };
+  }
+
+  if (!diagnosis || !diagnosis.matched_id) {
+    return { classification: 'RISKY', reason: 'Diagnosis is not linked to a known knowledge entry' };
+  }
+
+  if (diagnosis.risk_level !== 'low') {
+    return { classification: 'RISKY', reason: `AI reported risk_level=${diagnosis && diagnosis.risk_level}` };
+  }
+
+  return { classification: 'SAFE', reason: 'Low-risk, reversible change with a confident known match' };
+}
+
+module.exports = { evaluateSafety, ALWAYS_RISKY_ACTIONS, MIN_AUTO_CONFIDENCE, DESTRUCTIVE_COMMAND_PATTERNS };

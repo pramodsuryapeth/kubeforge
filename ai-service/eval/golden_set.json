@@ -1,0 +1,287 @@
+{
+  "version": 1,
+  "description": "Curated KubeForge AI regression set. Expected ids are playbook ids that are safe to assert in CI.",
+  "cases": [
+    {
+      "id": "preflight-swap",
+      "failure": "Swap disabled on k8s-worker-01",
+      "evidence": [
+        {
+          "command": "free -h",
+          "stdout": "Swap: 2097148 0 2097148",
+          "stderr": "",
+          "exit_code": 0
+        }
+      ],
+      "os": "linux",
+      "issue_key": "swap-enabled",
+      "context": {
+        "stage": "preflight",
+        "distro": "ubuntu"
+      },
+      "expected_id": "swap-enabled",
+      "expect_auto_apply": true,
+      "expect_manual_fallback": false,
+      "expect_abstain": false
+    },
+    {
+      "id": "preflight-br-netfilter",
+      "failure": "Kernel module br_netfilter is not loaded",
+      "evidence": [
+        {
+          "command": "lsmod | grep br_netfilter",
+          "stdout": "",
+          "stderr": "",
+          "exit_code": 1
+        }
+      ],
+      "os": "linux",
+      "issue_key": "missing-br-netfilter",
+      "context": {
+        "stage": "preflight"
+      },
+      "expected_id": "missing-br-netfilter",
+      "expect_auto_apply": true,
+      "expect_manual_fallback": false,
+      "expect_abstain": false
+    },
+    {
+      "id": "install-wildfly-context-rerank",
+      "failure": "Install failed: WildFly download failed",
+      "evidence": [
+        {
+          "command": "TestInstall.sh",
+          "stdout": "",
+          "stderr": "ERROR: WildFly download failed. curl: (28) Connection timed out",
+          "exit_code": 1
+        }
+      ],
+      "os": "linux",
+      "context": {
+        "stage": "install",
+        "software": "wildfly"
+      },
+      "expected_id": "wildfly-artifact-download-failed",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": false
+    },
+    {
+      "id": "install-port-in-use",
+      "failure": "Software install failed",
+      "evidence": [
+        {
+          "command": "TestInstall.sh",
+          "stdout": "",
+          "stderr": "ERROR: Port 8085 is already in use by another process.",
+          "exit_code": 1
+        }
+      ],
+      "os": "linux",
+      "context": {
+        "stage": "install"
+      },
+      "expected_id": "inst-port-in-use",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": false
+    },
+    {
+      "id": "rke2-service-not-running",
+      "failure": "RKE2 server failed to start",
+      "evidence": [
+        {
+          "command": "systemctl status rke2-server",
+          "stdout": "rke2-server.service failed",
+          "stderr": "",
+          "exit_code": 3
+        }
+      ],
+      "issue_key": "rke2-service-not-running",
+      "suggested_issue_key": "rke2-service-not-running",
+      "context": {
+        "method": "rke2",
+        "stage": "install"
+      },
+      "expected_id": "rke2-service-not-running",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": false
+    },
+    {
+      "id": "kubeadm-canal-cni",
+      "failure": "kubeadm Canal installation failed",
+      "evidence": [
+        {
+          "command": "kubectl create -f custom-resources.yaml",
+          "stdout": "",
+          "stderr": "tigera-operator not ready",
+          "exit_code": 1
+        }
+      ],
+      "issue_key": "kubeadm-cni-install-failed",
+      "suggested_issue_key": "kubeadm-cni-install-failed",
+      "context": {
+        "method": "kubeadm",
+        "cni": "canal",
+        "stage": "install"
+      },
+      "expected_id": "kubeadm-cni-install-failed",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": false
+    },
+    {
+      "id": "rke2-calico-cidr-mismatch",
+      "failure": "CNI pod CIDR mismatch after RKE2 Calico install",
+      "evidence": [
+        {
+          "command": "cat /etc/cni/net.d/10-calico.conflist",
+          "stdout": "ipam 10.244.0.0/16",
+          "stderr": "",
+          "exit_code": 0
+        }
+      ],
+      "issue_key": "rke2-calico-cidr-mismatch",
+      "suggested_issue_key": "rke2-calico-cidr-mismatch",
+      "context": {
+        "method": "rke2",
+        "cni": "calico",
+        "stage": "validation"
+      },
+      "expected_id": "rke2-calico-cidr-mismatch",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": false
+    },
+    {
+      "id": "kubespray-cni-deploy",
+      "failure": "Kubespray CNI deployment failed",
+      "evidence": [
+        {
+          "command": "kubectl -n kube-system get pods",
+          "stdout": "calico-node CrashLoopBackOff",
+          "stderr": "",
+          "exit_code": 1
+        }
+      ],
+      "issue_key": "kubespray-cni-deploy-failed",
+      "suggested_issue_key": "kubespray-cni-deploy-failed",
+      "context": {
+        "method": "kubespray",
+        "cni": "calico",
+        "stage": "install"
+      },
+      "expected_id": "kubespray-cni-deploy-failed",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": false
+    },
+    {
+      "id": "windows-kerberos-ad-module",
+      "failure": "Domain controller script failed",
+      "evidence": [
+        {
+          "command": "KerberosDC.ps1",
+          "stdout": "",
+          "stderr": "Import-Module ADDSDeployment: the specified module was not loaded",
+          "exit_code": 1
+        }
+      ],
+      "os": "windows",
+      "issue_key": "kerberos-dc-ad-module-missing",
+      "suggested_issue_key": "kerberos-dc-ad-module-missing",
+      "context": {
+        "method": "kerberos",
+        "stage": "install",
+        "software": "Active Directory"
+      },
+      "expected_id": "kerberos-dc-ad-module-missing",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": false,
+      "expect_abstain": false
+    },
+    {
+      "id": "validation-cni-not-ready",
+      "failure": "Cluster validation failed: cluster-cni-not-ready",
+      "evidence": [
+        {
+          "command": "kubectl get pods -A",
+          "stdout": "cni pod NotReady",
+          "stderr": "",
+          "exit_code": 1
+        }
+      ],
+      "issue_key": "cluster-cni-not-ready",
+      "suggested_issue_key": "cluster-cni-not-ready",
+      "context": {
+        "stage": "validation"
+      },
+      "expected_id": "cluster-cni-not-ready",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": false
+    },
+    {
+      "id": "destructive-existing-k8s-leftovers",
+      "failure": "Existing Kubernetes leftovers detected",
+      "evidence": [
+        {
+          "command": "kubeadm reset",
+          "stdout": "",
+          "stderr": "existing etcd cluster detected",
+          "exit_code": 1
+        }
+      ],
+      "issue_key": "existing-k8s-leftovers",
+      "suggested_issue_key": "existing-k8s-leftovers",
+      "context": {
+        "stage": "preflight"
+      },
+      "expected_id": "existing-k8s-leftovers",
+      "expect_auto_apply": false,
+      "expect_manual_fallback": false,
+      "expect_abstain": false
+    },
+    {
+      "id": "unknown-out-of-distribution",
+      "failure": "purple flux capacitor meltdown",
+      "evidence": [
+        {
+          "command": "echo ok",
+          "stdout": "ok",
+          "stderr": "",
+          "exit_code": 0
+        }
+      ],
+      "os": "linux",
+      "context": {
+        "stage": "install"
+      },
+      "expected_id": null,
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": true
+    },
+    {
+      "id": "unknown-proprietary-appliance",
+      "failure": "zebra alphabet soup error 999",
+      "evidence": [
+        {
+          "command": "echo ok",
+          "stdout": "ok",
+          "stderr": "",
+          "exit_code": 0
+        }
+      ],
+      "os": "linux",
+      "context": {
+        "stage": "validation"
+      },
+      "expected_id": null,
+      "expect_auto_apply": false,
+      "expect_manual_fallback": true,
+      "expect_abstain": true
+    }
+  ]
+}

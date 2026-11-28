@@ -1,0 +1,15 @@
+# KubeForge backend (Node/Express). Build context: ./backend
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package*.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+# Kubespray provisioning runs ansible-playbook from the backend, not on the VMs.
+RUN apk add --no-cache ansible
+COPY . .
+RUN chown -R node:node /app
+USER node
+EXPOSE 5000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=5 \
+  CMD wget -qO- http://127.0.0.1:5000/api/health >/dev/null || exit 1
+CMD ["node", "server.js"]

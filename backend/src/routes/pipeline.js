@@ -1,0 +1,152 @@
+const express = require('express');
+const { findOwned } = require('../services/projectAccess');
+const { checkConnectionForProject } = require('../services/connectionEngine');
+const { runDiscoveryForProject } = require('../services/discoveryEngine');
+const { runKerberosDiscoveryForProject } = require('../services/kerberosDiscoveryEngine');
+const kerberosOrchestrator = require('../services/kerberosSetupOrchestrator');
+const orchestrator = require('../services/setupOrchestrator');
+const hostStatus = require('../install/hostStatus');
+
+const router = express.Router();
+
+/**
+ * Every action below streams over SSE instead of a plain POST response:
+ * the frontend sees each command as it actually runs, not just a final
+ * result after a long silent wait. EventSource (what the browser uses to
+ * consume this) only supports GET, which is why these are GET routes
+ * despite having side effects — a deliberate, documented exception to
+ * REST GET-safety for a same-origin, single-operator app like this one.
+ *
+ * Every stream ends with exactly one `done` or `error` event and then
+ * closes the connection; the frontend must call EventSource.close() on
+ * either, or the browser will auto-reconnect and re-run the action.
+ */
+function sseStart(res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+}
+
+function sseSend(res, payload) {
+  if (res.writableEnded) return;
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+async function findProjectOr404(req, res) {
+  const project = await findOwned(req.params.id, req.user.id);
+  if (!project) {
+    res.status(404).json({ error: 'Project not found' });
+    return null;
+  }
+  return project;
+}
+
+/** Wraps a streamed action: resolves the project (plain 404 if missing), opens the SSE stream, runs `fn(project, emit, req)`, and always ends with one done/error event. */
+function streamAction(fn) {
+  return async (req, res, next) => {
+    let project;
+    try {
+      project = await findProjectOr404(req, res);
+    } catch (err) {
+      return next(err);
+    }
+    if (!project) return undefined;
+
+    sseStart(res);
+    const emit = (payload) => sseSend(res, payload);
+    let aborted = false;
+    req.on('close', () => { aborted = true; });
+
+    try {
+      await fn(project, emit, req);
+      if (!aborted) sseSend(res, { type: 'done', project });
+    } catch (err) {
+      if (!aborted) sseSend(res, { type: 'error', message: err.message });
+    } finally {
+      res.end();
+    }
+    return undefined;
+  };
+}
+
+/**
+ * Query `?hosts=a,b` narrows the check to ticked hosts / one host from a row menu.
+ * With no query, every host in the project is checked (the Kubernetes step button).
+ */
+function requestedHosts(req) {
+  const raw = req.query.hosts ?? req.query.host;
+  if (!raw) return null;
+  const value = Array.isArray(raw) ? raw.join(',') : String(raw);
+  const names = value.split(',').map((name) => name.trim()).filter(Boolean);
+  return names.length ? names : null;
+}
+
+// GET /:id/connection/check/stream — real SSH reachability + auth check, no data gathered yet
+router.get('/:id/connection/check/stream', streamAction(async (project, emit, req) => {
+  const names = requestedHosts(req);
+  const onLog = (entry) => emit({ type: 'log', entry });
+  const results = await checkConnectionForProject(project, onLog, names);
+  const checked = Object.keys(results);
+  if (!checked.length) throw new Error('No matching hosts were found to check');
+
+  // A partial check must not erase results from earlier checks of the other hosts.
+  project.connection = { ...(project.connection || {}), ...results };
+  const failed = checked.filter((name) => results[name].result !== 'Connected').length;
+  project.status = failed ? 'Failed' : 'Connected';
+
+  // This is the only moment we contact hosts for install data. Store it on the project so
+  // opening the project later (or switching projects) reads MongoDB instead of every machine.
+  if (project.type !== 'kubernetes') await hostStatus.snapshot(project, { only: names, results });
+  await project.save();
+}));
+
+// GET /:id/discovery/run/stream — real, read-only SSH inspection
+router.get('/:id/discovery/run/stream', streamAction(async (project, emit) => {
+  const onLog = (entry) => emit({ type: 'log', entry });
+  const { results } = await runDiscoveryForProject(project, onLog);
+  project.discovery = results;
+  const allOk = Object.values(results).every((d) => d.connection === 'Connected');
+  project.status = allOk ? 'Discovered' : 'Failed';
+  await project.save();
+}));
+
+// GET /:id/kerberos/discovery/run/stream — OS-aware read-only inspection for DC + workers
+router.get('/:id/kerberos/discovery/run/stream', streamAction(async (project, emit) => {
+  const onLog = (entry) => emit({ type: 'log', entry });
+  const { results } = await runKerberosDiscoveryForProject(project, onLog);
+  project.discovery = results;
+  const allOk = Object.values(results).every((d) => d.connection === 'Connected');
+  project.status = allOk ? 'Discovered' : 'Failed';
+  await project.save();
+}));
+
+// GET /:id/kerberos/setup/start/stream — prepare -> DC script -> workers -> Ready
+router.get('/:id/kerberos/setup/start/stream', streamAction(async (project, emit) => {
+  await kerberosOrchestrator.runSetup(project, emit);
+  await project.save();
+}));
+
+// GET /:id/setup/start/stream — the fully-automated discover->diagnose->remediate->provision->validate flow
+router.get('/:id/setup/start/stream', streamAction(async (project, emit) => {
+  await orchestrator.runSetup(project, emit);
+  await project.save();
+}));
+
+// GET /:id/setup/approve/stream — apply a pending RISKY fix and resume the automated flow.
+// Kerberos projects keep their own DC/worker state machine, so dispatch there.
+router.get('/:id/setup/approve/stream', streamAction(async (project, emit) => {
+  if (project.type === 'kerberos') await kerberosOrchestrator.approveAndResume(project, emit);
+  else await orchestrator.approveAndResume(project, emit);
+  await project.save();
+}));
+
+// GET /:id/rollback/stream — reverts remediations and, if provisioned, uninstalls the cluster — all for real
+router.get('/:id/rollback/stream', streamAction(async (project, emit) => {
+  await orchestrator.rollback(project, emit);
+  await project.save();
+}));
+
+module.exports = router;

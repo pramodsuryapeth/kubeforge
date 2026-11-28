@@ -1,0 +1,5534 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "kubelet-service-not-running",
+      "title": "kubelet service is inactive",
+      "keywords": [
+        "kubelet",
+        "systemctl status kubelet",
+        "inactive (dead)",
+        "node NotReady"
+      ],
+      "root_cause": "The kubelet is the node agent. When its systemd unit is stopped or disabled the node never registers with the API server.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable kubelet",
+          "command": "systemctl enable --now kubelet",
+          "rollback": "systemctl disable --now kubelet"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "preflight",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "systemctl status kubelet --no-pager"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "containerd-cgroup-driver-mismatch",
+      "title": "containerd cgroup driver does not match kubelet",
+      "keywords": [
+        "cgroup driver",
+        "systemd cgroup",
+        "cgroupfs",
+        "kubelet fails to start"
+      ],
+      "root_cause": "Kubelet and the container runtime must use the same cgroup driver. A mismatch makes kubelet exit repeatedly with cgroup manager errors.",
+      "remediation": [
+        {
+          "action": "configure_runtime",
+          "description": "Configure containerd to use the systemd cgroup driver",
+          "command": "bash -c 'mkdir -p /etc/containerd && containerd config default > /etc/containerd/config.toml && sed -i \"s/SystemdCgroup = false/SystemdCgroup = true/\" /etc/containerd/config.toml && systemctl restart containerd'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubeadm",
+        "rke2"
+      ],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "containerd config dump | grep SystemdCgroup"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "containerd-config-missing",
+      "title": "containerd has no generated config",
+      "keywords": [
+        "/etc/containerd/config.toml",
+        "containerd config default",
+        "runtime config missing"
+      ],
+      "root_cause": "containerd was installed but its configuration file was never generated, so it starts with incomplete defaults.",
+      "remediation": [
+        {
+          "action": "generate_runtime_config",
+          "description": "Generate and apply the default containerd config",
+          "command": "bash -c 'mkdir -p /etc/containerd && containerd config default > /etc/containerd/config.toml && systemctl restart containerd'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "test -f /etc/containerd/config.toml && echo present || echo missing"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "cri-socket-missing",
+      "title": "Container runtime CRI socket is missing",
+      "keywords": [
+        "/run/containerd/containerd.sock",
+        "cri socket",
+        "failed to connect to container runtime"
+      ],
+      "root_cause": "Kubelet cannot talk to the runtime because the CRI socket does not exist; the runtime is installed but not running or uses another socket.",
+      "remediation": [
+        {
+          "action": "restart_runtime",
+          "description": "Restart containerd and re-check the socket",
+          "command": "bash -c 'systemctl restart containerd && test -S /run/containerd/containerd.sock'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "ls -l /run/containerd/containerd.sock"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "iptables-backend-conflict",
+      "title": "iptables legacy and nft backends conflict",
+      "keywords": [
+        "iptables-legacy",
+        "iptables-nft",
+        "update-alternatives",
+        "nat rule failed"
+      ],
+      "root_cause": "Two iptables backends are selected on the same host, so kube-proxy rules land in a different table than the CNI expects.",
+      "remediation": [
+        {
+          "action": "select_backend",
+          "description": "Select the nft-based iptables backend",
+          "command": "update-alternatives --set iptables /usr/sbin/iptables-nft",
+          "rollback": "update-alternatives --set iptables /usr/sbin/iptables-legacy"
+        },
+        {
+          "action": "select_ip6tables_backend",
+          "description": "Select the nft-based ip6tables backend",
+          "command": "update-alternatives --set ip6tables /usr/sbin/ip6tables-nft",
+          "rollback": "update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy"
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [
+        "ubuntu",
+        "debian"
+      ],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "update-alternatives --display iptables"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "sysctl-bridge-nf-call-ip6tables",
+      "title": "net.bridge.bridge-nf-call-ip6tables is not set to 1",
+      "keywords": [
+        "bridge-nf-call-ip6tables",
+        "sysctl",
+        "ipv6 bridged traffic"
+      ],
+      "root_cause": "IPv6 bridged traffic must also pass iptables for CNI plugins that support dual-stack networking.",
+      "remediation": [
+        {
+          "action": "set_sysctl",
+          "description": "Set and persist the IPv6 bridge sysctl",
+          "command": "bash -c 'echo net.bridge.bridge-nf-call-ip6tables=1 > /etc/sysctl.d/99-kubeforge-bridge6.conf && sysctl --system'",
+          "rollback": "rm -f /etc/sysctl.d/99-kubeforge-bridge6.conf && sysctl --system"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "sysctl net.bridge.bridge-nf-call-ip6tables"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "conntrack-table-full",
+      "title": "conntrack table is full",
+      "keywords": [
+        "nf_conntrack: table full",
+        "conntrack -S",
+        "drop packet"
+      ],
+      "root_cause": "A full conntrack table makes service traffic fail intermittently on busy nodes.",
+      "remediation": [
+        {
+          "action": "raise_conntrack_max",
+          "description": "Raise the conntrack maximum for this boot",
+          "command": "bash -c 'echo 1048576 > /proc/sys/net/netfilter/nf_conntrack_max'",
+          "rollback": null
+        },
+        {
+          "action": "persist_conntrack_max",
+          "description": "Persist the higher conntrack maximum",
+          "command": "bash -c 'echo net.netfilter.nf_conntrack_max=1048576 > /etc/sysctl.d/99-kubeforge-conntrack.conf && sysctl --system'",
+          "rollback": "rm -f /etc/sysctl.d/99-kubeforge-conntrack.conf && sysctl --system"
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "sysctl net.netfilter.nf_conntrack_max"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubectl-not-installed",
+      "title": "kubectl client is missing",
+      "keywords": [
+        "kubectl: command not found",
+        "kubectl not installed",
+        "client binary missing"
+      ],
+      "root_cause": "The validation and CNI steps need kubectl on the host that drives the cluster.",
+      "remediation": [
+        {
+          "action": "install_kubectl",
+          "description": "Install kubectl from the package manager",
+          "command": "bash -c 'apt-get update -qq && apt-get install -y -qq kubectl'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [
+        "ubuntu",
+        "debian"
+      ],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "command -v kubectl"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "helm-not-installed",
+      "title": "Helm client is missing",
+      "keywords": [
+        "helm: command not found",
+        "helm not installed"
+      ],
+      "root_cause": "Some CNI and add-on playbooks install charts with Helm.",
+      "remediation": [
+        {
+          "action": "install_helm",
+          "description": "Install the Helm client",
+          "command": "bash -c 'curl -fsSL https://get.helm.sh/helm-v3.16.3-linux-amd64.tar.gz -o /tmp/helm.tgz && tar -xzf /tmp/helm.tgz -C /tmp && install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "command -v helm"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubeadm-token-expired",
+      "title": "kubeadm bootstrap token has expired",
+      "keywords": [
+        "token expired",
+        "kubeadm token create",
+        "join command rejected"
+      ],
+      "root_cause": "kubeadm bootstrap tokens expire after 24 hours, so a copied join command stops working.",
+      "remediation": [
+        {
+          "action": "create_token",
+          "description": "Create a fresh bootstrap token",
+          "command": "kubeadm token create --print-join-command",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubeadm token list"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubeadm-certificate-expired",
+      "title": "Kubernetes control-plane certificates have expired",
+      "keywords": [
+        "x509: certificate has expired",
+        "kubeadm certs check-expiration",
+        "cert expired"
+      ],
+      "root_cause": "Time-bound control-plane certificates stop the API server from establishing trust with kubelets and clients.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Renew certificates with a planned maintenance window",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubeadm certs check-expiration"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "etcd-cluster-unhealthy",
+      "title": "etcd cluster is unhealthy",
+      "keywords": [
+        "etcdctl endpoint health",
+        "etcd unhealthy",
+        "etcd leader"
+      ],
+      "root_cause": "etcd is the cluster datastore. Without quorum the API server cannot accept writes.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect etcd member health and restore quorum before continuing",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l component=etcd"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "control-plane-port-blocked",
+      "title": "API server port is unreachable",
+      "keywords": [
+        "6443",
+        "connection refused",
+        "control-plane unreachable",
+        "firewall"
+      ],
+      "root_cause": "Workers and validation cannot reach the API server when port 6443 is blocked by a firewall or security group.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Open TCP 6443 from the node CIDR in the firewall or cloud security group",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "ss -ltnp | grep 6443"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "node-taint-control-plane",
+      "title": "Control plane has an unschedulable taint",
+      "keywords": [
+        "node-role.kubernetes.io/control-plane:NoSchedule",
+        "taint",
+        "pod did not schedule"
+      ],
+      "root_cause": "Control-plane nodes are tainted by default; workloads will not land there until the taint is removed or tolerated.",
+      "remediation": [
+        {
+          "action": "remove_taint",
+          "description": "Allow workloads on a single-node control plane",
+          "command": "kubectl taint nodes --all node-role.kubernetes.io/control-plane-",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl describe nodes | grep Taints"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "cni-plugin-binary-missing",
+      "title": "CNI plugin binary is missing",
+      "keywords": [
+        "/opt/cni/bin",
+        "cni plugin binary",
+        "no valid CNI plugins found"
+      ],
+      "root_cause": "The CNI bridge binary is required for the kubelet to wire pod network namespaces.",
+      "remediation": [
+        {
+          "action": "reapply_cni",
+          "description": "Re-apply the selected CNI manifest to restore plugin binaries",
+          "command": "kubectl apply -f https://raw.githubusercontent.com/flannel-io/flannel/master/Documentation/kube-flannel.yml",
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "ls -l /opt/cni/bin"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "flannel-subnet-conflict",
+      "title": "Flannel pod CIDR conflicts with the host network",
+      "keywords": [
+        "flannel",
+        "CrashLoopBackOff",
+        "subnet",
+        "network is unreachable"
+      ],
+      "root_cause": "Flannel will not start when its configured subnet overlaps another interface or another CNI data store.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose a pod CIDR that does not overlap the host or service CIDR",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "rke2",
+        "kubeadm",
+        "kubespray"
+      ],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-flannel logs -l app=flannel --tail=50"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "calico-ip-autodetection-wrong",
+      "title": "Calico cannot detect the node IP",
+      "keywords": [
+        "calico-node",
+        "IP_AUTODETECTION_METHOD",
+        "CrashLoopBackOff"
+      ],
+      "root_cause": "On multi-interface hosts Calico picks the wrong address unless the autodetection method is set explicitly.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Set IP_AUTODETECTION_METHOD to the interface used for cluster traffic",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico",
+        "canal"
+      ],
+      "method": [
+        "rke2",
+        "kubeadm",
+        "kubespray"
+      ],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=50"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "cilium-privileged-mode-missing",
+      "title": "Cilium agent lacks required privileges",
+      "keywords": [
+        "cilium-agent",
+        "operation not permitted",
+        "privileged"
+      ],
+      "root_cause": "Cilium needs privileged mode and host networking to program eBPF and iptables rules.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Reinstall Cilium with privileged mode and host networking enabled",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "rke2",
+        "kubeadm",
+        "kubespray"
+      ],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system logs -l k8s-app=cilium --tail=50"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "weave-secret-mismatch",
+      "title": "Weave Net peers reject each other",
+      "keywords": [
+        "weave-net",
+        "password",
+        "authentication failed"
+      ],
+      "root_cause": "Weave peers must share the same secret; a mismatch leaves pods without cross-node networking.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check the Weave secret and re-apply the manifest consistently on all nodes",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "rke2",
+        "kubeadm",
+        "kubespray"
+      ],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system logs -l name=weave-net --tail=50"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "coredns-upstream-failing",
+      "title": "CoreDNS cannot reach upstream resolvers",
+      "keywords": [
+        "coredns",
+        "CrashLoopBackOff",
+        "forward: no upstream servers"
+      ],
+      "root_cause": "CoreDNS forwards unresolved names to the host resolvers; when those are wrong, cluster DNS breaks.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Point the host resolver at a reachable DNS server and restart CoreDNS",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system logs -l k8s-app=kube-dns --tail=50"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kube-proxy-conntrack-missing",
+      "title": "kube-proxy cannot use conntrack",
+      "keywords": [
+        "kube-proxy",
+        "conntrack not found",
+        "CrashLoopBackOff"
+      ],
+      "root_cause": "kube-proxy needs the conntrack utility to manage Service endpoints.",
+      "remediation": [
+        {
+          "action": "install_prereq",
+          "description": "Install the conntrack utility",
+          "command": "bash -c 'apt-get update -qq && apt-get install -y -qq conntrack'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [
+        "ubuntu",
+        "debian"
+      ],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "command -v conntrack"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "metrics-server-not-ready",
+      "title": "Metrics Server is not ready",
+      "keywords": [
+        "metrics-server",
+        "error calling the API server",
+        "FailedToGetCPU"
+      ],
+      "root_cause": "Metrics Server needs the API server aggregation layer and a reachable kubelet endpoint.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check API server reachability and aggregation layer before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l k8s-app=metrics-server"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "yum-dnf-lock-held",
+      "title": "DNF/YUM metadata lock is held",
+      "keywords": [
+        "dnf lock",
+        "yum lock",
+        "another app is currently holding the yum lock"
+      ],
+      "root_cause": "A stale package-manager lock prevents package installs needed by the installer.",
+      "remediation": [
+        {
+          "action": "clear_stale_lock",
+          "description": "Remove a stale DNF lock after checking no package manager is running",
+          "command": "bash -c 'pgrep -x dnf >/dev/null || pgrep -x yum >/dev/null || rm -f /var/run/dnf.pid /var/run/yum.pid'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [
+        "rhel",
+        "centos",
+        "rocky",
+        "almalinux"
+      ],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "pgrep -a dnf || pgrep -a yum"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "docker-daemon-not-running",
+      "title": "Docker daemon is inactive",
+      "keywords": [
+        "Cannot connect to the Docker daemon",
+        "systemctl status docker",
+        "docker.service inactive"
+      ],
+      "root_cause": "Harbor and Docker-based installers need the daemon running on the host.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable Docker",
+          "command": "systemctl enable --now docker",
+          "rollback": "systemctl disable --now docker"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [
+        "docker",
+        "harbor"
+      ],
+      "evidence_commands": [
+        "systemctl status docker --no-pager"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "docker-compose-plugin-missing",
+      "title": "Docker Compose plugin is missing",
+      "keywords": [
+        "docker compose: command not found",
+        "compose plugin"
+      ],
+      "root_cause": "The Docker installer uses `docker compose` rather than the legacy standalone binary.",
+      "remediation": [
+        {
+          "action": "install_plugin",
+          "description": "Install the Docker Compose plugin",
+          "command": "bash -c 'apt-get update -qq && apt-get install -y -qq docker-compose-plugin'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [
+        "ubuntu",
+        "debian"
+      ],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [
+        "docker",
+        "harbor"
+      ],
+      "evidence_commands": [
+        "docker compose version"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "nginx-config-invalid",
+      "title": "NGINX configuration test failed",
+      "keywords": [
+        "nginx: configuration file",
+        "nginx -t failed",
+        "emerg"
+      ],
+      "root_cause": "NGINX refuses to start when the generated site configuration has a syntax error or missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run nginx -t on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [
+        "nginx"
+      ],
+      "evidence_commands": [
+        "nginx -t"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "tomcat-java-home-missing",
+      "title": "Tomcat has no usable JAVA_HOME",
+      "keywords": [
+        "JAVA_HOME",
+        "catalina.sh",
+        "no Java runtime"
+      ],
+      "root_cause": "Tomcat needs a Java runtime declared through JAVA_HOME before the service can start.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Install a JDK and set JAVA_HOME in the installer configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [
+        "tomcat",
+        "wildfly"
+      ],
+      "evidence_commands": [
+        "echo $JAVA_HOME"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "postgres-data-directory-permissions",
+      "title": "PostgreSQL data directory has wrong ownership",
+      "keywords": [
+        "could not access directory",
+        "data directory",
+        "Permission denied",
+        "postgres"
+      ],
+      "root_cause": "PostgreSQL refuses to start when the data directory is not owned by the postgres user.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect the data directory owner before changing ownership",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [
+        "postgres"
+      ],
+      "evidence_commands": [
+        "ls -ld /var/lib/postgresql/*/main"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "mysql-root-auth-failed",
+      "title": "MySQL root authentication failed",
+      "keywords": [
+        "Access denied for user",
+        "mysql root",
+        "auth plugin"
+      ],
+      "root_cause": "The configured root password does not match the installed MySQL/MariaDB authentication plugin.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Reset the local root credential using the vendor recovery procedure",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [
+        "mysql",
+        "mariadb"
+      ],
+      "evidence_commands": [
+        "mysql -uroot -e \"SELECT 1\""
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "windows-service-not-running",
+      "title": "Windows service is stopped",
+      "keywords": [
+        "Get-Service",
+        "service is stopped",
+        "Start-Service failed"
+      ],
+      "root_cause": "IIS and other Windows installers depend on their service being started.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the stopped service and confirm it should be started",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "windows",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "Get-Service | Where-Object {$_.Status -ne 'Running'}"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "iis-binding-conflict",
+      "title": "IIS site binding port is already used",
+      "keywords": [
+        "IIS",
+        "bindings",
+        "port is in use",
+        "netsh http"
+      ],
+      "root_cause": "Another process owns the port that the IIS site needs.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Find the process holding the port and choose a free binding",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "windows",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [],
+      "software": [
+        "iis"
+      ],
+      "evidence_commands": [
+        "netstat -ano | findstr LISTENING"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kerberos-dns-forward-record-missing",
+      "title": "Domain controller DNS record is missing",
+      "keywords": [
+        "DNS record",
+        "domain controller",
+        "nslookup",
+        "A record"
+      ],
+      "root_cause": "Workers cannot join the domain when the DC hostname does not resolve forward.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Add the forward DNS record for the domain controller",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "windows",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kerberos"
+      ],
+      "stage": [
+        "preflight"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "nslookup dc.example.test"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kerberos-worker-clock-skew",
+      "title": "Kerberos worker clock is outside the tolerated skew",
+      "keywords": [
+        "clock skew",
+        "Kerberos",
+        "krb5",
+        "time difference"
+      ],
+      "root_cause": "Kerberos tickets are time-bound; a skewed worker clock rejects the DC ticket.",
+      "remediation": [
+        {
+          "action": "sync_clock",
+          "description": "Synchronize the worker clock",
+          "command": "bash -c 'systemctl enable --now chrony && chronyc makestep'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kerberos"
+      ],
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "timedatectl"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "rke2-airgap-mirror-missing",
+      "title": "RKE2 cannot pull images in an air-gapped network",
+      "keywords": [
+        "rke2",
+        "failed to pull image",
+        "registry mirrors",
+        "airgap"
+      ],
+      "root_cause": "RKE2 needs a registry mirror configuration when outbound image pulls are blocked.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Configure /etc/rancher/rke2/registries.yaml with the internal mirror",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "cat /etc/rancher/rke2/registries.yaml"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubespray-ansible-ssh-timeout",
+      "title": "Kubespray SSH connection timed out",
+      "keywords": [
+        "kubespray",
+        "ansible",
+        "SSH timeout",
+        "Unreachable"
+      ],
+      "root_cause": "Ansible cannot reach one of the nodes, so the Kubespray playbook stops before configuring Kubernetes.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check host reachability and the SSH credential used by Ansible",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "ansible all -m ping -i inventory/hosts.yml"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "cluster-image-pull-backoff",
+      "title": "Pods are in ImagePullBackOff",
+      "keywords": [
+        "ImagePullBackOff",
+        "ErrImagePull",
+        "failed to pull image"
+      ],
+      "root_cause": "The image reference is wrong or the node cannot authenticate to the registry.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check the image name, tag and registry credentials",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl describe pods --all-namespaces | grep -A3 ImagePullBackOff"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "rke2-calico-install-failed",
+      "title": "RKE2 calico CNI installation failed",
+      "keywords": [
+        "rke2",
+        "calico",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "calico-node"
+      ],
+      "root_cause": "The selected Calico BGP/IPAM CNI did not become ready during rke2 installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect calico-node logs and correct the calico configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-calico-health-failed",
+      "title": "RKE2 calico CNI is unhealthy",
+      "keywords": [
+        "rke2",
+        "calico",
+        "cni not ready",
+        "cni health",
+        "calico-node"
+      ],
+      "root_cause": "Post-install validation found the calico data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check calico-node readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-calico-cidr-mismatch",
+      "title": "RKE2 calico pod CIDR mismatch",
+      "keywords": [
+        "rke2",
+        "calico",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the calico IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-cilium-install-failed",
+      "title": "RKE2 cilium CNI installation failed",
+      "keywords": [
+        "rke2",
+        "cilium",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "cilium-agent"
+      ],
+      "root_cause": "The selected Cilium eBPF datapath CNI did not become ready during rke2 installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect cilium-agent logs and correct the cilium configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l k8s-app=cilium -o wide",
+        "kubectl -n kube-system logs -l k8s-app=cilium --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-cilium-health-failed",
+      "title": "RKE2 cilium CNI is unhealthy",
+      "keywords": [
+        "rke2",
+        "cilium",
+        "cni not ready",
+        "cni health",
+        "cilium-agent"
+      ],
+      "root_cause": "Post-install validation found the cilium data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check cilium-agent readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l k8s-app=cilium -o wide",
+        "kubectl -n kube-system logs -l k8s-app=cilium --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-cilium-cidr-mismatch",
+      "title": "RKE2 cilium pod CIDR mismatch",
+      "keywords": [
+        "rke2",
+        "cilium",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the cilium IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-flannel-install-failed",
+      "title": "RKE2 flannel CNI installation failed",
+      "keywords": [
+        "rke2",
+        "flannel",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "flannel"
+      ],
+      "root_cause": "The selected Flannel VXLAN overlay CNI did not become ready during rke2 installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect flannel logs and correct the flannel configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-flannel get pods -l app=flannel -o wide",
+        "kubectl -n kube-flannel logs -l app=flannel --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-flannel-health-failed",
+      "title": "RKE2 flannel CNI is unhealthy",
+      "keywords": [
+        "rke2",
+        "flannel",
+        "cni not ready",
+        "cni health",
+        "flannel"
+      ],
+      "root_cause": "Post-install validation found the flannel data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check flannel readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-flannel get pods -l app=flannel -o wide",
+        "kubectl -n kube-flannel logs -l app=flannel --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-flannel-cidr-mismatch",
+      "title": "RKE2 flannel pod CIDR mismatch",
+      "keywords": [
+        "rke2",
+        "flannel",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the flannel IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-canal-install-failed",
+      "title": "RKE2 canal CNI installation failed",
+      "keywords": [
+        "rke2",
+        "canal",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "calico-node"
+      ],
+      "root_cause": "The selected Canal flannel networking with Calico policy CNI did not become ready during rke2 installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect calico-node logs and correct the canal configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-canal-health-failed",
+      "title": "RKE2 canal CNI is unhealthy",
+      "keywords": [
+        "rke2",
+        "canal",
+        "cni not ready",
+        "cni health",
+        "calico-node"
+      ],
+      "root_cause": "Post-install validation found the canal data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check calico-node readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-canal-cidr-mismatch",
+      "title": "RKE2 canal pod CIDR mismatch",
+      "keywords": [
+        "rke2",
+        "canal",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the canal IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-weave-install-failed",
+      "title": "RKE2 weave CNI installation failed",
+      "keywords": [
+        "rke2",
+        "weave",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "weave-net"
+      ],
+      "root_cause": "The selected Weave Net overlay CNI did not become ready during rke2 installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect weave-net logs and correct the weave configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l name=weave-net -o wide",
+        "kubectl -n kube-system logs -l name=weave-net --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-weave-health-failed",
+      "title": "RKE2 weave CNI is unhealthy",
+      "keywords": [
+        "rke2",
+        "weave",
+        "cni not ready",
+        "cni health",
+        "weave-net"
+      ],
+      "root_cause": "Post-install validation found the weave data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check weave-net readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l name=weave-net -o wide",
+        "kubectl -n kube-system logs -l name=weave-net --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rke2-weave-cidr-mismatch",
+      "title": "RKE2 weave pod CIDR mismatch",
+      "keywords": [
+        "rke2",
+        "weave",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the weave IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-calico-install-failed",
+      "title": "KUBEADM calico CNI installation failed",
+      "keywords": [
+        "kubeadm",
+        "calico",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "calico-node"
+      ],
+      "root_cause": "The selected Calico BGP/IPAM CNI did not become ready during kubeadm installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect calico-node logs and correct the calico configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-calico-health-failed",
+      "title": "KUBEADM calico CNI is unhealthy",
+      "keywords": [
+        "kubeadm",
+        "calico",
+        "cni not ready",
+        "cni health",
+        "calico-node"
+      ],
+      "root_cause": "Post-install validation found the calico data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check calico-node readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-calico-cidr-mismatch",
+      "title": "KUBEADM calico pod CIDR mismatch",
+      "keywords": [
+        "kubeadm",
+        "calico",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the calico IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-cilium-install-failed",
+      "title": "KUBEADM cilium CNI installation failed",
+      "keywords": [
+        "kubeadm",
+        "cilium",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "cilium-agent"
+      ],
+      "root_cause": "The selected Cilium eBPF datapath CNI did not become ready during kubeadm installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect cilium-agent logs and correct the cilium configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l k8s-app=cilium -o wide",
+        "kubectl -n kube-system logs -l k8s-app=cilium --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-cilium-health-failed",
+      "title": "KUBEADM cilium CNI is unhealthy",
+      "keywords": [
+        "kubeadm",
+        "cilium",
+        "cni not ready",
+        "cni health",
+        "cilium-agent"
+      ],
+      "root_cause": "Post-install validation found the cilium data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check cilium-agent readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l k8s-app=cilium -o wide",
+        "kubectl -n kube-system logs -l k8s-app=cilium --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-cilium-cidr-mismatch",
+      "title": "KUBEADM cilium pod CIDR mismatch",
+      "keywords": [
+        "kubeadm",
+        "cilium",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the cilium IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-flannel-install-failed",
+      "title": "KUBEADM flannel CNI installation failed",
+      "keywords": [
+        "kubeadm",
+        "flannel",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "flannel"
+      ],
+      "root_cause": "The selected Flannel VXLAN overlay CNI did not become ready during kubeadm installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect flannel logs and correct the flannel configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-flannel get pods -l app=flannel -o wide",
+        "kubectl -n kube-flannel logs -l app=flannel --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-flannel-health-failed",
+      "title": "KUBEADM flannel CNI is unhealthy",
+      "keywords": [
+        "kubeadm",
+        "flannel",
+        "cni not ready",
+        "cni health",
+        "flannel"
+      ],
+      "root_cause": "Post-install validation found the flannel data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check flannel readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-flannel get pods -l app=flannel -o wide",
+        "kubectl -n kube-flannel logs -l app=flannel --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-flannel-cidr-mismatch",
+      "title": "KUBEADM flannel pod CIDR mismatch",
+      "keywords": [
+        "kubeadm",
+        "flannel",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the flannel IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-canal-install-failed",
+      "title": "KUBEADM canal CNI installation failed",
+      "keywords": [
+        "kubeadm",
+        "canal",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "calico-node"
+      ],
+      "root_cause": "The selected Canal flannel networking with Calico policy CNI did not become ready during kubeadm installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect calico-node logs and correct the canal configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-canal-health-failed",
+      "title": "KUBEADM canal CNI is unhealthy",
+      "keywords": [
+        "kubeadm",
+        "canal",
+        "cni not ready",
+        "cni health",
+        "calico-node"
+      ],
+      "root_cause": "Post-install validation found the canal data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check calico-node readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-canal-cidr-mismatch",
+      "title": "KUBEADM canal pod CIDR mismatch",
+      "keywords": [
+        "kubeadm",
+        "canal",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the canal IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-weave-install-failed",
+      "title": "KUBEADM weave CNI installation failed",
+      "keywords": [
+        "kubeadm",
+        "weave",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "weave-net"
+      ],
+      "root_cause": "The selected Weave Net overlay CNI did not become ready during kubeadm installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect weave-net logs and correct the weave configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l name=weave-net -o wide",
+        "kubectl -n kube-system logs -l name=weave-net --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-weave-health-failed",
+      "title": "KUBEADM weave CNI is unhealthy",
+      "keywords": [
+        "kubeadm",
+        "weave",
+        "cni not ready",
+        "cni health",
+        "weave-net"
+      ],
+      "root_cause": "Post-install validation found the weave data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check weave-net readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l name=weave-net -o wide",
+        "kubectl -n kube-system logs -l name=weave-net --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubeadm-weave-cidr-mismatch",
+      "title": "KUBEADM weave pod CIDR mismatch",
+      "keywords": [
+        "kubeadm",
+        "weave",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the weave IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-calico-install-failed",
+      "title": "KUBESPRAY calico CNI installation failed",
+      "keywords": [
+        "kubespray",
+        "calico",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "calico-node"
+      ],
+      "root_cause": "The selected Calico BGP/IPAM CNI did not become ready during kubespray installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect calico-node logs and correct the calico configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-calico-health-failed",
+      "title": "KUBESPRAY calico CNI is unhealthy",
+      "keywords": [
+        "kubespray",
+        "calico",
+        "cni not ready",
+        "cni health",
+        "calico-node"
+      ],
+      "root_cause": "Post-install validation found the calico data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check calico-node readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-calico-cidr-mismatch",
+      "title": "KUBESPRAY calico pod CIDR mismatch",
+      "keywords": [
+        "kubespray",
+        "calico",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the calico IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "calico"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-cilium-install-failed",
+      "title": "KUBESPRAY cilium CNI installation failed",
+      "keywords": [
+        "kubespray",
+        "cilium",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "cilium-agent"
+      ],
+      "root_cause": "The selected Cilium eBPF datapath CNI did not become ready during kubespray installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect cilium-agent logs and correct the cilium configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l k8s-app=cilium -o wide",
+        "kubectl -n kube-system logs -l k8s-app=cilium --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-cilium-health-failed",
+      "title": "KUBESPRAY cilium CNI is unhealthy",
+      "keywords": [
+        "kubespray",
+        "cilium",
+        "cni not ready",
+        "cni health",
+        "cilium-agent"
+      ],
+      "root_cause": "Post-install validation found the cilium data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check cilium-agent readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l k8s-app=cilium -o wide",
+        "kubectl -n kube-system logs -l k8s-app=cilium --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-cilium-cidr-mismatch",
+      "title": "KUBESPRAY cilium pod CIDR mismatch",
+      "keywords": [
+        "kubespray",
+        "cilium",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the cilium IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "cilium"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-flannel-install-failed",
+      "title": "KUBESPRAY flannel CNI installation failed",
+      "keywords": [
+        "kubespray",
+        "flannel",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "flannel"
+      ],
+      "root_cause": "The selected Flannel VXLAN overlay CNI did not become ready during kubespray installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect flannel logs and correct the flannel configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-flannel get pods -l app=flannel -o wide",
+        "kubectl -n kube-flannel logs -l app=flannel --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-flannel-health-failed",
+      "title": "KUBESPRAY flannel CNI is unhealthy",
+      "keywords": [
+        "kubespray",
+        "flannel",
+        "cni not ready",
+        "cni health",
+        "flannel"
+      ],
+      "root_cause": "Post-install validation found the flannel data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check flannel readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-flannel get pods -l app=flannel -o wide",
+        "kubectl -n kube-flannel logs -l app=flannel --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-flannel-cidr-mismatch",
+      "title": "KUBESPRAY flannel pod CIDR mismatch",
+      "keywords": [
+        "kubespray",
+        "flannel",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the flannel IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "flannel"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-canal-install-failed",
+      "title": "KUBESPRAY canal CNI installation failed",
+      "keywords": [
+        "kubespray",
+        "canal",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "calico-node"
+      ],
+      "root_cause": "The selected Canal flannel networking with Calico policy CNI did not become ready during kubespray installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect calico-node logs and correct the canal configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-canal-health-failed",
+      "title": "KUBESPRAY canal CNI is unhealthy",
+      "keywords": [
+        "kubespray",
+        "canal",
+        "cni not ready",
+        "cni health",
+        "calico-node"
+      ],
+      "root_cause": "Post-install validation found the canal data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check calico-node readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n calico-system get pods -l k8s-app=calico-node -o wide",
+        "kubectl -n calico-system logs -l k8s-app=calico-node --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-canal-cidr-mismatch",
+      "title": "KUBESPRAY canal pod CIDR mismatch",
+      "keywords": [
+        "kubespray",
+        "canal",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the canal IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "canal"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-weave-install-failed",
+      "title": "KUBESPRAY weave CNI installation failed",
+      "keywords": [
+        "kubespray",
+        "weave",
+        "cni install failed",
+        "CrashLoopBackOff",
+        "weave-net"
+      ],
+      "root_cause": "The selected Weave Net overlay CNI did not become ready during kubespray installation. KubeForge never silently substitutes another CNI, so the cluster is left for review.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Inspect weave-net logs and correct the weave configuration before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l name=weave-net -o wide",
+        "kubectl -n kube-system logs -l name=weave-net --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-weave-health-failed",
+      "title": "KUBESPRAY weave CNI is unhealthy",
+      "keywords": [
+        "kubespray",
+        "weave",
+        "cni not ready",
+        "cni health",
+        "weave-net"
+      ],
+      "root_cause": "Post-install validation found the weave data plane unhealthy. The API server can be up while pod networking is still broken.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check weave-net readiness and pod-to-pod routing before marking the cluster ready",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl -n kube-system get pods -l name=weave-net -o wide",
+        "kubectl -n kube-system logs -l name=weave-net --tail=60"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "kubespray-weave-cidr-mismatch",
+      "title": "KUBESPRAY weave pod CIDR mismatch",
+      "keywords": [
+        "kubespray",
+        "weave",
+        "pod cidr",
+        "cluster cidr",
+        "ipam",
+        "network is already allocated"
+      ],
+      "root_cause": "The configured pod CIDR conflicts with the weave IPAM configuration or with the host network.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose non-overlapping pod and service CIDRs and reinstall with that configuration",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [
+        "weave"
+      ],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "kubectl get pods -A -o wide | head -40",
+        "cat /etc/cni/net.d/*.conflist 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "nginx-service-not-started",
+      "title": "nginx service is not running",
+      "keywords": [
+        "nginx",
+        "nginx",
+        "service inactive",
+        "install did not start",
+        "systemctl status nginx"
+      ],
+      "root_cause": "The nginx installer finished files on disk but the nginx service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable nginx",
+          "command": "systemctl enable --now nginx",
+          "rollback": "systemctl disable --now nginx"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "nginx"
+      ],
+      "evidence_commands": [
+        "systemctl status nginx --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "nginx-port-conflict",
+      "title": "nginx port is already in use",
+      "keywords": [
+        "nginx",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "80"
+      ],
+      "root_cause": "Another process owns the port required by nginx, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "nginx"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "nginx-artifact-download-failed",
+      "title": "nginx artifact download failed",
+      "keywords": [
+        "nginx",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The nginx installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "nginx"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "nginx-disk-headroom-low",
+      "title": "Not enough disk headroom for nginx",
+      "keywords": [
+        "nginx",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The nginx installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "nginx"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "tomcat-service-not-started",
+      "title": "tomcat service is not running",
+      "keywords": [
+        "tomcat",
+        "tomcat",
+        "service inactive",
+        "install did not start",
+        "systemctl status tomcat"
+      ],
+      "root_cause": "The tomcat installer finished files on disk but the tomcat service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable tomcat",
+          "command": "systemctl enable --now tomcat",
+          "rollback": "systemctl disable --now tomcat"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "tomcat"
+      ],
+      "evidence_commands": [
+        "systemctl status tomcat --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "tomcat-config-invalid",
+      "title": "tomcat configuration is invalid",
+      "keywords": [
+        "tomcat",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "tomcat refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the tomcat configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "tomcat"
+      ],
+      "evidence_commands": [
+        "systemctl status tomcat --no-pager",
+        "journalctl -u tomcat -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "tomcat-port-conflict",
+      "title": "tomcat port is already in use",
+      "keywords": [
+        "tomcat",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "8080"
+      ],
+      "root_cause": "Another process owns the port required by tomcat, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "tomcat"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "tomcat-artifact-download-failed",
+      "title": "tomcat artifact download failed",
+      "keywords": [
+        "tomcat",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The tomcat installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "tomcat"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "tomcat-disk-headroom-low",
+      "title": "Not enough disk headroom for tomcat",
+      "keywords": [
+        "tomcat",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The tomcat installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "tomcat"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "wildfly-service-not-started",
+      "title": "wildfly service is not running",
+      "keywords": [
+        "wildfly",
+        "wildfly",
+        "service inactive",
+        "install did not start",
+        "systemctl status wildfly"
+      ],
+      "root_cause": "The wildfly installer finished files on disk but the wildfly service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable wildfly",
+          "command": "systemctl enable --now wildfly",
+          "rollback": "systemctl disable --now wildfly"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "wildfly"
+      ],
+      "evidence_commands": [
+        "systemctl status wildfly --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "wildfly-config-invalid",
+      "title": "wildfly configuration is invalid",
+      "keywords": [
+        "wildfly",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "wildfly refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the wildfly configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "wildfly"
+      ],
+      "evidence_commands": [
+        "systemctl status wildfly --no-pager",
+        "journalctl -u wildfly -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "wildfly-port-conflict",
+      "title": "wildfly port is already in use",
+      "keywords": [
+        "wildfly",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "8080"
+      ],
+      "root_cause": "Another process owns the port required by wildfly, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "wildfly"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "wildfly-artifact-download-failed",
+      "title": "wildfly artifact download failed",
+      "keywords": [
+        "wildfly",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The wildfly installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "wildfly"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "wildfly-disk-headroom-low",
+      "title": "Not enough disk headroom for wildfly",
+      "keywords": [
+        "wildfly",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The wildfly installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "wildfly"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mysql-service-not-started",
+      "title": "mysql service is not running",
+      "keywords": [
+        "mysql",
+        "mysqld",
+        "service inactive",
+        "install did not start",
+        "systemctl status mysqld"
+      ],
+      "root_cause": "The mysql installer finished files on disk but the mysqld service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable mysqld",
+          "command": "systemctl enable --now mysqld",
+          "rollback": "systemctl disable --now mysqld"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "mysql"
+      ],
+      "evidence_commands": [
+        "systemctl status mysqld --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mysql-config-invalid",
+      "title": "mysql configuration is invalid",
+      "keywords": [
+        "mysql",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "mysql refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the mysql configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mysql"
+      ],
+      "evidence_commands": [
+        "systemctl status mysqld --no-pager",
+        "journalctl -u mysqld -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mysql-port-conflict",
+      "title": "mysql port is already in use",
+      "keywords": [
+        "mysql",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "3306"
+      ],
+      "root_cause": "Another process owns the port required by mysql, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mysql"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mysql-artifact-download-failed",
+      "title": "mysql artifact download failed",
+      "keywords": [
+        "mysql",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The mysql installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mysql"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mysql-disk-headroom-low",
+      "title": "Not enough disk headroom for mysql",
+      "keywords": [
+        "mysql",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The mysql installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mysql"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mariadb-service-not-started",
+      "title": "mariadb service is not running",
+      "keywords": [
+        "mariadb",
+        "mariadb",
+        "service inactive",
+        "install did not start",
+        "systemctl status mariadb"
+      ],
+      "root_cause": "The mariadb installer finished files on disk but the mariadb service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable mariadb",
+          "command": "systemctl enable --now mariadb",
+          "rollback": "systemctl disable --now mariadb"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "mariadb"
+      ],
+      "evidence_commands": [
+        "systemctl status mariadb --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mariadb-config-invalid",
+      "title": "mariadb configuration is invalid",
+      "keywords": [
+        "mariadb",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "mariadb refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the mariadb configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mariadb"
+      ],
+      "evidence_commands": [
+        "systemctl status mariadb --no-pager",
+        "journalctl -u mariadb -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mariadb-port-conflict",
+      "title": "mariadb port is already in use",
+      "keywords": [
+        "mariadb",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "3306"
+      ],
+      "root_cause": "Another process owns the port required by mariadb, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mariadb"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mariadb-artifact-download-failed",
+      "title": "mariadb artifact download failed",
+      "keywords": [
+        "mariadb",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The mariadb installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mariadb"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mariadb-disk-headroom-low",
+      "title": "Not enough disk headroom for mariadb",
+      "keywords": [
+        "mariadb",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The mariadb installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mariadb"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "postgres-service-not-started",
+      "title": "postgres service is not running",
+      "keywords": [
+        "postgres",
+        "postgresql",
+        "service inactive",
+        "install did not start",
+        "systemctl status postgresql"
+      ],
+      "root_cause": "The postgres installer finished files on disk but the postgresql service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable postgresql",
+          "command": "systemctl enable --now postgresql",
+          "rollback": "systemctl disable --now postgresql"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "postgres"
+      ],
+      "evidence_commands": [
+        "systemctl status postgresql --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "postgres-config-invalid",
+      "title": "postgres configuration is invalid",
+      "keywords": [
+        "postgres",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "postgres refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the postgres configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "postgres"
+      ],
+      "evidence_commands": [
+        "systemctl status postgresql --no-pager",
+        "journalctl -u postgresql -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "postgres-port-conflict",
+      "title": "postgres port is already in use",
+      "keywords": [
+        "postgres",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "5432"
+      ],
+      "root_cause": "Another process owns the port required by postgres, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "postgres"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "postgres-artifact-download-failed",
+      "title": "postgres artifact download failed",
+      "keywords": [
+        "postgres",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The postgres installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "postgres"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "postgres-disk-headroom-low",
+      "title": "Not enough disk headroom for postgres",
+      "keywords": [
+        "postgres",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The postgres installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "postgres"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "redis-service-not-started",
+      "title": "redis service is not running",
+      "keywords": [
+        "redis",
+        "redis-server",
+        "service inactive",
+        "install did not start",
+        "systemctl status redis-server"
+      ],
+      "root_cause": "The redis installer finished files on disk but the redis-server service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable redis-server",
+          "command": "systemctl enable --now redis-server",
+          "rollback": "systemctl disable --now redis-server"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "redis"
+      ],
+      "evidence_commands": [
+        "systemctl status redis-server --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "redis-config-invalid",
+      "title": "redis configuration is invalid",
+      "keywords": [
+        "redis",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "redis refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the redis configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "redis"
+      ],
+      "evidence_commands": [
+        "systemctl status redis-server --no-pager",
+        "journalctl -u redis-server -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "redis-port-conflict",
+      "title": "redis port is already in use",
+      "keywords": [
+        "redis",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "6379"
+      ],
+      "root_cause": "Another process owns the port required by redis, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "redis"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "redis-artifact-download-failed",
+      "title": "redis artifact download failed",
+      "keywords": [
+        "redis",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The redis installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "redis"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "redis-disk-headroom-low",
+      "title": "Not enough disk headroom for redis",
+      "keywords": [
+        "redis",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The redis installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "redis"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "elasticsearch-service-not-started",
+      "title": "elasticsearch service is not running",
+      "keywords": [
+        "elasticsearch",
+        "elasticsearch",
+        "service inactive",
+        "install did not start",
+        "systemctl status elasticsearch"
+      ],
+      "root_cause": "The elasticsearch installer finished files on disk but the elasticsearch service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable elasticsearch",
+          "command": "systemctl enable --now elasticsearch",
+          "rollback": "systemctl disable --now elasticsearch"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "elasticsearch"
+      ],
+      "evidence_commands": [
+        "systemctl status elasticsearch --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "elasticsearch-config-invalid",
+      "title": "elasticsearch configuration is invalid",
+      "keywords": [
+        "elasticsearch",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "elasticsearch refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the elasticsearch configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "elasticsearch"
+      ],
+      "evidence_commands": [
+        "systemctl status elasticsearch --no-pager",
+        "journalctl -u elasticsearch -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "elasticsearch-port-conflict",
+      "title": "elasticsearch port is already in use",
+      "keywords": [
+        "elasticsearch",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "9200"
+      ],
+      "root_cause": "Another process owns the port required by elasticsearch, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "elasticsearch"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "elasticsearch-artifact-download-failed",
+      "title": "elasticsearch artifact download failed",
+      "keywords": [
+        "elasticsearch",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The elasticsearch installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "elasticsearch"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "elasticsearch-disk-headroom-low",
+      "title": "Not enough disk headroom for elasticsearch",
+      "keywords": [
+        "elasticsearch",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The elasticsearch installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "elasticsearch"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "harbor-service-not-started",
+      "title": "harbor service is not running",
+      "keywords": [
+        "harbor",
+        "harbor",
+        "service inactive",
+        "install did not start",
+        "systemctl status harbor"
+      ],
+      "root_cause": "The harbor installer finished files on disk but the harbor service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable harbor",
+          "command": "systemctl enable --now harbor",
+          "rollback": "systemctl disable --now harbor"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "harbor"
+      ],
+      "evidence_commands": [
+        "systemctl status harbor --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "harbor-config-invalid",
+      "title": "harbor configuration is invalid",
+      "keywords": [
+        "harbor",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "harbor refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the harbor configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "harbor"
+      ],
+      "evidence_commands": [
+        "systemctl status harbor --no-pager",
+        "journalctl -u harbor -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "harbor-port-conflict",
+      "title": "harbor port is already in use",
+      "keywords": [
+        "harbor",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "443"
+      ],
+      "root_cause": "Another process owns the port required by harbor, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "harbor"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "harbor-artifact-download-failed",
+      "title": "harbor artifact download failed",
+      "keywords": [
+        "harbor",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The harbor installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "harbor"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "harbor-disk-headroom-low",
+      "title": "Not enough disk headroom for harbor",
+      "keywords": [
+        "harbor",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The harbor installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "harbor"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "docker-service-not-started",
+      "title": "docker service is not running",
+      "keywords": [
+        "docker",
+        "docker",
+        "service inactive",
+        "install did not start",
+        "systemctl status docker"
+      ],
+      "root_cause": "The docker installer finished files on disk but the docker service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable docker",
+          "command": "systemctl enable --now docker",
+          "rollback": "systemctl disable --now docker"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "docker"
+      ],
+      "evidence_commands": [
+        "systemctl status docker --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "docker-config-invalid",
+      "title": "docker configuration is invalid",
+      "keywords": [
+        "docker",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "docker refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the docker configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "docker"
+      ],
+      "evidence_commands": [
+        "systemctl status docker --no-pager",
+        "journalctl -u docker -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "docker-port-conflict",
+      "title": "docker port is already in use",
+      "keywords": [
+        "docker",
+        "address already in use",
+        "port in use",
+        "bind failed"
+      ],
+      "root_cause": "Another process owns the port required by docker, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "docker"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "docker-artifact-download-failed",
+      "title": "docker artifact download failed",
+      "keywords": [
+        "docker",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The docker installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "docker"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "docker-disk-headroom-low",
+      "title": "Not enough disk headroom for docker",
+      "keywords": [
+        "docker",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The docker installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "docker"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "jenkins-service-not-started",
+      "title": "jenkins service is not running",
+      "keywords": [
+        "jenkins",
+        "jenkins",
+        "service inactive",
+        "install did not start",
+        "systemctl status jenkins"
+      ],
+      "root_cause": "The jenkins installer finished files on disk but the jenkins service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable jenkins",
+          "command": "systemctl enable --now jenkins",
+          "rollback": "systemctl disable --now jenkins"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "jenkins"
+      ],
+      "evidence_commands": [
+        "systemctl status jenkins --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "jenkins-config-invalid",
+      "title": "jenkins configuration is invalid",
+      "keywords": [
+        "jenkins",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "jenkins refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the jenkins configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "jenkins"
+      ],
+      "evidence_commands": [
+        "systemctl status jenkins --no-pager",
+        "journalctl -u jenkins -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "jenkins-port-conflict",
+      "title": "jenkins port is already in use",
+      "keywords": [
+        "jenkins",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "8080"
+      ],
+      "root_cause": "Another process owns the port required by jenkins, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "jenkins"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "jenkins-artifact-download-failed",
+      "title": "jenkins artifact download failed",
+      "keywords": [
+        "jenkins",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The jenkins installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "jenkins"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "jenkins-disk-headroom-low",
+      "title": "Not enough disk headroom for jenkins",
+      "keywords": [
+        "jenkins",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The jenkins installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "jenkins"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rabbitmq-service-not-started",
+      "title": "rabbitmq service is not running",
+      "keywords": [
+        "rabbitmq",
+        "rabbitmq-server",
+        "service inactive",
+        "install did not start",
+        "systemctl status rabbitmq-server"
+      ],
+      "root_cause": "The rabbitmq installer finished files on disk but the rabbitmq-server service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable rabbitmq-server",
+          "command": "systemctl enable --now rabbitmq-server",
+          "rollback": "systemctl disable --now rabbitmq-server"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "rabbitmq"
+      ],
+      "evidence_commands": [
+        "systemctl status rabbitmq-server --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rabbitmq-config-invalid",
+      "title": "rabbitmq configuration is invalid",
+      "keywords": [
+        "rabbitmq",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "rabbitmq refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the rabbitmq configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "rabbitmq"
+      ],
+      "evidence_commands": [
+        "systemctl status rabbitmq-server --no-pager",
+        "journalctl -u rabbitmq-server -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rabbitmq-port-conflict",
+      "title": "rabbitmq port is already in use",
+      "keywords": [
+        "rabbitmq",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "5672"
+      ],
+      "root_cause": "Another process owns the port required by rabbitmq, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "rabbitmq"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rabbitmq-artifact-download-failed",
+      "title": "rabbitmq artifact download failed",
+      "keywords": [
+        "rabbitmq",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The rabbitmq installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "rabbitmq"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "rabbitmq-disk-headroom-low",
+      "title": "Not enough disk headroom for rabbitmq",
+      "keywords": [
+        "rabbitmq",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The rabbitmq installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "rabbitmq"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mongodb-service-not-started",
+      "title": "mongodb service is not running",
+      "keywords": [
+        "mongodb",
+        "mongod",
+        "service inactive",
+        "install did not start",
+        "systemctl status mongod"
+      ],
+      "root_cause": "The mongodb installer finished files on disk but the mongod service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable mongod",
+          "command": "systemctl enable --now mongod",
+          "rollback": "systemctl disable --now mongod"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "mongodb"
+      ],
+      "evidence_commands": [
+        "systemctl status mongod --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mongodb-config-invalid",
+      "title": "mongodb configuration is invalid",
+      "keywords": [
+        "mongodb",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "mongodb refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the mongodb configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mongodb"
+      ],
+      "evidence_commands": [
+        "systemctl status mongod --no-pager",
+        "journalctl -u mongod -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mongodb-port-conflict",
+      "title": "mongodb port is already in use",
+      "keywords": [
+        "mongodb",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "27017"
+      ],
+      "root_cause": "Another process owns the port required by mongodb, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mongodb"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mongodb-artifact-download-failed",
+      "title": "mongodb artifact download failed",
+      "keywords": [
+        "mongodb",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The mongodb installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mongodb"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "mongodb-disk-headroom-low",
+      "title": "Not enough disk headroom for mongodb",
+      "keywords": [
+        "mongodb",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The mongodb installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "mongodb"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "grafana-service-not-started",
+      "title": "grafana service is not running",
+      "keywords": [
+        "grafana",
+        "grafana-server",
+        "service inactive",
+        "install did not start",
+        "systemctl status grafana-server"
+      ],
+      "root_cause": "The grafana installer finished files on disk but the grafana-server service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable grafana-server",
+          "command": "systemctl enable --now grafana-server",
+          "rollback": "systemctl disable --now grafana-server"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "systemctl status grafana-server --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "grafana-config-invalid",
+      "title": "grafana configuration is invalid",
+      "keywords": [
+        "grafana",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "grafana refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the grafana configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "systemctl status grafana-server --no-pager",
+        "journalctl -u grafana-server -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "grafana-port-conflict",
+      "title": "grafana port is already in use",
+      "keywords": [
+        "grafana",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "3000"
+      ],
+      "root_cause": "Another process owns the port required by grafana, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "grafana-artifact-download-failed",
+      "title": "grafana artifact download failed",
+      "keywords": [
+        "grafana",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The grafana installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "grafana-disk-headroom-low",
+      "title": "Not enough disk headroom for grafana",
+      "keywords": [
+        "grafana",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The grafana installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "prometheus-service-not-started",
+      "title": "prometheus service is not running",
+      "keywords": [
+        "prometheus",
+        "prometheus",
+        "service inactive",
+        "install did not start",
+        "systemctl status prometheus"
+      ],
+      "root_cause": "The prometheus installer finished files on disk but the prometheus service was not started or enabled.",
+      "remediation": [
+        {
+          "action": "start_service",
+          "description": "Start and enable prometheus",
+          "command": "systemctl enable --now prometheus",
+          "rollback": "systemctl disable --now prometheus"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "systemctl status prometheus --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "prometheus-config-invalid",
+      "title": "prometheus configuration is invalid",
+      "keywords": [
+        "prometheus",
+        "config test failed",
+        "invalid configuration",
+        "syntax error"
+      ],
+      "root_cause": "prometheus refused to start because the generated configuration has a syntax error or a missing include.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Run the prometheus configuration check on the host and correct the reported line",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "systemctl status prometheus --no-pager",
+        "journalctl -u prometheus -n 60 --no-pager"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "prometheus-port-conflict",
+      "title": "prometheus port is already in use",
+      "keywords": [
+        "prometheus",
+        "address already in use",
+        "port in use",
+        "bind failed",
+        "9090"
+      ],
+      "root_cause": "Another process owns the port required by prometheus, so its service cannot bind.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "prometheus-artifact-download-failed",
+      "title": "prometheus artifact download failed",
+      "keywords": [
+        "prometheus",
+        "download failed",
+        "checksum mismatch",
+        "connection timed out",
+        "artifact"
+      ],
+      "root_cause": "The prometheus installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "date -u",
+        "df -h"
+      ],
+      "priority": 0.92
+    },
+    {
+      "id": "prometheus-disk-headroom-low",
+      "title": "Not enough disk headroom for prometheus",
+      "keywords": [
+        "prometheus",
+        "no space left on device",
+        "insufficient disk",
+        "headroom"
+      ],
+      "root_cause": "The prometheus installer needs free space for its artifact and extracted files.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free disk space in the install and log directories before retrying",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "df -h",
+        "du -sh /var/cache/apt /var/log 2>/dev/null || true"
+      ],
+      "priority": 0.92
+    }
+  ]
+}

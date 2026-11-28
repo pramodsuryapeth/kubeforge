@@ -1,0 +1,38 @@
+{
+  "name": "kubeforge-backend",
+  "version": "2.0.0",
+  "private": true,
+  "description": "KubeForge backend \u2014 real SSH-driven discovery/remediation/provisioning, MongoDB persistence, AES-256 encrypted credential vault.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "generate-key": "node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"",
+    "test:routes": "node test/e2e-routes.js",
+    "test:projects": "node test/e2e-projects.js",
+    "test:kerberos-steps": "node test/e2e-kerberos-steps.js",
+    "test:install": "node test/e2e-install.js",
+    "test:windows": "node test/e2e-windows.js",
+    "test:auth": "node test/e2e-auth.js && node --test test/auth-jwt.test.js",
+    "test:jwt": "node --test test/auth-jwt.test.js",
+    "test:ai-engine": "node --test test/ai-engine.test.js",
+    "test:harness": "node --test test/repair-harness.test.js",
+    "test:provisioner": "node --test test/provisioner.test.js test/kubernetes-matrix.test.js test/project-model.test.js test/kerberos-safety.test.js test/validation-repair.test.js",
+    "test:ai-service": "python3 -m unittest discover -s ../ai-service/tests -t ../ai-service -v",
+    "test:ai-golden": "cd ../ai-service && python3 scripts/evaluate_golden_set.py",
+    "test:ai": "npm run test:ai-service && npm run test:ai-golden && npm run test:ai-engine && npm run test:harness",
+    "ui:sandbox": "node test/ui-sandbox.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^8.6.0",
+    "ssh2": "^1.15.0",
+    "winrm-client": "0.0.12"
+  }
+}

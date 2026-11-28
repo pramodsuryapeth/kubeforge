@@ -1,0 +1,145 @@
+const express = require('express');
+const { findOwned } = require('../services/projectAccess');
+const catalog = require('../install/catalog');
+const installer = require('../install/installer');
+const kerberos = require('../install/kerberos');
+const hostStatus = require('../install/hostStatus');
+
+const router = express.Router();
+
+/* ---------- SSE (same contract as pipeline.js: one `done` or `error` event, then close) ---------- */
+function sseStart(res) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+}
+const sseSend = (res, payload) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`); };
+
+async function loadProject(req, res) {
+  const project = await findOwned(req.params.id, req.user.id);
+  if (!project) { res.status(404).json({ error: 'Project not found' }); return null; }
+  return project;
+}
+
+/** handler(project, req, emit) -> result. */
+const stream = (handler) => async (req, res, next) => {
+  let project;
+  try { project = await loadProject(req, res); } catch (err) { return next(err); }
+  if (!project) return undefined;
+  sseStart(res);
+  const emit = (p) => sseSend(res, p);
+  const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': keep-alive\n\n'); }, 20000);
+  try {
+    const result = await handler(project, req, emit);
+    emit({ type: 'done', result });
+  } catch (err) {
+    emit({ type: 'error', message: err.message, details: err.details });
+  } finally {
+    clearInterval(heartbeat);
+    res.end();
+  }
+  return undefined;
+};
+
+const wrap = (fn) => async (req, res, next) => {
+  try {
+    const project = await loadProject(req, res);
+    if (!project) return;
+    await fn(project, req, res);
+  } catch (err) { next(err); }
+};
+
+/** A host can be shared by projects of different kinds; never expose software installs outside a software project. */
+function softwareAllowed(project, id) {
+  const allowed = catalog.visibleIds(project.type);
+  return !allowed || allowed.includes(id);
+}
+const softwareError = (project, id) => {
+  const e = new Error(`"${id}" is not available in a ${project.type} project`); e.status = 400; return e;
+};
+/** Reflect an action in the saved snapshot without contacting the host again. */
+function rememberResult(project, vm, software, result) {
+  const patch = { state: result.state, lastError: ['completed', 'uninstalled'].includes(result.state) ? null : result.message };
+  if (result.state === 'completed') patch.completedAt = new Date().toISOString();
+  return hostStatus.update(project, vm, software, { meta: patch });
+}
+
+/* ---------- catalog ---------- */
+router.get('/install/catalog', (req, res) => {
+  res.json({ software: catalog.publicCatalog(), publicBaseUrl: process.env.PUBLIC_BASE_URL || '' });
+});
+
+/* ---------- per project ---------- */
+// Host status is read from the project's Check Connection snapshot; opening a page never contacts a machine.
+router.get('/projects/:id/installations', wrap(async (project, req, res) => {
+  const only = req.query.vms ? String(req.query.vms).split(',') : null;
+  const rows = hostStatus.rows(project);
+  res.json(only ? rows.filter((r) => only.includes(r.vm)) : rows);
+}));
+
+router.get('/projects/:id/vms/:vm/installations', wrap(async (project, req, res) => {
+  const row = hostStatus.row(project, req.params.vm);
+  if (!row) return res.status(404).json({ error: 'Host not found' });
+  return res.json(row);
+}));
+
+router.get('/projects/:id/vms/:vm/installations/:software', wrap(async (project, req, res) => {
+  if (!softwareAllowed(project, req.params.software)) { res.status(400).json({ error: softwareError(project, req.params.software).message }); return undefined; }
+  // Saved data is enough for the UI. Only an explicit "reveal passwords" click reconnects to the host.
+  const info = req.query.reveal === '1'
+    ? await installer.details(project, req.params.vm, req.params.software, { reveal: true })
+    : hostStatus.details(project, req.params.vm, req.params.software);
+  if (!info) return res.status(404).json({ error: 'No saved host data for this software. Run Check Connection first.' });
+  return res.json(info);
+}));
+
+// Validate the form, build the config, upload script + encrypted config to /opt/kubeforge/<software>/ on the VM.
+router.post('/projects/:id/vms/:vm/installations/:software', wrap(async (project, req, res) => {
+  if (!softwareAllowed(project, req.params.software)) { res.status(400).json({ error: softwareError(project, req.params.software).message }); return undefined; }
+  const meta = await installer.prepare(project, req.params.vm, req.params.software, req.body.values || {});
+  await hostStatus.update(project, req.params.vm, req.params.software, { meta });
+  await project.save();
+  res.status(201).json(meta);
+}));
+
+router.get('/projects/:id/vms/:vm/installations/:software/run', stream(async (project, req, emit) => {
+  if (!softwareAllowed(project, req.params.software)) throw softwareError(project, req.params.software);
+  const result = await installer.run(project, req.params.vm, req.params.software, emit, { restart: req.query.restart === '1' });
+  await rememberResult(project, req.params.vm, req.params.software, result);
+  await project.save();
+  return result;
+}));
+
+router.get('/projects/:id/vms/:vm/installations/:software/approve', stream(async (project, req, emit) => {
+  if (!softwareAllowed(project, req.params.software)) throw softwareError(project, req.params.software);
+  const result = await installer.run(project, req.params.vm, req.params.software, emit, { approve: true });
+  await rememberResult(project, req.params.vm, req.params.software, result);
+  await project.save();
+  return result;
+}));
+
+// Only offered when that exact software has a completed installation on this host (checked in installer.uninstall).
+router.get('/projects/:id/vms/:vm/installations/:software/uninstall', stream(async (project, req, emit) => {
+  if (!softwareAllowed(project, req.params.software)) throw softwareError(project, req.params.software);
+  const result = await installer.uninstall(project, req.params.vm, req.params.software, emit, { purgeData: req.query.purgeData === '1' });
+  if (result.state === 'uninstalled') await hostStatus.update(project, req.params.vm, req.params.software, { remove: true });
+  else await rememberResult(project, req.params.vm, req.params.software, result);
+  await project.save();
+  return result;
+}));
+
+/* ---------- Kerberos ---------- */
+router.post('/projects/:id/kerberos', wrap(async (project, req, res) => {
+  const baseUrl = req.body.backend_url || process.env.PUBLIC_BASE_URL || '';
+  const session = await kerberos.start(project, { ...req.body, workers: req.body.workers || [] }, baseUrl);
+  res.status(201).json(session);
+}));
+
+router.get('/projects/:id/kerberos', wrap(async (project, req, res) => {
+  res.json(kerberos.publicSession(project));
+}));
+
+router.get('/projects/:id/kerberos/run', stream(async (project, req, emit) => {
+  const result = await kerberos.runDc(project, emit);
+  return result;
+}));
+
+module.exports = router;
