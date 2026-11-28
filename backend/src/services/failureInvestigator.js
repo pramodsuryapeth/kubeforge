@@ -262,39 +262,57 @@ const PLAYBOOKS = [
     patterns: [/the request was aborted/i, /could not create ssl\/tls secure channel/i, /invoke-webrequest/i, /i\/o operation aborted/i, /connection was closed/i],
     evidence: ['[Net.ServicePointManager]::SecurityProtocol.ToString()'],
   },
-
-  // ---- Kerberos DC (Windows script driven by the backend)
   {
+    key: 'win-sid-account-mapping', label: 'Windows account could not be resolved to a SID',
+    patterns: [/no mapping between account names and security ids/i, /could not translate .*account/i, /the account name is invalid/i],
+    evidence: [
+      'whoami /user',
+      'Get-LocalGroup -Name docker-users -ErrorAction SilentlyContinue | Format-List * | Out-String',
+      '(Get-CimInstance Win32_ComputerSystem).PartOfDomain',
+    ],
+  },
+
+  // ---- Kerberos DC (Windows script driven by the backend).
+  // `tasks` restricts these to Kerberos flows so a backend warning inside a
+  // Docker/software install can never be diagnosed as a DC connectivity issue.
+  {
+    tasks: ['kerberos'],
     key: 'kerberos-dc-backend-unreachable', label: 'DC cannot reach the KubeForge backend',
     patterns: [/invoke-restmethod/i, /unable to connect to the remote server/i, /the operation has timed out/i, /backend .*unauthorized|401|bearer token/i, /could not resolve host|name or service not known/i],
     evidence: ["Get-Content '{{ROOT}}\\status\\dc-setup-status.json' -ErrorAction SilentlyContinue", "Get-Content '{{ROOT}}\\logs\\dc-setup.log' -Tail 60 -ErrorAction SilentlyContinue"],
   },
   {
+    tasks: ['kerberos'],
     key: 'kerberos-dc-config-incomplete', label: 'Kerberos configuration is incomplete',
     patterns: [/backend response missing domain_fqdn/i, /must contain config_package/i, /missing username/i],
     evidence: ["Get-Content '{{ROOT}}\\status\\dc-setup-status.json' -ErrorAction SilentlyContinue"],
   },
   {
+    tasks: ['kerberos'],
     key: 'kerberos-dc-ad-module-missing', label: 'AD DS deployment tools are unavailable',
     patterns: [/import-module addsdeployment/i, /was not loaded because no valid module file/i, /install-windowsfeature/i, /the term .*addsdeployment/i],
     evidence: ["Get-WindowsFeature -Name AD-Domain-Services,DNS -ErrorAction SilentlyContinue | Select-Object Name,InstallState | Format-Table -AutoSize | Out-String"],
   },
   {
+    tasks: ['kerberos'],
     key: 'kerberos-dc-forest-reboot', label: 'Domain controller promotion needs a reboot',
     patterns: [/waiting_for_reboot/i, /promoting this server as a new forest/i, /install-addsforest/i, /rerun script after reboot/i],
     evidence: ["Get-Content '{{ROOT}}\\status\\dc-setup-status.json' -ErrorAction SilentlyContinue"],
   },
   {
+    tasks: ['kerberos'],
     key: 'kerberos-dc-worker-transfer-failed', label: 'DC could not transfer config to a Linux worker',
     patterns: [/could not prepare destination on linux worker/i, /encrypted config transfer failed/i, /worker precheck failed/i, /permission denied \(publickey\)/i, /batchmode=yes/i],
     evidence: ["Get-Content '{{ROOT}}\\status\\dc-setup-status.json' -ErrorAction SilentlyContinue", "Get-Content '{{ROOT}}\\logs\\dc-setup.log' -Tail 60 -ErrorAction SilentlyContinue"],
   },
   {
+    tasks: ['kerberos'],
     key: 'kerberos-dc-winrm-worker-failed', label: 'DC could not reach a Windows worker over WinRM',
     patterns: [/new-pssession/i, /transfer\/precheck failed to windows worker/i, /connecting to remote server failed/i, /winrm cannot process the request/i],
     evidence: ["Get-Content '{{ROOT}}\\status\\dc-setup-status.json' -ErrorAction SilentlyContinue"],
   },
   {
+    tasks: ['kerberos'],
     key: 'kerberos-dc-unsupported-worker-os', label: 'Unsupported worker operating system',
     patterns: [/unsupported worker os/i],
     evidence: ["Get-Content '{{ROOT}}\\status\\dc-setup-status.json' -ErrorAction SilentlyContinue"],
@@ -328,8 +346,16 @@ function fillPlaceholders(items, issue) {
     .replaceAll('{{TASK}}', issue.task || ''));
 }
 
+/** Coarse task family used to keep scoped playbooks (e.g. Kerberos DC) out of other workflows. */
+function taskFamily(input) {
+  const raw = [input.software, input.task, input.issueKey, input.root].filter(Boolean).join(' ').toLowerCase();
+  if (raw.includes('kerberos')) return 'kerberos';
+  if (raw.includes('kubernetes') || raw.includes('rke2') || raw.includes('kubeadm') || raw.includes('kubespray')) return 'kubernetes';
+  return 'software';
+}
+
 /**
- * @param {object} failure - { issueKey?, trustedKey?, label?, description?, command?, output?, os?, root?, task? }
+ * @param {object} failure - { issueKey?, trustedKey?, label?, description?, command?, output?, os?, root?, task?, software? }
  * @returns {{key: string|null, label: string|null, signatures: string[], evidenceCommands: string[], fingerprint: string|null}}
  */
 function investigate(failure = {}) {
@@ -341,7 +367,9 @@ function investigate(failure = {}) {
   ]);
   const haystack = [input.issueKey, input.label, input.description, input.command, ...signatures]
     .filter(Boolean).join('\n');
-  const playbook = PLAYBOOKS.find((p) => p.patterns.some((pattern) => pattern.test(haystack)));
+  const family = taskFamily(input);
+  const candidates = PLAYBOOKS.filter((p) => !p.tasks || p.tasks.includes(family));
+  const playbook = candidates.find((p) => p.patterns.some((pattern) => pattern.test(haystack)));
   const key = input.trustedKey ? (input.issueKey || null) : ((playbook && playbook.key) || input.issueKey || null);
   const os = input.os === 'windows' ? 'windows' : 'linux';
   const defaults = os === 'windows' ? DEFAULT_WINDOWS_EVIDENCE : DEFAULT_LINUX_EVIDENCE;

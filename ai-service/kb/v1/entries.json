@@ -1553,6 +1553,34 @@
         }
       ],
       "risk_level": "high"
+    },
+    {
+      "id": "win-sid-account-mapping",
+      "os": "windows",
+      "title": "Windows account could not be resolved to a security identifier (SID)",
+      "keywords": [
+        "no mapping between account names and security ids was done",
+        "no mapping between account names and security ids",
+        "could not translate account name",
+        "the account name is invalid",
+        "docker-users group missing",
+        "domain account cannot be resolved",
+        "install-docker-ce.ps1"
+      ],
+      "root_cause": "The Windows installer could not translate an account name into a security identifier (SID) on this host. Typical causes: the VM is domain-joined but cannot reach a domain controller, an expected local group such as docker-users does not exist, or the script runs as SYSTEM while the interactive user context cannot be resolved. This is a host account problem, not a KubeForge backend failure; an optional status callback warning is secondary and must not be treated as the root cause.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "On the VM, confirm whoami /user, check that the expected local group exists, and check domain reachability. Correct the account/group or domain connectivity, then re-run the install.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "software": [
+        "docker",
+        "harbor"
+      ]
     }
   ]
 }
