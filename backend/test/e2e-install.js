@@ -82,6 +82,12 @@ async function scenario(project, mode, expectState, expectFn) {
   assert(dockerScript.includes('Repair-DockerBootstrap -Path $dockerScript'), 'Docker wrapper must apply the patch after download');
   log('ok: Windows Docker wrapper patches the SYSTEM bootstrap task');
 
+  // Regression: the operator-facing manual runner needs a plaintext copy of the
+  // non-secret Docker worker config; only the encrypted copy existed before.
+  const installerSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'install', 'installer.js'), 'utf8');
+  assert(installerSource.includes("'config/worker-config.json'"), 'Installer must write manual worker-config.json for Docker');
+  log('ok: Windows Docker manual worker config is written');
+
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   const project = { id: 'p1', autoApproveRisky: false, vms: [{ name: 'vm1', ip: '127.0.0.1', port, credentialRef: 'c' }] };

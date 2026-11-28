@@ -20,6 +20,17 @@ const running = new Set();
 
 const passFor = (vm, id) => derivePassphrase(`${vm.ip}:${id}`);
 
+/**
+ * Docker on Windows is often started manually on the VM by an operator. Its
+ * worker config contains no secrets (only install flag, storage estimate and
+ * symlink choices), so keep a readable copy in the ACL-restricted config dir
+ * in addition to the encrypted copy used by the automatic runner.
+ */
+async function writeManualWorkerConfig(r, id, vm, driver, built) {
+  if (id !== 'docker' || !vm || vm.os !== 'windows' || !built || !built.config) return;
+  await driver.putFile(r, id, 'config/worker-config.json', `${JSON.stringify(built.config, null, 2)}\n`, '0600');
+}
+
 function findVm(project, name) {
   const vm = (project.vms || []).find((v) => v.name === name);
   if (!vm) { const e = new Error(`VM "${name}" is not part of this project`); e.status = 404; throw e; }
@@ -69,6 +80,7 @@ async function prepare(project, vmName, id, rawValues) {
     for (const f of built.files) await driver.putAbs(r, f.path, f.content, f.mode || '0644');
     await driver.putFile(r, id, 'config/worker-config.json.enc', encrypt(JSON.stringify(built.config, null, 2), pass), '0600');
     await driver.putFile(r, id, 'config/values.json.enc', encrypt(JSON.stringify(values), pass), '0600');
+    await writeManualWorkerConfig(r, id, vm, driver, built);
 
     const meta = {
       software: id,
@@ -182,13 +194,15 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
 
       const save = async (patch) => { Object.assign(meta, patch); await driver.writeMeta(r, id, meta); };
 
-      // Re-sync the runner with the CURRENT backend code before executing. A runner left on the VM
-      // by an older prepare/code version may still carry obsolete arguments (e.g. the old dummy
-      // -BackendStatusEndpoint http://127.0.0.1:9/kubeforge-unused), which causes a guaranteed-failing
-      // callback and misleading "Unable to connect" warnings. This makes stale runners self-heal.
+      // Re-sync the runner, vendor script and manual worker config with the CURRENT backend code
+      // before executing. A runner left on the VM by an older prepare/code version may still carry
+      // obsolete arguments (e.g. the old dummy -BackendStatusEndpoint
+      // http://127.0.0.1:9/kubeforge-unused), which causes a guaranteed-failing callback and
+      // misleading "Unable to connect" warnings. This makes stale VM state self-heal.
       const built = entry.build(values);
       const scriptText = fs.readFileSync(path.join(driver.scriptDir(), entry.script), 'utf8');
       await driver.putFile(r, id, `script/${entry.script}`, scriptText, '0700');
+      await writeManualWorkerConfig(r, id, vm, driver, built);
       await driver.putFile(r, id, driver.runnerName, driver.runner(id, entry, built), '0700');
       const currentCommand = driver.describeCommand(id, entry, built);
       if (meta.command !== currentCommand) await save({ command: currentCommand });
