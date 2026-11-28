@@ -288,6 +288,8 @@ async function diagnoseFailure({
  * fully automated version).
  */
 async function prepareFix(options) {
+  const emit = options.emit || noop;
+  const stage = options.stage || 'repair';
   const diagnosed = await diagnoseFailure(options);
   if (diagnosed.status === 'ai_unavailable') return diagnosed;
   const { diagnosis } = diagnosed;
@@ -300,14 +302,20 @@ async function prepareFix(options) {
     };
   }
 
+  const commands = (diagnosis.remediation_plan || [])
+    .map((step) => step && step.command)
+    .filter((command) => typeof command === 'string' && command.trim());
+
   if (diagnosis.safety !== 'SAFE' && !options.autoApproveRisky) {
     return {
       ...diagnosed,
       status: 'awaiting_approval',
       reason: diagnosis.safetyReason,
+      commands,
     };
   }
 
+  if (commands.length) emitStep(emit, `[${stage}] Applying: ${commands.join(' | ').slice(0, 800)}`);
   let entries = [];
   try {
     entries = normalizeEntries(await options.applyFix(diagnosis, diagnosed.investigation));

@@ -22,6 +22,22 @@ function SolutionPanel({ solution }) {
       {solution.error && <p className="mb-1"><b>Error faced:</b> <span className="font-mono-log">{solution.error}</span></p>}
       {solution.diagnosis?.rootCause && <p className="mb-1"><b>Diagnosis:</b> {solution.diagnosis.rootCause}</p>}
       {solution.manualAction && <p className="mb-1"><b>Manual action:</b> {solution.manualAction}</p>}
+      {solution.diagnosis?.plan?.length > 0 && (
+        <div className="mt-2">
+          <b>Proposed fix:</b>
+          <ul className="mt-1 space-y-1">
+            {solution.diagnosis.plan.map((step, i) => (
+              <li key={i} className="rounded bg-white/70 p-1.5">
+                <span>{step.description || step.action || 'Change'}</span>
+                {step.command && <code className="mt-1 block break-all font-mono-log">{step.command}</code>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {solution.commands?.length > 0 && solution.outcome === 'awaiting_approval' && (
+        <p className="mt-2"><b>Commands waiting for approval:</b> {solution.commands.map((c, i) => <code key={i} className="ml-1 break-all font-mono-log">{c}</code>)}</p>
+      )}
       {solution.fix?.commands?.length > 0 && (
         <div className="mt-2">
           <b>Commands applied on the VM:</b>
@@ -136,16 +152,23 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigur
       )}
 
       {inst.meta.lastError && state !== 'completed' && <p className="px-4 pb-3 text-xs text-red-700">Last error: {inst.meta.lastError}</p>}
+      {inst.solution && state !== 'completed' && <div className="px-4 pb-3"><SolutionPanel solution={inst.solution} /></div>}
       {state === 'awaiting_approval' && inst.meta.pendingFix && (
         <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           <b>KubeForge AI diagnosis:</b> {inst.meta.pendingFix.diagnosis.root_cause}<br />
           <span className="opacity-80">Matched pattern: {inst.meta.pendingFix.diagnosis.matched_id || 'none'} · confidence {Math.round((inst.meta.pendingFix.diagnosis.confidence || 0) * 100)}%</span><br />
           <b>Proposed fix:</b> {(inst.meta.pendingFix.diagnosis.remediation_plan || []).map((s) => s.description).join('; ')}
+          {(inst.meta.pendingFix.commands || []).length > 0 && (
+            <div className="mt-2">
+              <b>Command that will run:</b>
+              {inst.meta.pendingFix.commands.map((c, i) => <code key={i} className="mt-1 block break-all rounded bg-amber-100 p-1.5 font-mono-log text-[11px]">{c}</code>)}
+            </div>
+          )}
         </div>
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-platinum-100 px-4 py-2.5">
-        {state === 'awaiting_approval' && <button onClick={onApprove} disabled={busy} className="kf-btn bg-amber-500 py-1.5 text-white hover:bg-amber-600"><ShieldAlert size={14} /> Approve fix</button>}
+        {state === 'awaiting_approval' && <button onClick={onApprove} disabled={busy} className="kf-btn bg-amber-500 py-1.5 text-white hover:bg-amber-600"><ShieldAlert size={14} /> Apply fix &amp; re-run</button>}
         {['failed', 'prepared', 'running'].includes(state) && (
           <button
             onClick={() => {

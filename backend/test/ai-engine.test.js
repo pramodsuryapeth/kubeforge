@@ -17,6 +17,19 @@ test('safety auto-applies a confident, reversible low-risk fix', () => {
   });
 });
 
+test('safety auto-applies a confident medium-risk fix with its command shown', () => {
+  assert.deepEqual(evaluateSafety({ ...confidentLowRisk, risk_level: 'medium' }), {
+    classification: 'SAFE',
+    reason: 'Medium-risk fix auto-approved by policy; command shown before execution',
+  });
+});
+
+test('safety pauses a high-risk fix for human approval', () => {
+  const result = evaluateSafety({ ...confidentLowRisk, risk_level: 'high' });
+  assert.equal(result.classification, 'RISKY');
+  assert.match(result.reason, /risk_level=high/);
+});
+
 test('safety pauses a weak diagnosis even when the entry is low risk', () => {
   const result = evaluateSafety({ ...confidentLowRisk, confidence: MIN_AUTO_CONFIDENCE - 0.01 });
   assert.equal(result.classification, 'RISKY');

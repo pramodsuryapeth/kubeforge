@@ -681,7 +681,7 @@ export default function Docs({ publicView = false }) {
                     ['Connection snapshot', 'The last Check Connection result saved on the project.'],
                     ['Discovery', 'A read-only inspection used by Kubernetes and Kerberos before setup.'],
                     ['Setup', 'The action that changes machines: cluster provisioning, DC promotion or software installation.'],
-                    ['AI repair', 'Evidence-based diagnosis with a safety gate: safe fixes run, risky fixes wait for approval.'],
+                    ['AI repair', 'Evidence-based diagnosis with a safety gate: low and medium-risk fixes run; high-risk fixes show the command and wait for approval.'],
                     ['Activity log', 'Live command output shown in the project page while a workflow runs.'],
                   ]}
                 />
@@ -747,7 +747,7 @@ export default function Docs({ publicView = false }) {
                     Select Start Kubernetes Setup, Start Kerberos Setup or Install on N host(s). Kubernetes shows an inline Activity Log, Software shows connection and install panels, and Kerberos shows the step status in the project workflow.
                   </Step>
                   <Step number="8" title="Verify and approve if needed">
-                    Check the host rows and activity output. If KubeForge AI classifies a fix as risky, review the plan and select Approve & Continue Setup or Approve fix.
+                    Check the host rows and activity output. If KubeForge AI classifies a fix as risky, review the plan and select Apply & Continue Setup or Apply fix & re-run.
                   </Step>
                 </ol>
                 <ScreenshotGrid
@@ -918,15 +918,15 @@ export default function Docs({ publicView = false }) {
                   </div>
                 </div>
                 <Note tone="safe" title="When a fix runs automatically">
-                  An auto-fix must have an executable command, a known matched pattern, confidence of at least 0.62, low risk, and no delete, wipe or reboot action. Everything else — including DNS failures, insufficient disk, leftover Kubernetes data and credential errors — waits for your approval or a manual action. The project option Fully automatic is off by default.
+                  An auto-fix must have an executable command, a known matched pattern, confidence of at least 0.62, low or medium risk, and no delete, wipe or reboot action. High-risk fixes show the exact command and wait for approval. Fixes without an executable command become manual actions. The project option Fully automatic (apply high-risk fixes too) is off by default.
                 </Note>
                 <ol className="space-y-5">
                   <Step number="1" title="A step fails">Setup, discovery or install reports a failed verification on a host.</Step>
                   <Step number="2" title="Evidence is collected">KubeForge collects fresh command output from that VM — service state, package state, ports, permissions and relevant log lines — and sends the evidence to the diagnosis engine.</Step>
-                  <Step number="3" title="The fix is classified">The proposed command is marked safe or risky. Safe fixes are applied automatically; risky fixes are shown for human approval before anything runs.</Step>
+                  <Step number="3" title="The fix is classified">Low and medium-risk fixes are applied automatically with the command shown in the log. High-risk fixes show the exact command and wait for your approval.</Step>
                   <Step number="4" title="The fix is applied over SSH / WinRM">The workflow runs the command with the Vault credential. Successful fixes that provide a rollback command are recorded internally so Rollback can reverse them.</Step>
                   <Step number="5" title="Verification runs again">KubeForge reruns the checks that failed. If they pass, the workflow continues; if they fail again, a clearer manual-action message is shown.</Step>
-                  <Step number="6" title="Approval or rollback stays available">Use <Code>Approve &amp; Continue Setup</Code> or <Code>Approve fix</Code> to apply a risky fix after review. Rollback uninstalls a provisioned cluster and reverses recorded remediation commands where an inverse exists.</Step>
+                  <Step number="6" title="Approval or rollback stays available">Use <Code>Apply &amp; Continue Setup</Code> or <Code>Apply fix &amp; re-run</Code> to apply a high-risk fix after reviewing its command. Rollback uninstalls a provisioned cluster and reverses recorded remediation commands where an inverse exists.</Step>
                 </ol>
                 <ImagePanel real src={SHOT('project-kubernetes.png')} alt="Kubernetes project page with inline Activity Log" caption="Live command output is shown in the project page. KubeForge AI runs over SSH or WinRM during a workflow; it leaves no agent on the VM." />
                 <Note tone="warn" title="No separate activity tab">
@@ -986,7 +986,7 @@ export default function Docs({ publicView = false }) {
                   rows={[
                     ['Rotate a credential', 'Add or edit the Vault credential. Leave the secret blank to keep it, or enter a new secret to rotate it. Then re-check affected hosts.'],
                     ['Fix one unreachable host', 'In a Software or Kerberos project, open the host row menu and choose Check connection. Read the reason in the host table or the connection panel.'],
-                    ['Resume setup after approval', 'Review the proposed fix, then select Approve & Continue Setup or Approve fix.'],
+                    ['Resume setup after approval', 'Review the proposed fix, then select Apply & Continue Setup or Apply fix & re-run.'],
                     ['Resume Kerberos after reboot', 'Wait for the DC to return, then select Start Kerberos Setup again.'],
                     ['Inspect install details', 'Open the host drawer and use the Overview or Terminal tab.'],
                     ['Uninstall software', 'Open a completed install card in the host drawer and select Uninstall, or use Uninstall and delete data in Details.'],
@@ -1008,7 +1008,7 @@ export default function Docs({ publicView = false }) {
                       <li>Create a Kubernetes project with RKE2 and Calico.</li>
                       <li>Add one Control Plane and two Worker hosts.</li>
                       <li>Check Connection, then Discover.</li>
-                      <li>Start Kubernetes Setup and approve only after reviewing risky fixes.</li>
+                      <li>Start Kubernetes Setup and approve only after reviewing high-risk fix commands.</li>
                       <li>Confirm the project shows Ready.</li>
                     </ol>
                   </Disclosure>
@@ -1267,7 +1267,7 @@ export default function Docs({ publicView = false }) {
                     ['Host is connected but install data is unavailable', 'The SSH/WinRM session worked, but reading install state needed elevated access. Check sudo or local admin rights, then run Check Connection again.'],
                     ['Discover is disabled', 'Not all required hosts are Connected. Re-check failed hosts; Software and Kerberos check ticked hosts or all hosts when none are ticked.'],
                     ['Start Setup is disabled', 'Discovery has not succeeded. Run Discover and resolve any failed hosts first.'],
-                    ['Kubernetes setup pauses for approval', 'A risky fix was detected. Review the plan and select Approve & Continue Setup. For software installs, use Approve fix in the host drawer.'],
+                    ['Kubernetes setup pauses for approval', 'A high-risk fix was detected. Review the command and select Apply & Continue Setup. For software installs, use Apply fix & re-run in the host drawer.'],
                     ['Kerberos DC shows Awaiting Reboot', 'Domain promotion rebooted the DC. Wait for the host to return, then select Start Kerberos Setup again.'],
                     ['Kerberos worker never becomes ready', 'Confirm the backend URL is reachable from the worker, the DC published a config package, and the worker credential has sudo.'],
                     ['Software catalog is hidden', 'Your selection mixes Linux and Windows. Use All Linux or All Windows, then install each group separately.'],

@@ -53,11 +53,11 @@ function project(autoApproveRisky = false) {
   };
 }
 
-test('a risky DC fix pauses for approval even when the diagnosis is confident', async () => {
+test('a high-risk DC fix pauses for approval even when the diagnosis is confident', async () => {
   diagnoseImpl = async (payload) => {
     assert.equal(payload.os, 'windows');
     assert.equal(payload.suggestedIssueKey, 'kerberos-dc-ad-module-missing');
-    return diagnosis({ risk_level: 'medium' });
+    return diagnosis({ risk_level: 'high' });
   };
   let applied = 0;
   const result = await harness.prepareFix({
@@ -67,7 +67,7 @@ test('a risky DC fix pauses for approval even when the diagnosis is confident', 
   });
   assert.equal(result.status, 'awaiting_approval');
   assert.equal(applied, 0);
-  assert.match(result.reason, /risk_level=medium/);
+  assert.match(result.reason, /risk_level=high/);
 });
 
 test('a destructive DC command is blocked even if AI labels it low risk', async () => {

@@ -14,10 +14,10 @@ for this Windows version. Script adds a 20% working-space margin.
 #>
 [CmdletBinding()]
 param(
-    [string]$ConfigPath = "$env:ProgramData\KubeForge\docker\config\worker-config.json",
+    [string]$Base = "$env:ProgramData\KubeForge\docker",
+    [string]$ConfigPath = (Join-Path $Base 'config.json'),
     [string]$BackendStatusEndpoint = '',
-    [string]$ApiToken = '',
-    [string]$Base = "$env:ProgramData\KubeForge\docker"
+    [string]$ApiToken = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,6 +37,13 @@ $finalState = 'FAILED'
 $errorMessage = $null
 $dockerVersion = $null
 $firewallSummary = @()
+
+# Older prepares only wrote config\worker-config.json. Accept it as a fallback
+# so this script works with both old and new VM state.
+if (-not (Test-Path -LiteralPath $ConfigPath)) {
+    $fallbackConfig = Join-Path $Base 'config\worker-config.json'
+    if (Test-Path -LiteralPath $fallbackConfig) { $ConfigPath = $fallbackConfig }
+}
 
 function Add-AuditEvent {
     param(

@@ -35,6 +35,16 @@ const server = new Server({ hostKeys: [hostKey] }, (client) => {
   }));
 });
 
+// The real AI service classifies the disk-cleanup fix as medium (auto-apply).
+// Force the high-risk branch for this scenario so the approval flow is covered.
+const aiClient = require('../src/services/aiClient');
+const realDiagnose = aiClient.diagnose;
+aiClient.diagnose = async (payload) => {
+  const result = await realDiagnose(payload);
+  if (/insufficient free space|insufficient storage/i.test(JSON.stringify(payload))) return { ...result, risk_level: 'high' };
+  return result;
+};
+
 const catalog = require('../src/install/catalog');
 const installer = require('../src/install/installer');
 const store = require('../src/install/store');
@@ -86,6 +96,7 @@ async function scenario(project, mode, expectState, expectFn) {
   // non-secret Docker worker config; only the encrypted copy existed before.
   const installerSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'install', 'installer.js'), 'utf8');
   assert(installerSource.includes("'config/worker-config.json'"), 'Installer must write manual worker-config.json for Docker');
+  assert(installerSource.includes("'config.json'"), 'Installer must write docker/config.json for the manual command');
   log('ok: Windows Docker manual worker config is written');
 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -131,7 +142,7 @@ async function scenario(project, mode, expectState, expectFn) {
     log(`ok: failure -> diagnosis -> fix -> rerun -> completed (history: ${types.join(' > ')})`);
   });
 
-  // 3. medium-risk fix waits for approval, then approve -> fix -> rerun succeeds
+  // 3. high-risk fix waits for approval, then approve -> fix -> rerun succeeds
   await scenario(project, 'disk', 'awaiting_approval', async () => {
     const info = await installer.details(project, 'vm1', 'testsoft', {});
     assert(info.meta.pendingFix && info.meta.pendingFix.diagnosis.matched_id === 'inst-insufficient-disk');

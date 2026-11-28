@@ -240,7 +240,7 @@ function ApprovalCard({ pending, busy, onApprove }) {
             disabled={busy}
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-60"
           >
-            <Check size={14} /> {busy ? 'Applying…' : 'Approve & Continue Setup'}
+            <Check size={14} /> {busy ? 'Applying…' : 'Apply & Continue Setup'}
           </button>
         </div>
       </div>

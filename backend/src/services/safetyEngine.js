@@ -4,8 +4,10 @@
  * A fix is auto-applied only when all of these hold:
  *   - the plan has a real command (manual-review notes are never executable);
  *   - the AI matched a known knowledge entry with calibrated confidence;
- *   - the entry is low risk and contains no hard-blocked action;
+ *   - the entry is low or medium risk and contains no hard-blocked action;
  *   - no command matches a destructive shell/PowerShell pattern.
+ *
+ * High-risk fixes always wait for a human, who is shown the exact command.
  *
  * Everything else waits for a human. This keeps model output advisory rather
  * than authoritative.
@@ -52,11 +54,21 @@ function evaluateSafety(diagnosis) {
     return { classification: 'RISKY', reason: 'Diagnosis is not linked to a known knowledge entry' };
   }
 
-  if (diagnosis.risk_level !== 'low') {
+  // Only high risk needs a human. Medium risk is applied automatically, but the
+  // exact command is emitted before execution and stored in the solution record.
+  if (diagnosis.risk_level === 'high') {
+    return { classification: 'RISKY', reason: 'AI reported risk_level=high' };
+  }
+  if (diagnosis.risk_level !== 'low' && diagnosis.risk_level !== 'medium') {
     return { classification: 'RISKY', reason: `AI reported risk_level=${diagnosis && diagnosis.risk_level}` };
   }
 
-  return { classification: 'SAFE', reason: 'Low-risk, reversible change with a confident known match' };
+  return {
+    classification: 'SAFE',
+    reason: diagnosis.risk_level === 'medium'
+      ? 'Medium-risk fix auto-approved by policy; command shown before execution'
+      : 'Low-risk, reversible change with a confident known match',
+  };
 }
 
 module.exports = { evaluateSafety, ALWAYS_RISKY_ACTIONS, MIN_AUTO_CONFIDENCE, DESTRUCTIVE_COMMAND_PATTERNS };

@@ -151,7 +151,7 @@ export default function CreateProject({ embedded = false }) {
               className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
             />
             <span>
-              <span className="font-medium">Fully automatic — apply higher-risk fixes too, without asking.</span> Off by default, higher-risk fixes (like wiping leftover Kubernetes data from a prior install) pause for your approval. Turn this on only for VMs you're sure don&apos;t hold anything you need to keep.
+              <span className="font-medium">Fully automatic — apply higher-risk fixes too, without asking.</span> Off by default. Low and medium-risk fixes apply automatically with the command shown; only high-risk fixes pause for approval. Hard-blocked actions such as wipe, delete and reboot always require approval.
             </span>
           </label>
         </section>

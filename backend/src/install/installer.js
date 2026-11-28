@@ -28,7 +28,12 @@ const passFor = (vm, id) => derivePassphrase(`${vm.ip}:${id}`);
  */
 async function writeManualWorkerConfig(r, id, vm, driver, built) {
   if (id !== 'docker' || !vm || vm.os !== 'windows' || !built || !built.config) return;
-  await driver.putFile(r, id, 'config/worker-config.json', `${JSON.stringify(built.config, null, 2)}\n`, '0600');
+  const json = `${JSON.stringify(built.config, null, 2)}\n`;
+  // Operators run DockerInstallation.ps1 manually with -ConfigPath
+  // C:\ProgramData\KubeForge\docker\config.json. Provide that exact path as
+  // well as the conventional config\worker-config.json used by the runner.
+  await driver.putFile(r, id, 'config.json', json, '0600');
+  await driver.putFile(r, id, 'config/worker-config.json', json, '0600');
 }
 
 function findVm(project, name) {
@@ -353,8 +358,8 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
           return finish('failed', `Needs manual action: ${prepared.reason}`, { manualAction: prepared.reason });
         }
         if (prepared.status === 'awaiting_approval') {
-          await save({ pendingFix: { diagnosis, reason: prepared.reason, at: new Date().toISOString() } });
-          await settleSolution('awaiting_approval', { reason: prepared.reason });
+          await save({ pendingFix: { diagnosis, reason: prepared.reason, commands: prepared.commands || [], at: new Date().toISOString() } });
+          await settleSolution('awaiting_approval', { reason: prepared.reason, commands: prepared.commands || [] });
           return finish('awaiting_approval', `Fix needs approval: ${prepared.reason}`);
         }
 
