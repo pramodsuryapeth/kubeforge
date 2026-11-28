@@ -187,6 +187,8 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
       // -BackendStatusEndpoint http://127.0.0.1:9/kubeforge-unused), which causes a guaranteed-failing
       // callback and misleading "Unable to connect" warnings. This makes stale runners self-heal.
       const built = entry.build(values);
+      const scriptText = fs.readFileSync(path.join(driver.scriptDir(), entry.script), 'utf8');
+      await driver.putFile(r, id, `script/${entry.script}`, scriptText, '0700');
       await driver.putFile(r, id, driver.runnerName, driver.runner(id, entry, built), '0700');
       const currentCommand = driver.describeCommand(id, entry, built);
       if (meta.command !== currentCommand) await save({ command: currentCommand });

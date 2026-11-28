@@ -81,6 +81,51 @@ function Invoke-TrackedScript {
     }
 }
 
+function Repair-DockerBootstrap {
+    param([string]$Path)
+
+    # KubeForge runs installers as the SYSTEM scheduled task. Microsoft's
+    # install-docker-ce.ps1 registers its reboot bootstrap with
+    # `New-ScheduledTaskTrigger -AtLogOn` and no explicit principal. Under
+    # SYSTEM that trigger has no interactive logon SID, so
+    # Register-ScheduledTask fails with 0x80070534 ("No mapping between account
+    # names and security IDs was done"). Patch the downloaded copy to:
+    #   1. use an AtStartup trigger;
+    #   2. register an explicit SYSTEM principal;
+    #   3. defer the reboot (reboot_host is always risky in our safety gate).
+    $content = [IO.File]::ReadAllText($Path)
+    $notes = [System.Collections.Generic.List[string]]::new()
+
+    $oldTrigger = 'New-ScheduledTaskTrigger -AtLogOn'
+    $newTrigger = 'New-ScheduledTaskTrigger -AtStartup'
+    if ($content.Contains($oldTrigger)) {
+        $content = $content.Replace($oldTrigger, $newTrigger)
+        $notes.Add('AtLogOn trigger changed to AtStartup')
+    }
+
+    $oldRegister = 'Register-ScheduledTask -TaskName $global:BootstrapTask -Action $action -Trigger $trigger -RunLevel Highest | Out-Null'
+    $newRegister = '$principal = New-ScheduledTaskPrincipal -UserId ''SYSTEM'' -LogonType ServiceAccount -RunLevel Highest; Register-ScheduledTask -TaskName $global:BootstrapTask -Action $action -Trigger $trigger -Principal $principal -RunLevel Highest -Force | Out-Null'
+    if ($content.Contains($oldRegister)) {
+        $content = $content.Replace($oldRegister, $newRegister)
+        $notes.Add('explicit SYSTEM principal added to bootstrap task')
+    }
+    elseif ($notes.Count -gt 0) {
+        throw 'Microsoft Docker installer layout changed; cannot safely patch its bootstrap task. Install stopped instead of guessing.'
+    }
+
+    $rebootNote = 'Write-Output ''KubeForge: reboot deferred by safety gate; continuing Docker installation without restarting.''; return'
+    foreach ($oldReboot in @('Restart-Computer -Force', 'Restart-Computer')) {
+        if ($content.Contains($oldReboot)) {
+            $content = $content.Replace($oldReboot, $rebootNote)
+            $notes.Add('automatic restart replaced with deferred reboot')
+        }
+    }
+
+    [IO.File]::WriteAllText($Path, $content)
+    if ($notes.Count -eq 0) { return 'Microsoft installer bootstrap already compatible' }
+    return 'Microsoft installer bootstrap patched: ' + ($notes -join '; ')
+}
+
 function Save-Status {
     param([string]$State, [string]$Message)
     $obj = [ordered]@{
@@ -181,7 +226,9 @@ try {
             Invoke-WebRequest -UseBasicParsing `
                 -Uri 'https://raw.githubusercontent.com/microsoft/Windows-Containers/Main/helpful_tools/Install-DockerCE/install-docker-ce.ps1' `
                 -OutFile $dockerScript
-            "Downloaded to $dockerScript; size=$((Get-Item $dockerScript).Length) bytes"
+            $size = (Get-Item $dockerScript).Length
+            $patch = Repair-DockerBootstrap -Path $dockerScript
+            "Downloaded to $dockerScript; size=$size bytes; $patch"
         } | Write-Host
 
         Invoke-TrackedScript -Name 'Execute Microsoft Docker CE installation script' -Action {

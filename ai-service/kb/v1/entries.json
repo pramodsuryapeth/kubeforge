@@ -1557,21 +1557,21 @@
     {
       "id": "win-sid-account-mapping",
       "os": "windows",
-      "title": "Windows account could not be resolved to a security identifier (SID)",
+      "title": "Windows Docker bootstrap cannot map SYSTEM to a security identifier",
       "keywords": [
         "no mapping between account names and security ids was done",
         "no mapping between account names and security ids",
-        "could not translate account name",
-        "the account name is invalid",
-        "docker-users group missing",
-        "domain account cannot be resolved",
-        "install-docker-ce.ps1"
+        "containerbootstrap",
+        "install-docker-ce.ps1",
+        "register-scheduledtask",
+        "0x80070534",
+        "docker bootstrap task failed"
       ],
-      "root_cause": "The Windows installer could not translate an account name into a security identifier (SID) on this host. Typical causes: the VM is domain-joined but cannot reach a domain controller, an expected local group such as docker-users does not exist, or the script runs as SYSTEM while the interactive user context cannot be resolved. This is a host account problem, not a KubeForge backend failure; an optional status callback warning is secondary and must not be treated as the root cause.",
+      "root_cause": "Microsoft install-docker-ce.ps1 registers its reboot bootstrap with New-ScheduledTaskTrigger -AtLogOn and no explicit principal. KubeForge installs run as the SYSTEM scheduled task, which has no interactive logon SID, so Register-ScheduledTask fails with 0x80070534. This is not a domain, docker-users group, or KubeForge backend problem. Current KubeForge code patches the downloaded installer to use an AtStartup trigger, an explicit SYSTEM principal, and a deferred reboot before executing it.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "On the VM, confirm whoami /user, check that the expected local group exists, and check domain reachability. Correct the account/group or domain connectivity, then re-run the install.",
+          "description": "Re-run the Docker install with the current KubeForge code; the downloaded Microsoft installer is patched automatically before execution. No account changes are required. Re-prepare first only if an old copied installer persists.",
           "command": null,
           "rollback": null
         }

@@ -263,11 +263,11 @@ const PLAYBOOKS = [
     evidence: ['[Net.ServicePointManager]::SecurityProtocol.ToString()'],
   },
   {
-    key: 'win-sid-account-mapping', label: 'Windows account could not be resolved to a SID',
+    key: 'win-sid-account-mapping', label: 'Docker bootstrap task could not map SYSTEM to a SID',
     patterns: [/no mapping between account names and security ids/i, /could not translate .*account/i, /the account name is invalid/i],
     evidence: [
       'whoami /user',
-      'Get-LocalGroup -Name docker-users -ErrorAction SilentlyContinue | Format-List * | Out-String',
+      'Get-ScheduledTask -TaskName ContainerBootstrap -ErrorAction SilentlyContinue | Format-List TaskName,State,Principal | Out-String',
       '(Get-CimInstance Win32_ComputerSystem).PartOfDomain',
     ],
   },

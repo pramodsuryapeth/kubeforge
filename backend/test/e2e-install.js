@@ -8,6 +8,7 @@
  */
 process.env.CREDENTIAL_ENCRYPTION_KEY = process.env.CREDENTIAL_ENCRYPTION_KEY || require('crypto').randomBytes(32).toString('hex');
 process.env.KF_SCRIPT_DIR = require('path').join(__dirname, 'fixtures');
+const fs = require('fs');
 const path = require('path');
 const { spawn, execSync } = require('child_process');
 const assert = require('assert');
@@ -70,6 +71,16 @@ async function scenario(project, mode, expectState, expectFn) {
   assert(!JSON.stringify(dockerWinArgs).includes('BackendStatusEndpoint'), 'Docker runner must not pass a backend callback');
   assert(!JSON.stringify(dockerWinArgs).includes('127.0.0.1:9'), 'Docker runner must not pass the old dummy endpoint');
   log('ok: Windows Docker runner has no stale backend callback argument');
+
+  // Regression: Microsoft's installer registers its reboot bootstrap with an
+  // AtLogOn trigger and no explicit principal. Under KubeForge's SYSTEM task
+  // that fails with 0x80070534. The shipped wrapper must patch it before use.
+  const dockerScript = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'windows', 'DockerInstallation.ps1'), 'utf8');
+  assert(dockerScript.includes('function Repair-DockerBootstrap'), 'Docker wrapper must patch the Microsoft bootstrap');
+  assert(dockerScript.includes('New-ScheduledTaskTrigger -AtStartup'), 'Docker wrapper must replace the AtLogOn trigger');
+  assert(dockerScript.includes("New-ScheduledTaskPrincipal -UserId ''SYSTEM''"), 'Docker wrapper must set an explicit SYSTEM principal');
+  assert(dockerScript.includes('Repair-DockerBootstrap -Path $dockerScript'), 'Docker wrapper must apply the patch after download');
+  log('ok: Windows Docker wrapper patches the SYSTEM bootstrap task');
 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
