@@ -5,12 +5,12 @@
 :root { color-scheme: light; }
 
 body {
-  background: #F8FAFC;
-  color: #0F172A;
+  background: #F4F3F1;
+  color: #37342F;
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: #A5F3FC; color: #312E81; }
+::selection { background: #E6E0F0; color: #32231A; }
 
 .font-mono-log {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -19,11 +19,11 @@ body {
 /* keyboard focus is always visible */
 select { background-color: #fff; }
 
-:focus-visible { outline: 2px solid #4F46E5; outline-offset: 2px; }
+:focus-visible { outline: 2px solid #6F4E37; outline-offset: 2px; }
 
 ::-webkit-scrollbar { height: 8px; width: 8px; }
-::-webkit-scrollbar-thumb { background-color: rgba(100, 116, 139, 0.35); border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background-color: rgba(100, 116, 139, 0.55); }
+::-webkit-scrollbar-thumb { background-color: rgba(111, 78, 55, 0.35); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(111, 78, 55, 0.55); }
 
 @layer components {
   .kf-card { @apply rounded-xl border border-platinum-200 bg-white shadow-soft; }
@@ -42,7 +42,7 @@ select { background-color: #fff; }
     width: 28rem;
     height: 28rem;
     border-radius: 9999px;
-    background: radial-gradient(circle, rgba(165, 243, 252, 0.3), transparent 65%);
+    background: radial-gradient(circle, rgba(230, 224, 240, 0.35), transparent 65%);
     pointer-events: none;
   }
   .kf-grid-overlay {
@@ -106,7 +106,7 @@ select { background-color: #fff; }
   top: 50%;
   width: min(42rem, 96%);
   aspect-ratio: 1;
-  border: 1px solid rgba(79, 70, 229, 0.25);
+  border: 1px solid rgba(111, 78, 55, 0.25);
   border-radius: 50%;
   transform-style: preserve-3d;
   transform: translate(-50%, -50%) rotateX(68deg) rotateZ(0deg);
@@ -116,7 +116,7 @@ select { background-color: #fff; }
 
 .kf-orbit-two {
   width: min(34rem, 80%);
-  border-color: rgba(6, 182, 212, 0.32);
+  border-color: rgba(154, 135, 188, 0.32);
   animation-duration: 13s;
   animation-direction: reverse;
 }
