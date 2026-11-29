@@ -270,7 +270,7 @@ A Kerberos project promotes exactly one Windows DC and prepares at least one Lin
 | Domain FQDN | `corp.example.com` | Full DNS name of the new domain. |
 | NetBIOS name | `CORP` | Short name, at most 15 characters. |
 | DSRM password | — | Encrypted with the project id; only `dsrmSaved` is exposed. |
-| Backend URL | `https://0cnp8bv8-5000.inc1.devtunnels.ms` | Address the DC uses for configuration callbacks. |
+| Backend URL | `https://<your-tunnel>.inc1.devtunnels.ms` | Address the DC uses for configuration callbacks. |
 
 ![Kerberos setup fields](reference/kerberos-setup.png)
 

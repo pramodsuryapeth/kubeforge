@@ -849,7 +849,7 @@ export default function Docs({ publicView = false }) {
                       ['Domain FQDN', 'corp.example.com — the full DNS name of the new domain.'],
                       ['NetBIOS name', 'CORP — short name, at most 15 characters.'],
                       ['DSRM password', 'The Directory Services Restore Mode password; encrypted with the project id and never returned to the browser.'],
-                      ['Backend URL', 'https://0cnp8bv8-5000.inc1.devtunnels.ms — a public address the DC can reach for configuration callbacks.'],
+                      ['Backend URL', 'https://<your-tunnel>.inc1.devtunnels.ms — a public address the DC can reach for configuration callbacks.'],
                     ].map(([label, body]) => (
                       <li key={label} className="flex gap-2"><CheckCircle2 size={15} className="mt-1 shrink-0 text-mocha-600" /><span><b className="text-platinum-800">{label}:</b> {body}</span></li>
                     ))}

@@ -2,7 +2,7 @@
 
 KubeForge is a local-AI infrastructure workspace. It turns Linux and Windows hosts into verified Kubernetes clusters, Kerberos domains, and software installations, with repair built into every workflow.
 
-This is the product manual for **version 2.1**. Every screenshot is copied byte-for-byte from the real interface into `frontend/public/docs/reference/` — no resizing, recolouring or regeneration.
+This is the product manual for **version 2.2**. A hosted, searchable copy is live at <https://pramodsuryapeth.github.io/kubeforge/>. Every screenshot is copied byte-for-byte from the real interface into `frontend/public/docs/reference/` (and `docs/reference/` for the hosted guide) — no resizing, recolouring or regeneration.
 
 > Keep this guide open in a second tab while you work. Press `/` or `Ctrl/⌘ + K` in the in-app docs to search.
 
@@ -31,7 +31,7 @@ This is the product manual for **version 2.1**. Every screenshot is copied byte-
 19. [Reachability and VM callbacks](#19-reachability-and-vm-callbacks)
 20. [Install settings examples](#20-install-settings-examples)
 21. [Screenshot index](#21-screenshot-index)
-22. [What changed in 2.1](#22-what-changed-in-21)
+22. [What changed in 2.2](#22-what-changed-in-22)
 23. [Troubleshooting](#23-troubleshooting)
 24. [FAQ](#24-faq)
 25. [Glossary](#25-glossary)
@@ -48,9 +48,9 @@ Choose the workflow that matches your goal.
 | Promote a Windows domain controller and prepare Linux workers | **Kerberos** | `DC`, `Worker` | Check Connection → Discover → Start Kerberos Setup |
 | Install or uninstall Tomcat, Docker, PostgreSQL, NGINX, IIS, etc. | **Software** | `Host` | Check Connection → Install on N host(s) → Uninstall |
 
-![Project type chooser](/docs/reference/project-types.png)
+![Project type chooser](reference/project-types.png)
 
-![Project type chooser after Vault setup](/docs/reference/choose-project-type.png)
+![Project type chooser after Vault setup](reference/choose-project-type.png)
 
 ### The five rules
 
@@ -94,7 +94,7 @@ Accounts use scrypt password hashes, signed `httpOnly` / `SameSite=Strict` sessi
 | Activity log | Live command output shown in the project page during workflows. |
 | Approval gate | A pause that shows the exact command before a high-risk or destructive change. |
 
-![Full-width workspace](/docs/reference/workspace.png)
+![Full-width workspace](reference/workspace.png)
 
 ---
 
@@ -108,15 +108,15 @@ Open **Vault**, select **Add credential**, and enter a reference such as `prod-s
 - **SSH key**: username, PEM private key, optional passphrase.
 - **Windows / WinRM**: plain username, password, optional domain `CORP`.
 
-![Vault credential list](/docs/reference/vault.png)
+![Vault credential list](reference/vault.png)
 
-![Add credential dialog](/docs/reference/vault-add-credential.png)
+![Add credential dialog](reference/vault-add-credential.png)
 
 ### Step 2 — Create a project
 
 Choose Kubernetes, Kerberos or Software. The **AI Model** choice is always `KubeForge AI`. The optional **Fully automatic** flag can auto-apply non-destructive high-risk fixes; destructive actions still require approval.
 
-![Kubernetes project form](/docs/reference/new-project.png)
+![Kubernetes project form](reference/new-project.png)
 
 ### Step 3 — Add hosts with roles
 
@@ -128,13 +128,13 @@ k8s-worker-02, 10.0.0.12
 10.0.0.13
 ```
 
-![Kubernetes hosts and roles](/docs/reference/kubernetes-hosts.png)
+![Kubernetes hosts and roles](reference/kubernetes-hosts.png)
 
 ### Step 4 — Check Connection
 
 Run **Check Connection**. It opens real sessions, saves a project-scoped snapshot, and is the only display-oriented live read. Opening a page later reads MongoDB only; **Reveal passwords** is an explicit separate read.
 
-![Check Connection step](/docs/reference/project-kubernetes.png)
+![Check Connection step](reference/project-kubernetes.png)
 
 ### Step 5 — Discover or install
 
@@ -166,7 +166,7 @@ The workspace uses the full browser width. The sidebar contains **Overview**, **
 | Host drawer | Narrow drawer with Overview, Details and Terminal tabs for one host. |
 | Vault | Corner **Add credential** button; row actions edit or delete. |
 
-![Full-width workspace](/docs/reference/workspace.png)
+![Full-width workspace](reference/workspace.png)
 
 ---
 
@@ -184,9 +184,9 @@ The workspace uses the full browser width. The sidebar contains **Overview**, **
 - Deleting a credential does not rewrite hosts; re-point them before the next connection.
 - For domain accounts put `CORP` in the domain field; KubeForge builds `CORP\user`. Local accounts use `.\user`.
 
-![Vault list](/docs/reference/vault.png)
+![Vault list](reference/vault.png)
 
-![Add credential dialog](/docs/reference/vault-add-credential.png)
+![Add credential dialog](reference/vault-add-credential.png)
 
 ---
 
@@ -200,7 +200,7 @@ The workspace uses the full browser width. The sidebar contains **Overview**, **
 
 Host row menus let you update a host, check one host (Software/Kerberos) or delete the record from the project. Deleting a host never changes the machine.
 
-![Kubernetes host table](/docs/reference/kubernetes-hosts.png)
+![Kubernetes host table](reference/kubernetes-hosts.png)
 
 ---
 
@@ -220,7 +220,7 @@ Host row menus let you update a host, check one host (Software/Kerberos) or dele
 
 Live checks use bounded parallelism (default six hosts) and one session per host for all installation reads. API callers may pass `cached=1` or `fresh=0` to reuse a snapshot younger than 60 seconds without contacting hosts.
 
-![Project workspace](/docs/reference/project-kubernetes.png)
+![Project workspace](reference/project-kubernetes.png)
 
 ---
 
@@ -257,7 +257,7 @@ Reachable hosts are excluded from provisioning if they failed discovery, provide
 
 kubeadm generates join commands with `kubeadm token create --print-join-command` and writes kubeconfig for the SSH user as well as root. Kubespray generates inventory plus `group_vars/k8s_cluster/k8s-cluster.yml` and runs with `-b -v`; the backend needs `KUBESPRAY_PATH` and `ansible-playbook`. Keep kubeadm to one control plane; its HA certificate-sharing flow is not implemented.
 
-![Kubernetes project](/docs/reference/project-kubernetes.png)
+![Kubernetes project](reference/project-kubernetes.png)
 
 ---
 
@@ -270,15 +270,15 @@ A Kerberos project promotes exactly one Windows DC and prepares at least one Lin
 | Domain FQDN | `corp.example.com` | Full DNS name of the new domain. |
 | NetBIOS name | `CORP` | Short name, at most 15 characters. |
 | DSRM password | — | Encrypted with the project id; only `dsrmSaved` is exposed. |
-| Backend URL | `https://0cnp8bv8-5000.inc1.devtunnels.ms` | Address the DC uses for configuration callbacks. |
+| Backend URL | `https://<your-tunnel>.inc1.devtunnels.ms` | Address the DC uses for configuration callbacks. |
 
-![Kerberos setup fields](/docs/reference/kerberos-setup.png)
+![Kerberos setup fields](reference/kerberos-setup.png)
 
 These fields are creation-time only. The Edit dialog changes name, description and AI assistant.
 
 Workflow: add the Windows DC and Linux workers → Check Connection → Discover → Start Kerberos Setup. The DC runs as a SYSTEM scheduled task, calls `GET /api/kerberos/config`, distributes encrypted worker config and calls `POST /api/kerberos/worker-ready`. If the DC reboots, the project shows **Awaiting Reboot**; rerun Start Kerberos Setup after it returns.
 
-![Kerberos project](/docs/reference/project-kerberos.png)
+![Kerberos project](reference/project-kerberos.png)
 
 ---
 
@@ -297,9 +297,9 @@ Workflow:
 
 The software catalog is hidden in Kubernetes projects and reserved for the worker flow in Kerberos projects. Windows Docker installs write `C:\ProgramData\KubeForge\docker\config.json` and patch Microsoft's bootstrap task so it works when KubeForge runs as SYSTEM.
 
-![Software project](/docs/reference/project-software.png)
+![Software project](reference/project-software.png)
 
-![Software project form](/docs/reference/software-project-form.png)
+![Software project form](reference/software-project-form.png)
 
 ---
 
@@ -342,9 +342,12 @@ Install cards and Details show the failure, matched pattern and confidence, prop
 | Medium risk with the same requirements | Auto-applied and re-verified; command shown in the log. |
 | High risk | Pauses with the exact command; use **Apply fix & re-run** or **Apply & Continue Setup**. |
 | `delete_data`, `wipe_etcd`, `reboot_host`, destructive patterns | Always pause, even if a project enables **Fully automatic**. |
-| No executable command | Becomes a manual-action message; no command is invented. |
+| Manual-review note with a deterministic backend playbook | Safe, allow-listed commands auto-apply at sufficient confidence; destructive playbooks show the exact commands and apply after one explicit approval. |
+| External-only case (VM size, credentials, CIDRs, firewalls, console changes) | Shows a no-command confirmation card. Confirming re-runs backend verification; the browser never supplies a command. |
+| NGINX already installed | Terminal stop: no AI loop, no port prompt, no takeover. |
+| Port conflict on a free port | Two explicit choices only (see below); nothing is killed or changed automatically. |
 
-A port conflict is deliberately manual: KubeForge will not kill a process that another service may need. Choose a free port in the install form and re-run.
+A port conflict is deliberately a user decision. When the target software is not installed but its port is in use, the drawer shows the exact PID, process name and command line. Choose a different free port (KubeForge patches the encrypted config and re-runs the install), or explicitly confirm that KubeForge should stop that process and keep the port. KubeForge re-checks the holder immediately before stopping it, refuses protected system/remote-access processes, and records every command it ran.
 
 ---
 
@@ -357,7 +360,7 @@ Everything runs in your deployment. There is no cloud LLM call.
 | Normalise | Failure text, OS and command are converted to a canonical problem shape. |
 | Investigate | OS-specific signatures select probes, including Windows PID/port errors and the Docker SID error. |
 | Collect evidence | Fresh read-only commands run over the same SSH/WinRM channel. |
-| Retrieve | 226 loaded KB entries, verified cases and outcome statistics are ranked for the current context. |
+| Retrieve | Strict KB entries (227 loaded in the current build), verified cases and outcome statistics are ranked for the current context. |
 | Plan | Optional Ollama-compatible `qwen2.5:3b-instruct` planner may only select retrieved steps; it never invents commands. |
 | Safety gate | `safetyEngine.js` enforces the policy in the table above. |
 | Apply and verify | The caller re-runs the check before success is recorded. |
@@ -428,9 +431,10 @@ Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /d
 
 ### D — Recover from a port conflict
 
-1. Read the error naming the owning PID (Windows) or process (Linux).
-2. Do not ask KubeForge to kill it; the case is manual by design.
-3. Choose a free port in the install form and re-run.
+1. Open the install card. KubeForge AI reports `inst-port-in-use` and shows the inspected PID, process name and command line.
+2. Pick **Change port** and enter a free port. KubeForge updates the encrypted config, re-prepares the artifacts and re-runs the install — or pick **Use the same port** and explicitly confirm that KubeForge should stop the process.
+3. On takeover, KubeForge re-inspects the port first and aborts if the holder changed. Protected system, remote-access and KubeForge processes are refused.
+4. Confirm only when you accept the exact commands shown. KubeForge never picks a port or kills a process on its own.
 
 ---
 
@@ -455,10 +459,11 @@ Backend connects out to hosts over SSH/WinRM. Kerberos DCs and workers call back
 
 | Purpose | Current address |
 | --- | --- |
-| UI | `http://10.83.212.121:5173` |
-| Backend on the LAN | `http://10.83.212.121:5000` |
-| AI service | `http://10.83.212.121:8000` |
-| VM → backend callbacks | `https://0cnp8bv8-5000.inc1.devtunnels.ms` |
+| UI (local dev) | `http://localhost:5173` |
+| UI (Compose) | `http://localhost:8080` |
+| Backend | `http://localhost:5000` |
+| AI service | `http://localhost:8000` |
+| VM → backend callbacks | `https://<your-tunnel>.inc1.devtunnels.ms` |
 
 To recreate it: start a public/anonymous VS Code Dev Tunnel forwarding port 5000, set `PUBLIC_BASE_URL` to the HTTPS origin without a trailing slash, restart the backend, re-prepare generated scripts, and verify `curl https://<tunnel>/api/health`.
 
@@ -502,7 +507,7 @@ Every image below is supplied from the real KubeForge interface and copied byte-
 
 ---
 
-## 22. What changed in 2.1
+## 22. What changed in 2.2
 
 | Area | Improvement |
 | --- | --- |
@@ -517,7 +522,11 @@ Every image below is supplied from the real KubeForge interface and copied byte-
 | Uninstall | Failed uninstall is retryable; success cleans only that software's KubeForge files. |
 | Kubernetes | Validated 15 method × CNI combinations with correct health checks. |
 | Network | Dev Tunnel `PUBLIC_BASE_URL` for VM callbacks. |
-| Port conflicts | Manual-only diagnosis; KubeForge never kills another service. |
+| Port conflicts | Two explicit choices: change the port, or confirm stopping the exact inspected PID after a fresh re-check. No autonomous kill or port change. |
+| Manual cases | Fixed backend playbooks (MariaDB, services, CNI, disk cleanup and more) replace untrusted AI "manual" notes; destructive ones need one approval. |
+| External cases | No-command confirmation cards re-run verification after you make a VM/Vault/network change yourself. |
+| Install detail | Exact commands KubeForge ran, with exit codes and retry result, visible in the drawer and in `solution.json`. |
+| Already installed | NGINX stops terminally instead of being treated as a port conflict. |
 
 Validation gaps: PowerShell 7 is unavailable in the Linux development environment so `npm run test:windows` could not run here. A pulled-model smoke test, a full Kubespray cluster run and the final real-VM Docker outcome still need independent confirmation.
 
@@ -533,7 +542,7 @@ Validation gaps: PowerShell 7 is unavailable in the Linux development environmen
 | Start Setup disabled | Run Discover and resolve failed hosts. |
 | Kubernetes setup pauses | Read the exact high-risk command, then approve if you accept it. |
 | Software install pauses | Open the host drawer and review the command before applying. |
-| Port conflict | Choose a free port; KubeForge will not kill the owning process. |
+| Port conflict | Use the **Change port** choice, or confirm **Use the same port** after reviewing the exact stop command. |
 | Windows Docker SID `0x80070534` | Re-run from KubeForge to use the patched Microsoft bootstrap task. |
 | Uninstall failed | Fix the host cause and use **Retry uninstall**. |
 | Kerberos DC cannot fetch config | Check `PUBLIC_BASE_URL` and the tunnel from the DC, restart backend, rerun setup. |
@@ -575,7 +584,10 @@ There is no separate tab. Kubernetes has an inline Activity Log; Software shows 
 It opens from **Help & docs** in the top bar or **Documentation** in the account menu, in a new full-screen tab.
 
 **Can I download this guide?**  
-Yes. Use the **Guide** button in the docs header, or Print for the browser's PDF option.
+Yes. Use the **Guide** button in the docs header, or Print for the browser's PDF option. A hosted version is at <https://pramodsuryapeth.github.io/kubeforge/>.
+
+**Can KubeForge fix any manual problem by itself?**<br>
+Only with a fixed, allow-listed backend playbook. Destructive playbooks wait for one explicit approval with the exact commands shown; changes outside the host (VM size, Vault credentials, CIDRs, firewalls) are confirmed and then re-verified.
 
 ---
 
@@ -595,3 +607,6 @@ Yes. Use the **Guide** button in the docs header, or Print for the browser's PDF
 | Rollback | Cluster uninstall plus reversal of recorded fixes where an inverse exists. |
 | Uninstall | Running the matching recorded uninstaller for an exact completed install. |
 | Dev Tunnel | Public HTTPS path that lets VMs call back to the local backend. |
+| Port takeover | Explicit user decision to stop the inspected process holding a port and continue an install. |
+| Deterministic playbook | Fixed, allow-listed backend commands used instead of an untrusted AI "manual" note. |
+| External confirmation | No-command card used when a required change cannot be made from the target host shell. |
