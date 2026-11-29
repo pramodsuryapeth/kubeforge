@@ -255,7 +255,7 @@ Reachable hosts are excluded from provisioning if they failed discovery, provide
 | kubeadm | Tigera operator | Cilium CLI | Manifest | Community manifest (legacy) | Tigera operator, VXLAN |
 | Kubespray | Built-in | Built-in | Built-in | No plugin + community manifest | Built-in |
 
-kubeadm generates join commands with `kubeadm token create --print-join-command` and writes kubeconfig for the SSH user as well as root. Kubespray generates inventory plus `group_vars/k8s_cluster/k8s-cluster.yml` and runs with `-b -v`; the backend needs `KUBESPRAY_PATH` and `ansible-playbook`. Keep kubeadm to one control plane; its HA certificate-sharing flow is not implemented.
+kubeadm generates join commands with `kubeadm token create --print-join-command` and writes kubeconfig for the SSH user as well as root. Kubespray generates inventory plus `group_vars/k8s_cluster/k8s-cluster.yml` and runs with `-b -v`. Docker Compose downloads a pinned Kubespray release into a volume at `/kubespray` on first start, so `KUBESPRAY_PATH` is set automatically and no manual checkout is needed. Keep kubeadm to one control plane; its HA certificate-sharing flow is not implemented.
 
 ![Kubernetes project](reference/project-kubernetes.png)
 
