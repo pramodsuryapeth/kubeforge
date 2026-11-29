@@ -221,10 +221,18 @@ cd ../frontend && npm run build
 KubeForge AI includes bounded high-level reasoning by default. It compares the
 retrieved hypotheses, records evidence gaps and plan checks, lowers confidence
 for ambiguous matches, and asks the repair harness for one more read-only probe
-when appropriate. `HIGH_LEVEL_REASONING_ENABLED=false` disables the layer.
+when appropriate. Reasoning is strictly advisory: it never writes, selects or
+authorises a command, and a confidence drop can only keep or raise the required
+safety level. `HIGH_LEVEL_REASONING_ENABLED=false` disables the layer.
 `HIGH_LEVEL_MODEL_REVIEW_ENABLED=true` adds an optional local-model review that
-can only prefer another retrieved hypothesis or lower confidence — it cannot
-write commands, change risk directly, or bypass the Safety Engine.
+can only recognise a retrieved hypothesis, contribute notes and lower confidence
+— it cannot switch the diagnosis, write commands or bypass the Safety Engine.
+
+Model-written probe and fix commands are accepted only when the whole command
+matches a strict allow-list with validated arguments and the correct host OS.
+Unknown commands, chained shell, destructive operations, unexpected JSON fields
+and invented hypotheses fall back to the deterministic path or wait for a human.
+Adversarial and workflow-level tests cover each of those cases.
 
 ### Pre-merge checks
 

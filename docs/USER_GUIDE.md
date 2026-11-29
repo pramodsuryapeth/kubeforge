@@ -321,7 +321,7 @@ On Linux run `sudo backend/scripts/linux/<Software>Uninstall.sh [config.json] [-
 
 The diagnosis engine is **KubeForge AI**. It is a local retrieval engine with verified cases and an optional local planner — not a chatbot and not an agent installed on your hosts.
 
-Bounded high-level reasoning is enabled by default. It compares the leading retrieved hypotheses, records evidence gaps and plan checks, lowers confidence when two patterns are equally supported, and asks the repair harness for one more read-only probe before acting. The reasoning trace is emitted in the activity log. `HIGH_LEVEL_REASONING_ENABLED=false` turns the layer off.
+Bounded high-level reasoning is enabled by default. It compares the leading retrieved hypotheses, records evidence gaps and plan checks, lowers confidence when two patterns are equally supported, and asks the repair harness for one more read-only probe before acting. Reasoning is advisory only: it never writes, selects or authorises a command, and a confidence drop can only keep or raise the safety level. The reasoning trace is emitted in the activity log. `HIGH_LEVEL_REASONING_ENABLED=false` turns the layer off.
 
 ### The repair loop
 

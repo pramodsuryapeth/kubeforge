@@ -952,7 +952,7 @@ export default function Docs({ publicView = false }) {
 
               <Section id="ai-harness" eyebrow="AI internals" title="Local engine and repair harness">
                 <p>
-                  KubeForge AI runs entirely in your deployment. It uses strict knowledge-base retrieval, verified local cases and real outcome statistics. Bounded high-level reasoning compares the top hypotheses, records evidence gaps and plan checks, and requests one extra read-only probe when the leading patterns are too close to call. An optional Ollama-compatible planner (<Code>qwen2.5:3b-instruct</Code> by default) recombines steps that retrieval already returned. When <Code>DYNAMIC_APPLY_ENABLED=true</Code> it may also write an evidence-adaptive command from the live port, PID, service or path; every command is validated and re-checked by the safety gate before it runs. If Ollama is unavailable, slow or returns an unsafe plan, the deterministic result is used instead.
+                  KubeForge AI runs entirely in your deployment. It uses strict knowledge-base retrieval, verified local cases and real outcome statistics. Bounded high-level reasoning compares the top hypotheses, records evidence gaps and plan checks, and requests one extra read-only probe when the leading patterns are too close to call. It is advisory only: it cannot write, select or authorise a command, and a confidence drop can only keep or raise the safety level. An optional Ollama-compatible planner (<Code>qwen2.5:3b-instruct</Code> by default) recombines steps that retrieval already returned. When <Code>DYNAMIC_APPLY_ENABLED=true</Code> it may also write an evidence-adaptive command from the live port, PID, service or path; every command is validated and re-checked by the safety gate before it runs. If Ollama is unavailable, slow or returns an unsafe plan, the deterministic result is used instead.
                 </p>
                 <DataTable
                   headers={['Stage', 'What happens']}
@@ -961,7 +961,7 @@ export default function Docs({ publicView = false }) {
                     ['Investigate', 'OS-specific signatures select probes. With DYNAMIC_INVESTIGATION_ENABLED, the local model may propose extra read-only probes; unsafe ones are discarded.'],
                     ['Collect evidence', 'Fresh read-only commands run over the same SSH or WinRM channel; evidence is bounded and redacted.'],
                     ['Retrieve', '227 loaded knowledge entries, verified cases and outcome history are ranked for this exact context.'],
-                    ['Reason', 'Bounded high-level layer compares hypotheses, exposes gaps and checks, and recommends one extra probe for close matches.'],
+                    ['Reason', 'Advisory layer compares retrieved hypotheses, exposes gaps and checks, and recommends one extra probe for close matches. It never generates a command.'],
                     ['Plan dynamically', 'The local SLM may write the exact command. Only single reversible commands can auto-apply; unknown or destructive ones wait for approval.'],
                     ['Safety gate', 'A known match, confidence ≥ 0.62 and an executable command are required before anything runs.'],
                     ['Apply and verify', 'Commands run with the Vault credential; the failed check is re-run before success is recorded.'],

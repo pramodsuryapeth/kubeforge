@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+import shlex
 import time
 import urllib.request
 
@@ -52,79 +53,101 @@ _embedding_cache = {}
 _embeddings_down_until = 0.0
 
 # Guard rails mirrored in backend/src/services/dynamicAiGuard.js. The backend
-# re-validates everything; these checks stop unsafe output at the source.
-_SHELL_META = re.compile(r"[;><`|]|\|\||&&|\$\(|[\r\n]")
+# re-validates everything. Output is accepted only when the whole command is on
+# a strict allow-list with validated arguments and a matching execution context.
+_UNSAFE_CHARS = re.compile(r"""[;&|`><$\\\n\r'"]""")
 _SECRET = re.compile(
     r"(-----BEGIN [A-Z ]*PRIVATE KEY-----)"
     r"|((password|passwd|token|api[_-]?key|secret|access[_-]?key)\s*[=:]\s*['\"]?[^\s'\"]{6,})",
     re.I,
 )
 _SENSITIVE_PATH = re.compile(
-    r"credential|secret|password|token|\.env\b|\.aws/|\.kube/config|shadow|id_rsa|private[_-]?key", re.I,
+    r"credential|secret|password|token|\.env\b|\.aws/|\.kube/config|shadow|id_rsa|private[_-]?key"
+    r"|admin\.conf|\.key\b|\.pem\b|\.p12\b|\.pfx\b", re.I,
 )
-_PROBE_MUTATING = [
-    re.compile(pattern, re.I) for pattern in [
-        r"\b(rm|rmdir|del|remove-item|remove|unlink|kill|killall|pkill|mkfs|dd|chmod|chown|chgrp|mv|cp|tee|truncate|shutdown|reboot|halt|poweroff)\b",
-        r"\b(stop|restart|start|set|new|install|uninstall|enable|disable)-",
-        r"\b(git\s+(push|reset|clean)|kubectl\s+(delete|apply|patch|edit|rollout|drain|cordon|uncordon|taint|label)|docker\s+(rm|stop|kill|prune))\b",
-        r"(-delete|-exec|-ok)\b",
-    ]
-]
+_EXPECTED_FIELDS = {
+    "plan": {"root_cause", "explanation", "steps", "confidence", "manual_review"},
+    "probe": {"commands", "confidence"},
+    "freeform": {"root_cause", "explanation", "steps", "confidence", "manual_review"},
+    "review": {"preferred_hypothesis_id", "confidence_delta", "notes", "evidence_gaps"},
+}
+MAX_PROBE_LENGTH = 240
+MAX_FIX_LENGTH = 400
+
+_ALLOWED_LINUX_SERVICES = {
+    "kubelet", "containerd", "docker", "crio", "rke2-server", "rke2-agent",
+    "k3s-server", "k3s-agent", "sshd", "ssh", "nginx", "apache2", "httpd",
+    "chronyd", "systemd-timesyncd", "firewalld",
+}
+_ALLOWED_WINDOWS_SERVICES = {
+    "w3svc", "iisadmin", "dns", "netlogon", "w32time", "adws", "rke2-server", "nginx",
+}
+_ALLOWED_LINUX_PACKAGES = {
+    "curl", "wget", "jq", "git", "socat", "conntrack", "ipset", "ebtables",
+    "ethtool", "ca-certificates", "apt-transport-https", "gnupg", "python3",
+    "containerd.io", "docker-ce", "kubelet", "kubeadm", "kubectl",
+}
+_ALLOWED_WINDOWS_FEATURES = {"ad-domain-services", "dns", "rsat-ad-tools", "iis-webserver"}
+_ALLOWED_MODULES = {"br_netfilter", "overlay", "ip_vs", "nf_conntrack"}
+_ALLOWED_SYSCTLS = {
+    "net.ipv4.ip_forward", "net.bridge.bridge-nf-call-iptables",
+    "net.bridge.bridge-nf-call-ip6tables", "vm.swappiness",
+}
+_ALLOWED_PATH_PREFIXES = (
+    "/etc/kubernetes/", "/etc/cni/", "/var/lib/kubelet/", "/opt/kubeforge/", "/tmp/kubeforge/",
+)
+
+_PATH = r"/[A-Za-z0-9_./-]+"
+_K8S_NAME = r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?"
+_NAMESPACE = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 _READ_ONLY_LINUX = [
     re.compile(pattern, re.I) for pattern in [
-        r"^(uname|date|id|df|du|uptime|free|whoami)\b",
-        r"^(ip|ifconfig|route|ss|netstat|getent|host|dig|nslookup)\b",
-        r"^(cat|head|tail|ls|stat|find|grep|wc|sort|uniq)\b",
-        r"^(ps|lsof|mount|lsblk|lsmod|fdisk\s+-l)\b",
-        r"^systemctl\s+(--failed|is-active|is-enabled|status|list-units|list-daemons|show|cat)\b",
-        r"^journalctl\b",
-        r"^kubectl\s+(get|describe|logs|explain|api-resources|version|top|config\s+view)\b",
-        r"^crictl\s+(ps|images|logs|info|inspect)\b",
-        r"^docker\s+(ps|images|info|logs|version|inspect)\b",
-        r"^apt-cache\b",
-        r"^(dpkg|dpkg-query|rpm)\b",
-        r"^(dnf|yum)\s+repolist\b",
-        r"^apk\s+info\b",
-        r"^timedatectl\b|^chronyc\b|^ntpstat\b",
-        r"^sysctl\b(?!\s+-w\b)",
-        r"^openssl\s+(x509|version|s_client)\b",
+        r"(uname|date|id|uptime|whoami)(?:\s+-[a-z]+)?",
+        r"(?:df|free)\s+-h",
+        r"ip\s+(?:addr|route|link)",
+        r"ss\s+-ltnp",
+        r"netstat\s+-tulpen",
+        rf"(?:cat|stat)\s+{_PATH}",
+        rf"head\s+-n\s+\d{{1,3}}\s+{_PATH}",
+        rf"tail\s+-n\s+\d{{1,3}}\s+{_PATH}",
+        rf"ls\s+-la(?:\s+{_PATH})?",
+        r"ps\s+aux",
+        r"lsof\s+-i\s+:\d{1,5}",
+        r"mount|lsblk|fdisk\s+-l",
+        r"systemctl\s+--failed",
+        r"systemctl\s+(?:status|is-active|is-enabled)\s+[a-z0-9@_.-]+",
+        r"journalctl\s+-u\s+[a-z0-9@_.-]+(?:\s+-n\s+\d{1,3})?",
+        r"kubectl\s+get\s+(?:pods|nodes|services|events)(?:\s+-A|\s+-n\s+" + _NAMESPACE + r")?(?:\s+-o\s+(?:wide|json|yaml))?",
+        rf"kubectl\s+describe\s+(?:pod|node|service)\s+{_K8S_NAME}(?:\s+-n\s+{_NAMESPACE})?",
+        rf"kubectl\s+logs\s+{_K8S_NAME}(?:\s+-n\s+{_NAMESPACE})?(?:\s+--tail=\d{{1,4}})?",
+        r"(?:crictl|docker)\s+(?:ps|images|info)",
+        r"dpkg\s+-l(?:\s+[a-z0-9+._-]+)?",
+        r"rpm\s+-q\s+[a-z0-9+._-]+",
+        r"apt-cache\s+policy\s+[a-z0-9+._-]+",
+        r"timedatectl|chronyc\s+tracking|sysctl\s+[a-z0-9._-]+",
+        rf"openssl\s+x509\s+-in\s+{_PATH}\s+-noout\s+-(?:dates|subject|issuer)",
     ]
 ]
 _READ_ONLY_WINDOWS = [
-    re.compile(r"^get-[a-z0-9]+", re.I),
-    re.compile(r"^test-(netconnection|path|networkconnection|networkpath)\b", re.I),
-    re.compile(r"^(whoami|\$PSVersionTable|Get-Date|Get-ExecutionPolicy)\b", re.I),
+    re.compile(r"Get-(?:NetTCPConnection|Process|Service|ComputerInfo|Date|ExecutionPolicy)(?:\s+-[A-Za-z]+\s+[A-Za-z0-9_.:-]+)*", re.I),
+    re.compile(r"Test-(?:NetConnection|Path|NetworkConnection|NetworkPath)(?:\s+-[A-Za-z]+\s+[A-Za-z0-9_.:\\/-]+)*", re.I),
+    re.compile(r"whoami|\$PSVersionTable", re.I),
 ]
-_FIX_ALLOW = [
-    re.compile(pattern, re.I) for pattern in [
-        r"^systemctl\s+(restart|try-restart|reload|start|enable)\s+[a-z0-9@_.\-]+$",
-        r"^(swapoff|swapon)\s+-a$",
-        r"^modprobe\s+[a-z0-9_-]+$",
-        r"^(apt-get|apt)\s+install\s+-y\s+[a-z0-9+._-]+(?:\s+[a-z0-9+._-]+)*$",
-        r"^(dnf|yum)\s+install\s+-y\s+[a-z0-9+._-]+(?:\s+[a-z0-9+._-]+)*$",
-        r"^apk\s+add\s+[a-z0-9+._-]+(?:\s+[a-z0-9+._-]+)*$",
-        r"^sysctl\s+-w\s+(net\.ipv4\.ip_forward|net\.bridge\.bridge-nf-call-iptables|net\.bridge\.bridge-nf-call-ip6tables|vm\.swappiness)=\d+$",
-        r"^mkdir\s+-p\s+/[a-z0-9_/.-]+$",
-        r"^touch\s+/[a-z0-9_/.-]+$",
-        r"^chmod\s+[0-7]{3,4}\s+/[a-z0-9_/.-]+$",
-        r"^chown\s+[a-z0-9_-]+(?::[a-z0-9_-]+)?\s+/[a-z0-9_/.-]+$",
-        r"^kubectl\s+(apply|label|annotate|uncordon|taint)\b",
-        r"^(crictl|docker)\s+pull\s+[a-z0-9./_-]+(?::[a-z0-9._-]+)?$",
-        r"^(curl|wget)\s+\S+\s+(?:-o|--output|-O)\s+/[a-z0-9_/.-]+$",
-        r"^Start-Service\s+[A-Za-z0-9_-]+$",
-        r"^Restart-Service\s+[A-Za-z0-9_-]+$",
-        r"^Set-ExecutionPolicy\s+-Scope\s+Process\b",
-        r"^Install-WindowsFeature\b",
-        r"^New-Item\s+-ItemType\s+Directory\b",
-    ]
-]
-_FIX_DESTRUCTIVE = [
-    re.compile(pattern, re.I) for pattern in [
-        r"\b(rm|rmdir|del|remove-item|unlink|mkfs|dd|shutdown|reboot|halt|poweroff|truncate)\b",
-        r"\b(kill|killall|pkill)\b",
-        r"(-delete|-exec|-ok|-Recurse)\b",
-    ]
-]
+
+
+def _has_only_fields(raw, kind: str) -> bool:
+    expected = _EXPECTED_FIELDS.get(kind)
+    return bool(expected) and set(raw.keys()).issubset(expected)
+
+
+def _allowed_path(path: str) -> bool:
+    text = str(path or "")
+    return (
+        len(text) <= 200
+        and ".." not in text
+        and re.fullmatch(_PATH, text) is not None
+        and any(text.startswith(prefix) for prefix in _ALLOWED_PATH_PREFIXES)
+    )
 
 
 def status() -> dict:
@@ -231,7 +254,19 @@ def build_prompt(context: dict) -> str:
 
 def plan(context: dict) -> dict | None:
     """Constrained planner: returns a parsed model object, or None."""
-    return _post_generate(build_prompt(context))
+    raw = _post_generate(build_prompt(context))
+    if not raw or not _has_only_fields(raw, "plan"):
+        return None
+    steps = raw.get("steps")
+    if steps is not None and (
+        not isinstance(steps, list)
+        or any(
+            not isinstance(item, dict) or not set(item.keys()).issubset({"source_id", "step_index"})
+            for item in steps
+        )
+    ):
+        return None
+    return raw
 
 
 def _shared_lines(context: dict) -> list:
@@ -296,27 +331,106 @@ def build_freeform_prompt(context: dict) -> str:
     return "\n".join(lines)
 
 
-def _read_only_ok(command, os_name: str) -> bool:
-    text = str(command or "").strip()
-    if not text or len(text) > 240:
-        return False
-    if _SHELL_META.search(text) or _SECRET.search(text) or _SENSITIVE_PATH.search(text):
-        return False
-    if any(pattern.search(text) for pattern in _PROBE_MUTATING):
-        return False
-    patterns = _READ_ONLY_WINDOWS if os_name == "windows" else _READ_ONLY_LINUX
-    return any(pattern.match(text) for pattern in patterns)
+def _common_command_checks(text: str, limit: int) -> bool:
+    return bool(
+        text
+        and len(text) <= limit
+        and not _UNSAFE_CHARS.search(text)
+        and not _SECRET.search(text)
+        and not _SENSITIVE_PATH.search(text)
+        and not re.search(r"\.\./|~/", text)
+    )
 
 
-def _fix_command_ok(command) -> bool:
+def valid_probe_command(command, os_name: str = "linux") -> bool:
+    """A probe must fully match a read-only shape with validated arguments."""
     text = str(command or "").strip()
-    if not text or len(text) > 400:
+    if not _common_command_checks(text, MAX_PROBE_LENGTH):
         return False
-    if _SHELL_META.search(text) or _SECRET.search(text) or _SENSITIVE_PATH.search(text):
+    patterns = _READ_ONLY_WINDOWS if str(os_name).lower() == "windows" else _READ_ONLY_LINUX
+    if not any(pattern.fullmatch(text) for pattern in patterns):
         return False
-    if any(pattern.search(text) for pattern in _FIX_DESTRUCTIVE):
+    if str(os_name).lower() != "windows":
+        for path in re.findall(_PATH, text):
+            if not _allowed_path(path):
+                return False
+    return True
+
+
+def valid_fix_command(command, os_name: str = "linux") -> bool:
+    """A fix must fully match a reversible shape on the allow-list.
+
+    Argument values are checked against bounded sets, not just searched for
+    blocked words. Anything unknown waits for a human.
+    """
+    text = str(command or "").strip()
+    if not _common_command_checks(text, MAX_FIX_LENGTH):
         return False
-    return any(pattern.match(text) for pattern in _FIX_ALLOW)
+    parts = text.split()
+    exe, args = parts[0], parts[1:]
+    windows = str(os_name).lower() == "windows"
+
+    if windows:
+        if exe.lower() in {"start-service", "restart-service"}:
+            return len(args) == 1 and args[0] in _ALLOWED_WINDOWS_SERVICES
+        if exe.lower() == "install-windowsfeature":
+            return len(args) == 1 and args[0].lower() in _ALLOWED_WINDOWS_FEATURES
+        return False
+
+    if exe == "systemctl":
+        return (
+            len(args) == 2 and args[0] in {"restart", "try-restart", "reload", "start", "enable"}
+            and args[1] in _ALLOWED_LINUX_SERVICES
+        )
+    if exe in {"swapoff", "swapon"}:
+        return args == ["-a"]
+    if exe == "modprobe":
+        return len(args) == 1 and args[0] in _ALLOWED_MODULES
+    if exe in {"apt-get", "apt", "dnf", "yum"}:
+        return (
+            len(args) >= 3 and args[0] == "install" and args[1] == "-y"
+            and all(package in _ALLOWED_LINUX_PACKAGES for package in args[2:])
+        )
+    if exe == "apk":
+        return (
+            len(args) >= 2 and args[0] == "add"
+            and all(package in _ALLOWED_LINUX_PACKAGES for package in args[1:])
+        )
+    if exe == "sysctl":
+        if len(args) != 2 or args[0] != "-w" or "=" not in args[1]:
+            return False
+        key, value = args[1].split("=", 1)
+        return key in _ALLOWED_SYSCTLS and value.isdigit() and len(value) <= 8
+    if exe in {"mkdir", "touch", "chmod"}:
+        if exe == "mkdir":
+            return len(args) == 2 and args[0] == "-p" and _allowed_path(args[1])
+        if exe == "touch":
+            return len(args) == 1 and _allowed_path(args[0])
+        return (
+            len(args) == 2 and re.fullmatch(r"[0-7]{3,4}", args[0]) is not None
+            and _allowed_path(args[1])
+        )
+    if exe in {"crictl", "docker"}:
+        return (
+            len(args) == 2 and args[0] == "pull"
+            and re.fullmatch(r"[a-z0-9./_-]+(?::[a-z0-9._-]+)?", args[1]) is not None
+        )
+    return False
+
+
+# Existing names kept as thin aliases for callers and regression tests. With no
+# explicit OS they accept a command that is safe in either context; production
+# callers always pass the real host OS so context restrictions still apply.
+def _read_only_ok(command, os_name: str = None) -> bool:
+    if os_name:
+        return valid_probe_command(command, os_name)
+    return valid_probe_command(command, "linux") or valid_probe_command(command, "windows")
+
+
+def _fix_command_ok(command, os_name: str = None) -> bool:
+    if os_name:
+        return valid_fix_command(command, os_name)
+    return valid_fix_command(command, "linux") or valid_fix_command(command, "windows")
 
 
 def probe(context: dict) -> dict | None:
@@ -324,7 +438,7 @@ def probe(context: dict) -> dict | None:
     if not ENABLED or not DYNAMIC_INVESTIGATION_ENABLED:
         return None
     raw = _post_generate(build_probe_prompt(context), num_predict=240)
-    if not raw:
+    if not raw or not _has_only_fields(raw, "probe"):
         return None
     commands = []
     for candidate in raw.get("commands") or []:
@@ -342,14 +456,18 @@ def freeform_plan(context: dict) -> dict | None:
     if not ENABLED or not DYNAMIC_APPLY_ENABLED:
         return None
     raw = _post_generate(build_freeform_prompt(context), num_predict=500)
-    if not raw or raw.get("manual_review") is True:
+    if not raw or not _has_only_fields(raw, "freeform") or raw.get("manual_review") is True:
         return None
     steps = raw.get("steps")
     if not isinstance(steps, list) or not steps or len(steps) > 3:
         return None
     cleaned = []
     for item in steps:
-        if not isinstance(item, dict) or not _fix_command_ok(item.get("command")):
+        if (
+            not isinstance(item, dict)
+            or not set(item.keys()).issubset({"action", "description", "command", "rollback", "risk"})
+            or not _fix_command_ok(item.get("command"), context.get("os"))
+        ):
             return None
         risk = str(item.get("risk") or "medium").strip().lower()
         if risk not in {"low", "medium", "high"}:
@@ -363,9 +481,12 @@ def freeform_plan(context: dict) -> dict | None:
             "dynamic": True,
         })
     try:
-        confidence = max(0.0, min(1.0, float(raw.get("confidence"))))
+        confidence = float(raw.get("confidence"))
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(confidence):
+        return None
+    confidence = max(0.0, min(1.0, confidence))
     return {
         "root_cause": _clip(raw.get("root_cause") or "Evidence-adaptive repair", 1000),
         "explanation": _clip(raw.get("explanation") or "Local model wrote a bounded remediation plan", 1500),
@@ -411,7 +532,7 @@ def review(context: dict) -> dict | None:
     if not ENABLED:
         return None
     raw = _post_generate(build_review_prompt(context), num_predict=240)
-    if not raw:
+    if not raw or not _has_only_fields(raw, "review"):
         return None
     gaps = []
     for item in (raw.get("evidence_gaps") or [])[:3]:

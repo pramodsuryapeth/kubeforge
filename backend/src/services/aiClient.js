@@ -124,8 +124,9 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
     if (!data || typeof data !== 'object') throw new Error('AI service returned an invalid response');
 
     const confidence = Number(data.confidence);
+    // Explicit allow-list: unknown fields from the AI service never reach the
+    // repair harness, and the host OS is carried for context-bound validation.
     return {
-      ...data,
       root_cause: asText(data.root_cause, 1000),
       explanation: asText(data.explanation, 2000),
       remediation_plan: cleanPlan(data.remediation_plan),
@@ -140,6 +141,7 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
       planner_note: asText(data.planner_note, 300),
       abstained: Boolean(data.abstained),
       case_matches: cleanList(data.case_matches, 10),
+      os: context.os,
       ...(Object.prototype.hasOwnProperty.call(data, 'reasoning') ? { reasoning: cleanReasoning(data.reasoning) } : {}),
     };
   } catch (err) {

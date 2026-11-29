@@ -147,7 +147,7 @@ def _apply_model_plan(raw: dict, results: list, base: dict, query: str) -> dict 
     the retrieval results. Commands always come from the knowledge base, so a
     hallucinated or destructive command can never reach the safety gate.
     """
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or not set(raw.keys()).issubset({"root_cause", "explanation", "steps", "confidence", "manual_review"}):
         return None
     allowed = {hit.entry.get("id"): hit.entry for hit in results}
     steps = raw.get("steps")
@@ -162,7 +162,7 @@ def _apply_model_plan(raw: dict, results: list, base: dict, query: str) -> dict 
     sources = []
     case_sources = []
     for item in steps[:MAX_MODEL_STEPS]:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or not set(item.keys()).issubset({"source_id", "step_index"}):
             return None
         source = str(item.get("source_id") or "")
         entry = allowed.get(source)
@@ -195,8 +195,8 @@ def _apply_model_plan(raw: dict, results: list, base: dict, query: str) -> dict 
     risks = [allowed[source].get("risk_level", "medium") for source in sources]
     risks.append(base.get("risk_level", "medium"))
     risk_level = max(risks, key=lambda value: risk_rank.get(value, 1))
-    if confidence < MIN_AUTO_CONFIDENCE:
-        risk_level = "medium"
+    # A confidence drop can only keep or raise the safety level.
+    risk_level = reasoning.risk_after_confidence(risk_level, confidence)
 
     # A verified case still credits the knowledge entry it came from, so the
     # backend safety gate keeps validating a known, reviewable pattern.
@@ -229,22 +229,12 @@ def _apply_model_plan(raw: dict, results: list, base: dict, query: str) -> dict 
     return result
 
 
-def _unsafe_dynamic_command(command) -> bool:
-    """Last local check before an SLM-written command enters the response."""
-    text = str(command or "").strip().lower()
-    if not text or len(text) > 400:
-        return True
-    if any(token in text for token in [";", "&&", "||", ">", "<", "`", "$(", "\n", "\r"]):
-        return True
-    blocked_words = [
-        "rm ", "rm -", "del ", "mkfs", "shutdown", "reboot", "halt", "poweroff",
-        "dd if=", "chmod -r 777", "remove-item", "password=", "token=", "secret=",
-        "api_key=", "apikey=", "-----begin",
-    ]
-    return any(word in text for word in blocked_words)
+def _unsafe_dynamic_command(command, os_name: str = "linux") -> bool:
+    """Last local check: strict allow-list, valid arguments, matching context."""
+    return not local_model.valid_fix_command(command, os_name)
 
 
-def _apply_freeform_plan(raw: dict, results: list, base: dict, query: str) -> dict | None:
+def _apply_freeform_plan(raw: dict, results: list, base: dict, query: str, os_name: str = "linux") -> dict | None:
     """Bounds an SLM-written plan before the backend Safety Engine sees it.
 
     The model may write commands, but confidence is capped to the retrieval
@@ -260,7 +250,11 @@ def _apply_freeform_plan(raw: dict, results: list, base: dict, query: str) -> di
 
     combined = []
     for item in steps:
-        if not isinstance(item, dict) or _unsafe_dynamic_command(item.get("command")):
+        if (
+            not isinstance(item, dict)
+            or not set(item.keys()).issubset({"action", "description", "command", "rollback", "risk"})
+            or _unsafe_dynamic_command(item.get("command"), os_name)
+        ):
             return None
         risk = str(item.get("risk") or "medium").strip().lower()
         if risk not in {"low", "medium", "high"}:
@@ -356,9 +350,7 @@ def diagnose(
     confidence = 0.40 + (0.55 * min(1.0, best.score)) + (0.05 * min(1.0, margin / 0.25))
     confidence = round(max(0.05, min(0.98, confidence)), 2)
 
-    risk_level = best.entry.get("risk_level", "medium")
-    if confidence < MIN_AUTO_CONFIDENCE:
-        risk_level = "medium"
+    risk_level = reasoning.risk_after_confidence(best.entry.get("risk_level", "medium"), confidence)
 
     signals = list(best.signals)
     if signatures:
@@ -407,17 +399,15 @@ def diagnose(
         if adjustment:
             confidence = round(max(0.05, min(0.98, confidence + adjustment)), 2)
             result["confidence"] = confidence
-        if confidence < MIN_AUTO_CONFIDENCE:
-            risk_level = "medium"
-            result["risk_level"] = risk_level
+        risk_level = reasoning.risk_after_confidence(risk_level, confidence)
+        result["risk_level"] = risk_level
         result["abstained"] = confidence < MIN_ABSTAIN_CONFIDENCE
 
         reviewed, reviewed_reasoning = reasoning.apply_model_review(result, results, analysis, evidence, context)
         result = reviewed
         result["reasoning"] = reviewed_reasoning
         confidence = float(result.get("confidence") or 0.0)
-        if confidence < MIN_AUTO_CONFIDENCE:
-            result["risk_level"] = "medium"
+        result["risk_level"] = reasoning.risk_after_confidence(result.get("risk_level"), confidence)
 
     # The optional local model may only recombine retrieved steps. If it is
     # unavailable or returns anything unsafe, the deterministic result above
@@ -439,6 +429,7 @@ def diagnose(
         "signatures": signatures or [],
         "evidence": (evidence or [])[:MAX_EVIDENCE_ITEMS],
         "entries": [hit.entry for hit in results],
+        "context": context,
     }
 
     # Dynamic apply: when enabled, the local SLM may write evidence-adaptive
@@ -448,7 +439,7 @@ def diagnose(
     if want_dynamic:
         raw_free = local_model.freeform_plan(model_context)
         if raw_free:
-            planned = _apply_freeform_plan(raw_free, results, result, query)
+            planned = _apply_freeform_plan(raw_free, results, result, query, os_name=os)
             if planned:
                 return planned
 

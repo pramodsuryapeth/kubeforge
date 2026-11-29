@@ -2,13 +2,19 @@
 Structured, bounded high-level diagnostic reasoning for KubeForge AI.
 
 This layer makes the existing retrieval decision explicit. It compares the top
-hypotheses, records evidence gaps, checks that the remediation plan still
-matches the selected cause, and can request one more read-only probe when the
-leading patterns are too close to call.
+hypotheses, records evidence gaps, checks that the plan still matches the
+selected cause, and can request one more read-only probe when the leading
+patterns are too close to call.
 
-It never executes commands, invents commands, replaces the Safety Engine, or
-allows a model to escalate risk. An optional local-model review may only select
-another retrieved hypothesis of nearly equal score or lower confidence.
+Strict boundary: reasoning never generates, selects, rewrites or authorises a
+command. It cannot change matched_id, root_cause, remediation_plan or planner,
+and it can only keep or raise risk_level. The optional local-model review may only:
+  - mark an already retrieved hypothesis as recognised;
+  - contribute notes/evidence gaps for the operator;
+  - lower confidence by a bounded amount.
+
+Confidence changes can never raise authority. A lower confidence keeps or
+raises risk; it never lowers the safety bar.
 """
 import os
 
@@ -21,9 +27,8 @@ _MAX_GAPS = 5
 _MAX_CHECKS = 6
 _MAX_TRACE = 1200
 _AMBIGUITY_MARGIN = 0.12
-_NEAR_TIE_MARGIN = 0.05
 _MAX_CONFIDENCE_DROP = 0.12
-_MAX_CONFIDENCE_GAIN = 0.03
+_MAX_CONFIDENCE_GAIN = 0.0
 
 
 def _flag(name: str, default: str) -> bool:
@@ -39,6 +44,7 @@ def status() -> dict:
         "enabled": ENABLED,
         "model_review": MODEL_REVIEW_ENABLED,
         "ambiguity_margin": _AMBIGUITY_MARGIN,
+        "confidence_gain_allowed": False,
     }
 
 
@@ -59,6 +65,16 @@ def _support(hit) -> list:
         if len(support) >= 3:
             break
     return support
+
+
+def risk_after_confidence(risk_level, confidence) -> str:
+    """A confidence drop must never lower the required safety level."""
+    current = str(risk_level or "medium").strip().lower()
+    if current not in {"low", "medium", "high"}:
+        current = "high"
+    if float(confidence or 0.0) < _CHECK_CONFIDENCE and current == "low":
+        return "medium"
+    return current
 
 
 def build_hypotheses(results: list, selected_id: str = None) -> list:
@@ -113,8 +129,9 @@ def find_gaps(results: list, evidence: list = None, context: dict = None) -> lis
 
 def build_checks(result: dict, results: list) -> list:
     checks = [
-        "Commands must come from retrieved playbooks or the validated dynamic allow-list.",
-        "The selected hypothesis and remediation plan are re-checked by the backend Safety Engine.",
+        "Reasoning is advisory: it cannot generate, select or rewrite a command.",
+        "Commands come only from retrieved playbooks or the separately validated dynamic allow-list.",
+        "The backend Safety Engine re-checks every executable plan.",
     ]
     plan = result.get("remediation_plan") or []
     executable = any(isinstance(step, dict) and step.get("command") for step in plan)
@@ -123,7 +140,7 @@ def build_checks(result: dict, results: list) -> list:
     else:
         checks.append("Manual-only pattern stays command-free; no fix may be inferred from a second hypothesis.")
     if float(result.get("confidence") or 0.0) < _CHECK_CONFIDENCE:
-        checks.append("Confidence is below the auto-apply threshold, so the plan stays at medium risk or higher.")
+        checks.append("Confidence is below the auto-apply threshold, so risk is not lowered.")
     if any(getattr(hit, "exact_key", False) for hit in (results or [])):
         checks.append("An exact issue-key match anchors the diagnosis to a reviewed pattern.")
     return checks[:_MAX_CHECKS]
@@ -199,66 +216,49 @@ def review_context(result: dict, results: list, evidence: list = None, context: 
 
 
 def apply_model_review(result: dict, results: list, reasoning: dict, evidence: list = None, context: dict = None) -> tuple:
-    """Applies an optional SLM review without letting it invent authority.
+    """Applies an optional SLM review without letting it touch commands.
 
-    The model may only prefer one of the retrieved hypotheses of nearly equal
-    score, and may only adjust confidence by a small bounded amount. It cannot
-    add commands, change risk directly, or unlock a manual-only pattern.
+    The model may mark an already retrieved hypothesis as recognised and may
+    lower confidence. It cannot add or select a remediation plan, change
+    matched_id/root_cause/planner, or lower risk.
     """
     raw = local_model.review(review_context(result, results, evidence, context)) if MODEL_REVIEW_ENABLED else None
     if not raw:
         return result, reasoning
 
     reasoning = dict(reasoning)
+    preferred = str(raw.get("preferred_hypothesis_id") or "")
+    known_ids = {_linked_id(getattr(hit, "entry", None) or {}) for hit in (results or [])}
+    recognized = bool(preferred) and preferred in known_ids
     review = {
-        "preferred": raw.get("preferred_hypothesis_id") or None,
+        "preferred": preferred if recognized else None,
         "notes": _clip(raw.get("notes"), 500),
-        "accepted": False,
+        "accepted": recognized,
     }
-
-    plan = result.get("remediation_plan") or []
-    executable = any(isinstance(step, dict) and step.get("command") for step in plan)
-    preferred = str(review["preferred"] or "")
-    hits = list(results or [])
-    chosen = None
-    if executable and preferred:
-        for hit in hits:
-            if _linked_id(hit.entry or {}) == preferred:
-                chosen = hit
-                break
-        top_score = float(getattr(hits[0], "score", 0.0) or 0.0) if hits else 0.0
-        if chosen and float(getattr(chosen, "score", 0.0) or 0.0) >= top_score - _NEAR_TIE_MARGIN:
-            entry = chosen.entry or {}
-            result = dict(result)
-            result.update({
-                "root_cause": _clip(entry.get("root_cause", ""), 1000),
-                "explanation": _clip(
-                    f"High-level review preferred {entry.get('title', preferred)}: " + review["notes"],
-                    1500,
-                ),
-                "remediation_plan": entry.get("remediation") or [],
-                "matched_id": _linked_id(entry) or result.get("matched_id"),
-                "matched_knowledge": [_clip(entry.get("title", ""), 200)],
-                "planner": "bounded-high-level",
-                "planner_note": "model review selected an equally supported retrieved hypothesis",
-            })
-            review["accepted"] = True
-            reasoning["selected"] = result["matched_id"]
-            reasoning["hypotheses"] = build_hypotheses(hits, result["matched_id"])
 
     try:
         delta = float(raw.get("confidence_delta") or 0.0)
     except (TypeError, ValueError):
         delta = 0.0
+    if not -1e9 < delta < 1e9:
+        delta = 0.0
     delta = max(-_MAX_CONFIDENCE_DROP, min(_MAX_CONFIDENCE_GAIN, delta))
     confidence = round(max(0.05, min(0.98, float(result.get("confidence") or 0.0) + delta)), 2)
+
     result = dict(result)
     result["confidence"] = confidence
+    result["risk_level"] = risk_after_confidence(result.get("risk_level"), confidence)
     signals = list(result.get("signals") or [])
-    signals.append(f"bounded high-level review applied confidence delta {delta:+.2f}")
+    signals.append(f"bounded reasoning review applied confidence delta {delta:+.2f}")
     result["signals"] = signals
 
     reasoning["model_review"] = review
+    gaps = list(reasoning.get("evidence_gaps") or [])
+    for item in (raw.get("evidence_gaps") or [])[:2]:
+        text = _clip(item, 300)
+        if text and text not in gaps and len(gaps) < _MAX_GAPS:
+            gaps.append(text)
+    reasoning["evidence_gaps"] = gaps
     reasoning["confidence_adjustment"] = round(
         float(reasoning.get("confidence_adjustment") or 0.0) + delta, 3,
     )

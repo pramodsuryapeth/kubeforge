@@ -29,10 +29,11 @@ const DESTRUCTIVE_COMMAND_PATTERNS = [
 
 /** Destructive actions never qualify for auto-apply, even with an opt-in project flag. */
 function isHardBlocked(diagnosis) {
+  const os = (diagnosis && diagnosis.os) === 'windows' ? 'windows' : 'linux';
   const plan = Array.isArray(diagnosis && diagnosis.remediation_plan) ? diagnosis.remediation_plan : [];
   if (plan.some((step) => step && ALWAYS_RISKY_ACTIONS.has(step.action))) return true;
   if (plan.some((step) => step && step.dynamic === true && (
-    !isAllowlistedDynamicCommand(step.command) || containsSecretMaterial(step.command)
+    !isAllowlistedDynamicCommand(step.command, os) || containsSecretMaterial(step.command)
   ))) return true;
   return plan.some((step) => (
     step
@@ -66,7 +67,8 @@ function evaluateSafety(diagnosis) {
   // auto-applied; anything else waits for a human even with autoApproveRisky.
   const dynamicStep = executable.find((step) => step.dynamic === true);
   if (dynamicStep) {
-    if (!isAllowlistedDynamicCommand(dynamicStep.command)) {
+    const os = (diagnosis && diagnosis.os) === 'windows' ? 'windows' : 'linux';
+    if (!isAllowlistedDynamicCommand(dynamicStep.command, os)) {
       return { classification: 'RISKY', reason: `Dynamic command is not on the reversible allow-list: ${dynamicStep.command.slice(0, 160)}` };
     }
     if (containsSecretMaterial(dynamicStep.command)) {
