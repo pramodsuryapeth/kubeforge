@@ -1,0 +1,6 @@
+title: KubeForge Documentation
+description: Product manual for KubeForge — local-AI Kubernetes, Kerberos and software automation.
+theme: jekyll-theme-primer
+markdown: kramdown
+exclude:
+  - Gemfile.lock

@@ -34,7 +34,7 @@ const SECTIONS = [
   { id: 'settings', label: 'Install settings', icon: Terminal, keywords: 'tomcat postgres nginx harbor docker iis examples' },
   { id: 'process', label: 'The full process', icon: ListChecks, keywords: 'workflow steps connection discovery setup repair verification images' },
   { id: 'screenshots', label: 'Screenshot index', icon: Monitor, keywords: 'all images reference gallery real ui' },
-  { id: 'whats-new', label: "What's new", icon: Sparkles, keywords: 'recent improvements v2.1 local ai safety docker uninstall tunnel kubernetes matrix' },
+  { id: 'whats-new', label: "What's new", icon: Sparkles, keywords: 'recent improvements v2.2 local ai safety docker uninstall tunnel kubernetes matrix' },
   { id: 'troubleshooting', label: 'Troubleshooting', icon: AlertTriangle, keywords: 'unreachable permission port conflict approval errors' },
   { id: 'faq', label: 'FAQ', icon: CircleHelp, keywords: 'questions security shared hosts activity log full screen docs' },
   { id: 'glossary', label: 'Glossary', icon: BookOpen, keywords: 'dc worker control plane cni cidr dsrm netbios snapshot approval rollback definitions' },
@@ -319,7 +319,7 @@ function DocsFooter({ workspace, newProject, publicView }) {
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-mocha-600 text-white"><BookOpen size={18} /></span>
               <div>
                 <p className="text-sm font-semibold text-mocha-900">KubeForge Docs</p>
-                <p className="text-[11px] text-platinum-500">Full product manual · Version 2.1</p>
+                <p className="text-[11px] text-platinum-500">Full product manual · Version 2.2</p>
               </div>
             </div>
             <p className="mt-4 max-w-sm text-sm leading-7 text-platinum-600">Provisioning, repair, verification and software lifecycle in one workspace. This guide is scoped to the documentation page only.</p>
@@ -328,7 +328,7 @@ function DocsFooter({ workspace, newProject, publicView }) {
                 ['27', 'chapters'],
                 ['12', 'real screenshots'],
                 ['0', 'generated images'],
-                ['2.1', 'current version'],
+                ['2.2', 'current version'],
               ].map(([value, label]) => (
                 <span key={label} className="rounded-full border border-lavender-200 bg-lavender-50 px-2.5 py-1 text-[11px] text-platinum-600"><b className="text-mocha-800">{value}</b> {label}</span>
               ))}
@@ -528,7 +528,7 @@ export default function Docs({ publicView = false }) {
           <div className="kf-grid-overlay absolute inset-0 opacity-25" aria-hidden />
           <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-center">
             <div className="max-w-4xl">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium ring-1 ring-inset ring-white/20"><BookOpen size={12} /> Product documentation · v2.1</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium ring-1 ring-inset ring-white/20"><BookOpen size={12} /> Product documentation · v2.2</span>
               <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl">Set up infrastructure with confidence.</h1>
               <p className="mt-3 text-sm leading-7 text-platinum-200 sm:text-base">
                 A complete guide to credentials, hosts, Kubernetes, Kerberos, software installs and AI-assisted repair. Every screenshot below is captured from the real KubeForge interface.
@@ -537,8 +537,9 @@ export default function Docs({ publicView = false }) {
                 <Link to={newProject} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-mocha-800 transition hover:bg-lavender-100">Create a project <ArrowRight size={14} /></Link>
                 <Link to={workspace} className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/15">Go to workspace</Link>
                 <a href="/docs/USER_GUIDE.md" download className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/15"><Download size={14} /> Download guide</a>
+                <a href="https://pramodsuryapeth.github.io/kubeforge/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/15"><ExternalLink size={14} /> Live docs</a>
               </div>
-              <p className="mt-4 flex items-center gap-1.5 text-xs text-platinum-300"><Clock size={13} /> Updated for KubeForge 2.1 · approximately 20 minutes to read</p>
+              <p className="mt-4 flex items-center gap-1.5 text-xs text-platinum-300"><Clock size={13} /> Updated for KubeForge 2.2 · approximately 20 minutes to read</p>
             </div>
             <div className="hidden rounded-2xl border border-white/15 bg-white/10 p-5 ring-1 ring-inset ring-white/10 backdrop-blur-sm lg:block">
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lavender-200">At a glance</p>
@@ -959,14 +960,14 @@ export default function Docs({ publicView = false }) {
                     ['Normalise', 'The failure text, OS and command are converted to a canonical problem shape.'],
                     ['Investigate', 'OS-specific signatures select probes — including Windows PID/port errors and the Docker SID failure.'],
                     ['Collect evidence', 'Fresh read-only commands run over the same SSH or WinRM channel; evidence is bounded and redacted.'],
-                    ['Retrieve', '226 loaded knowledge entries, verified cases and outcome history are ranked for this exact context.'],
+                    ['Retrieve', '227 loaded knowledge entries, verified cases and outcome history are ranked for this exact context.'],
                     ['Safety gate', 'A known match, confidence ≥ 0.62 and an executable command are required before anything runs.'],
                     ['Apply and verify', 'Commands run with the Vault credential; the failed check is re-run before success is recorded.'],
                     ['Feedback', 'Only verified outcomes update future ranking. Up to 3 attempts; an identical repeated failure stops early.'],
                   ]}
                 />
                 <Note tone="safe" title="Safety gate in plain language">
-                  Low and medium-risk fixes apply automatically and the exact command is shown first. High-risk fixes show the exact command and wait for <Code>Apply fix &amp; re-run</Code> or <Code>Apply &amp; Continue Setup</Code>. The optional project setting <Code>Fully automatic</Code> can auto-apply non-destructive high-risk fixes; <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code> and destructive command patterns always require approval. Manual-only diagnoses never acquire a command from another playbook.
+                  Low and medium-risk fixes apply automatically and the exact command is shown first. High-risk fixes show the exact command and wait for <Code>Apply fix &amp; re-run</Code> or <Code>Apply &amp; Continue Setup</Code>. The optional project setting <Code>Fully automatic</Code> can auto-apply non-destructive high-risk fixes; <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code> and destructive command patterns always require approval. Manual-only notes are resolved by fixed backend playbooks, not by trusting an AI-written command; destructive ones wait for one explicit approval. External-only changes show a no-command confirmation card that re-runs verification.
                 </Note>
                 <CodeBlock label="AI service endpoints" code={"GET  /health     loaded entries, local model and case status\nGET  /stats      real outcome track record\nGET  /knowledge  machine-readable known patterns\nGET  /cases      bounded verified cases\nPOST /diagnose   evidence-based diagnosis\nPOST /feedback   verified outcome for a matched entry\nPOST /cases      promote a verified fix (signature + context + commands)"} />
                 <Disclosure title="What the AI never receives">
@@ -1233,10 +1234,11 @@ export default function Docs({ publicView = false }) {
                 <DataTable
                   headers={['Purpose', 'Current address']}
                   rows={[
-                    ['UI', 'http://10.83.212.121:5173'],
-                    ['Backend on the LAN', 'http://10.83.212.121:5000'],
-                    ['AI service', 'http://10.83.212.121:8000'],
-                    ['VM → backend callbacks', 'https://0cnp8bv8-5000.inc1.devtunnels.ms'],
+                    ['UI (local dev)', 'http://localhost:5173'],
+                    ['UI (Compose)', 'http://localhost:8080'],
+                    ['Backend', 'http://localhost:5000'],
+                    ['AI service', 'http://localhost:8000'],
+                    ['VM → backend callbacks', 'https://<your-tunnel>.inc1.devtunnels.ms'],
                   ]}
                 />
                 <ol className="space-y-5">
@@ -1329,7 +1331,7 @@ export default function Docs({ publicView = false }) {
                 />
               </Section>
 
-              <Section id="whats-new" eyebrow="Release notes" title="What changed in version 2.1">
+              <Section id="whats-new" eyebrow="Release notes" title="What changed in version 2.2">
                 <p>These are the improvements in the current build. They are already active in this deployment; no extra switch is needed except where noted.</p>
                 <DataTable
                   headers={['Area', 'Improvement', 'What you see']}
@@ -1345,7 +1347,11 @@ export default function Docs({ publicView = false }) {
                     ['Uninstall', 'Retry after a failed uninstall; precise state cleanup.', 'The card stays actionable and only that software’s KubeForge files are removed.'],
                     ['Kubernetes', 'Validated 15 method × CNI combinations.', 'Correct plugin, namespace, health check and explicit first log line.'],
                     ['Network', 'Dev Tunnel callback URL.', 'Kerberos DC and workers can reach the backend from outside the LAN.'],
-                    ['Port conflicts', 'Manual-only diagnosis on Windows and Linux.', 'KubeForge asks you to choose a free port instead of killing another service.'],
+                    ['Port conflicts', 'Two explicit choices on Windows and Linux.', 'Change port (encrypted config is patched and the install re-runs), or confirm stopping the exact inspected PID after a fresh re-check.'],
+                    ['Manual cases', 'Deterministic backend playbooks for AI manual-review notes.', 'Safe playbooks auto-apply; destructive playbooks show exact commands and wait for one approval.'],
+                    ['External cases', 'No-command confirmation for changes outside the host.', 'VM size, credentials, CIDRs and console changes are re-verified after you confirm them.'],
+                    ['Already installed', 'NGINX already-installed is a terminal stop.', 'No AI loop, no port prompt and no takeover for an existing installation.'],
+                    ['Install detail', 'Exact executed commands with exit codes.', 'Shown in the drawer and kept on the VM in solution.json.'],
                   ]}
                 />
                 <CodeBlock label="Manual Windows Docker command" code={'powershell.exe -ExecutionPolicy Bypass -File "C:\\ProgramData\\KubeForge\\docker\\script\\DockerInstallation.ps1" -ConfigPath "C:\\ProgramData\\KubeForge\\docker\\config.json" -Base "C:\\ProgramData\\KubeForge\\docker"'} />
@@ -1365,7 +1371,7 @@ export default function Docs({ publicView = false }) {
                     ['Kerberos DC shows Awaiting Reboot', 'Domain promotion rebooted the DC. Wait for the host to return, then select Start Kerberos Setup again.'],
                     ['Kerberos worker never becomes ready', 'Confirm the backend URL is reachable from the worker, the DC published a config package, and the worker credential has sudo.'],
                     ['Software catalog is hidden', 'Your selection mixes Linux and Windows. Use All Linux or All Windows, then install each group separately.'],
-                    ['Port conflict during install', 'KubeForge will not kill the process holding the port. Choose another port in the software form and re-run. On Windows the message names the owning PID.'],
+                    ['Port conflict during install', 'KubeForge shows the owning PID, process name and command, then asks you to choose another port or explicitly confirm stopping that process. It re-checks the holder before acting and refuses protected processes.'],
                     ['Windows Docker reports SID 0x80070534', 'Re-run from KubeForge. The current installer patches the Microsoft bootstrap task to use AtStartup with an explicit SYSTEM principal.'],
                     ['Uninstall failed', 'Keep the install card and use Retry uninstall after fixing the host cause. A success then removes only that software’s KubeForge files.'],
                     ['Kerberos DC cannot fetch config', 'Check PUBLIC_BASE_URL and the Dev Tunnel from the DC, restart the backend if the URL changed, then rerun setup.'],
@@ -1454,7 +1460,7 @@ export default function Docs({ publicView = false }) {
                     {[
                       ['See the real UI', '#tour'],
                       ['Add a credential', '#vault'],
-                      ["What's new in 2.1", '#whats-new'],
+                      ["What's new in 2.2", '#whats-new'],
                       ['How AI repairs a VM', '#ai-healing'],
                       ['Local AI harness', '#ai-harness'],
                       ['Remote callbacks', '#remote-access'],

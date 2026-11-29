@@ -1,62 +1,116 @@
 # KubeForge
 
-KubeForge is a local-AI infrastructure workspace. Give it Linux/Windows hosts and Vault credentials; it checks connectivity, inspects hosts, provisions Kubernetes or Kerberos, installs software, repairs failures, and verifies the result. Every action runs over real SSH or WinRM from the backend — there is no agent installed on your VMs and no cloud LLM.
+**Self-hosted infrastructure automation with a local repair engine.**
 
-> **Documentation version 2.1.** The in-app guide (`/docs`) and the downloadable [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) are kept in sync with this README.
+KubeForge turns a list of Linux and Windows machines into verified Kubernetes clusters, Kerberos domains, or software installations. You provide credentials in an encrypted Vault, choose a workflow, and KubeForge connects over real SSH/WinRM from the backend — there is no agent to install on target hosts and no cloud LLM in the loop.
 
-## What changed in v2.1
+**📖 Live documentation:** <https://pramodsuryapeth.github.io/kubeforge/>
 
-- **One repair harness for every failure.** Kubernetes preflight/provisioning, Kerberos setup and software installs all use the same sequence: normalise the failure → investigate → collect fresh evidence → retrieve a known diagnosis → safety gate → apply the fix → verify → report only the verified outcome back. See `backend/src/services/repairHarness.js`.
-- **Local AI, not a cloud model.** `ai-service` combines strict knowledge-base retrieval, verified local cases, real outcome feedback and an optional local Ollama-compatible planner (`qwen2.5:3b-instruct` by default). The planner may only recombine retrieved steps; it never invents commands. A missing or slow model falls back to the deterministic result. Current health: `GET /health` reports 226 loaded entries from the strict `kb/v1` loader.
-- **Bounded, sanitised learning.** Applied fixes become verified cases only after the caller re-runs the failed check. `/cases` receives signature, context and commands only — no stdout, credentials or full command output. `/feedback` records whether a matched playbook actually worked and biases future ranking.
-- **Safety policy is explicit.** Low and medium-risk fixes with a known match, confidence ≥ 0.62 and an executable command are applied automatically; the exact command is emitted before execution. High-risk fixes pause for approval and show the exact command. `delete_data`, `wipe_etcd`, `reboot_host` and destructive shell/PowerShell patterns **always** require approval, even when a project opts into fully automatic high-risk fixes. Manual-only diagnoses never gain a command from another playbook.
-- **The AI solution is visible in the UI.** Install cards and Details show the diagnosis, matched pattern and confidence, proposed plan, manual action, exact commands KubeForge ran with exit codes, and the retry result. The VM keeps the same compact record in `solution.json`.
-- **Windows Docker install fixed for SYSTEM runs.** KubeForge patches Microsoft's downloaded `install-docker-ce.ps1` before execution: `AtLogOn` becomes `AtStartup`, an explicit `SYSTEM` principal is registered, and the reboot is deferred. This avoids `No mapping between account names and security IDs was done.` / `0x80070534`. The manual config is written at exactly `C:\ProgramData\KubeForge\docker\config.json` (and the conventional `config\worker-config.json` is retained).
-- **Self-healing VM runners.** Before each run KubeForge rewrites the vendor script, `kf-run.sh`/`kf-run.ps1` and manual Docker config on the host, so stale scripts and the removed dummy callback endpoint cannot survive an upgrade.
-- **Faster, project-scoped host snapshots.** Check Connection opens bounded-parallel sessions (default 6) and reads all installations for a host through one session. Detail reads are briefly cached in the browser (10 s) and on the backend (60 s), with invalidation after every action. An opt-in API path `?cached=1`/`?fresh=0` reuses a recent snapshot without contacting hosts.
-- **Uninstall is safer and retryable.** A failed uninstall keeps the install card and shows **Retry uninstall**. A successful uninstall removes only that software's scripts, config, history, status and runner state — never the shared KubeForge root or another install. Windows uninstall runners use a fixed, ACL'd sibling directory instead of `$env:TEMP`, because the SYSTEM task and the WinRM user have different temp folders.
-- **Kubernetes method/CNI matrix is explicit.** All 15 method × CNI combinations are validated and logged. CNI health checks use the correct namespace and selector for each plugin, `kubeadm` generates join commands with `kubeadm token create --print-join-command`, and kubeconfig is written for the SSH user as well as root.
-- **Callbacks work through a VS Code Dev Tunnel.** `PUBLIC_BASE_URL` is authoritative for Kerberos DC/worker callbacks. Backend listens on all interfaces; generated scripts use the public URL instead of a LAN address that a VM cannot reach.
+**Repository:** <https://github.com/pramodsuryapeth/kubeforge>
+
+---
+
+## Table of contents
+
+- [Why KubeForge](#why-kubeforge)
+- [What it can do](#what-it-can-do)
+- [Architecture](#architecture)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Using the workspace](#using-the-workspace)
+- [Repair engine and safety policy](#repair-engine-and-safety-policy)
+- [Port conflicts and manual decisions](#port-conflicts-and-manual-decisions)
+- [Kubernetes provisioning](#kubernetes-provisioning)
+- [Software installs](#software-installs)
+- [Kerberos projects](#kerberos-projects)
+- [Security and data handling](#security-and-data-handling)
+- [Repository layout](#repository-layout)
+- [Tests](#tests)
+- [Documentation](#documentation)
+- [Extending the knowledge base](#extending-the-knowledge-base)
+- [Known limits and design decisions](#known-limits-and-design-decisions)
+
+---
+
+## Why KubeForge
+
+Most automation tools either run commands blindly or stop at the first error. KubeForge closes the loop:
+
+1. It performs a real action on a host (install, configure, provision).
+2. It verifies the result with a fresh read over the same connection.
+3. On failure it collects bounded, read-only evidence and asks a **local** AI service for a diagnosis.
+4. A deterministic safety gate decides whether the fix can be applied automatically or needs a human.
+5. The exact command is shown before it runs, stored on the host, and replayed in the UI.
+6. Only a verified success is recorded as a learning case.
+
+The browser never executes shell commands and never asks you to copy/paste one. Every command is executed by the backend using the Vault credential for that host.
+
+---
+
+## What it can do
+
+- **Vault** — store SSH passwords, SSH keys, and WinRM credentials encrypted with AES-256-GCM. Secrets are never returned to the browser after saving.
+- **Projects** — Kubernetes, Kerberos, and Software workspaces, scoped per user and per host role. Up to 100 hosts per project.
+- **Check Connection** — bounded-parallel SSH/WinRM reads that save a project-scoped snapshot. Opening a page later is a database read, not a host scan.
+- **Discover** — read-only inspection of Kubernetes and Kerberos hosts.
+- **Provision** — RKE2, kubeadm, or Kubespray with Calico, Cilium, Flannel, Weave, or Canal; all 15 method × CNI combinations are validated.
+- **Install software** — Tomcat, WildFly, PostgreSQL, MySQL, Docker, NGINX, Harbor, and IIS on Linux or Windows, with encrypted per-install config.
+- **Repair** — one harness for every workflow: normalise, investigate, collect evidence, retrieve, safety-gate, apply, verify, and record feedback.
+- **Approve or take over** — destructive fixes, port takeovers, and external changes require an explicit one-click decision. Details always show the exact commands first.
+- **Verify, rollback, uninstall** — final checks, an internal execution log used for rollback, and uninstallers matched to the exact completed install.
+
+---
 
 ## Architecture
 
-```
-frontend/    React + Vite + Tailwind — dashboard, full-width project pages,
-             Vault, narrow modals/drawers/forms, full-screen /docs
-backend/     Node.js + Express — SSH/WinRM engines, repair harness, safety gate,
-             install orchestrator, MongoDB persistence, AES-256-GCM vault
-ai-service/  Python + FastAPI — strict KB loader, hybrid retriever, verified
-             cases, outcome ranking, optional local Ollama planner
+```text
+ browser (React + Vite + Tailwind)
+        │  /api
+        ▼
+ backend (Node.js + Express, port 5000)
+        ├── Vault (AES-256-GCM)            └── MongoDB (projects, snapshots, users)
+        ├── SSH engine (ssh2)              ├── WinRM engine (winrm-client)
+        ├── repair harness + safety gate   ├── install orchestrator + SSE logs
+        │        │ /diagnose /cases /feedback
+        ▼        ▼
+ ai-service (Python + FastAPI, port 8000)
+        ├── strict KB loader (kb/v1)
+        ├── verified local cases + outcome ranking
+        └── optional local Ollama planner (default: qwen2.5:3b-instruct)
 ```
 
-```
-browser --/api--> backend (5000) --/diagnose,/feedback,/cases--> ai-service (8000)
-                       |                         |
-                       | SSH (22) / WinRM (5986)  + local Ollama (11434, optional)
-                       v
-                    your VMs                MongoDB (local or Atlas)
-```
+- **frontend/** — React + Vite + Tailwind dashboard, full-width project pages, narrow modals/drawers, and a full-screen in-app guide at `/docs`.
+- **backend/** — Express APIs, SSH/WinRM engines, install orchestrator, repair harness, safety gate, MongoDB persistence, and encrypted credential store.
+- **ai-service/** — FastAPI retrieval engine. The optional planner may only recombine retrieved steps; it cannot invent commands. Missing or slow Ollama falls back to deterministic retrieval.
+- **scripts/** — helper scripts used in deployment and documentation image copy.
 
-Kerberos DC scripts call back to `${PUBLIC_BASE_URL}/api/kerberos/config` and `/api/kerberos/worker-ready`. Software runners no longer require a backend callback.
+Kerberos DCs call back to `${PUBLIC_BASE_URL}/api/kerberos/config` and `/api/kerberos/worker-ready`. Software runners do not need a backend callback.
 
-## Prerequisites
+---
+
+## Quick start
+
+### Prerequisites
 
 - Node.js 18+, Python 3.10+, MongoDB (local or Atlas).
-- Linux targets: SSH on 22 (or custom port) and passwordless sudo for key-based users; commands are run with elevated privileges.
+- Linux targets: SSH reachable from the backend and passwordless sudo for key-based users.
 - Windows targets: WinRM HTTPS on 5986, a local administrator account, .NET Framework 4.7.2+ (Windows Server 2019+).
-- Firewall rules must allow the **backend** to reach host SSH/WinRM ports. KubeForge never creates or changes firewall rules.
-- For Kubespray, a writable checkout on the machine running the backend:
+- Firewall rules must allow the **backend** to reach host SSH/WinRM ports. KubeForge never opens or changes firewall rules.
+- For Kubespray: a writable checkout on the machine running the backend (see [Kubespray setup](#kubernetes-provisioning)).
 
-  ```bash
-  git clone https://github.com/kubernetes-sigs/kubespray.git
-  cd kubespray && pip install -r requirements.txt
-  ```
+### Docker Compose (recommended)
 
-  Set `KUBESPRAY_PATH` in `backend/.env` (local run) or root `.env` (Compose). Compose mounts it at `/kubespray` and the backend image ships `ansible-playbook`.
+```bash
+cp .env.example .env
+# Generate a key and put it in CREDENTIAL_ENCRYPTION_KEY:
+openssl rand -hex 32
+docker compose up -d --build
+# Open http://localhost:8080
+```
 
-## Running it
+Compose starts `frontend`, `backend`, `ai-service`, and `mongo`, plus optional `ollama` and one-shot `ollama-init` containers. Only the web port is published. Learned cases and outcomes persist on the `ai-data` volume.
 
-### Local services
+### Local development
 
 ```bash
 # AI service
@@ -68,81 +122,114 @@ uvicorn app.main:app --reload --port 8000
 # Backend
 cd backend
 cp .env.example .env
-npm run generate-key       # put the output in CREDENTIAL_ENCRYPTION_KEY
+npm run generate-key        # put the output in CREDENTIAL_ENCRYPTION_KEY
 npm install
-npm start                  # listens on 0.0.0.0:5000 via app.listen(PORT)
+npm start                   # listens on 0.0.0.0:5000
 
 # Frontend
 cd frontend
 npm install
-npm run dev                # http://localhost:5173
+npm run dev                 # http://localhost:5173
 ```
 
-Set `MONGODB_URI` and `PUBLIC_BASE_URL` in `backend/.env`. A weak or missing `JWT_SECRET` is rejected; use a long random value in production.
+Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY`, and (for Kerberos) `PUBLIC_BASE_URL` in `backend/.env`. A weak or placeholder `JWT_SECRET` is rejected; use a long random value in production.
 
-### Docker Compose
+### VM callbacks with a Dev Tunnel
+
+`PUBLIC_BASE_URL` must be reachable **from the VM**, not only from your browser. For local development you can forward backend port 5000 through a public/anonymous VS Code Dev Tunnel:
 
 ```bash
-cp .env.example .env       # set CREDENTIAL_ENCRYPTION_KEY and PUBLIC_BASE_URL
-docker compose up -d --build
-# http://localhost:8080
+# 1. Start a public tunnel forwarding port 5000; copy its HTTPS origin.
+# 2. In backend/.env (local) or .env (Compose), set it without a trailing slash:
+PUBLIC_BASE_URL=https://<your-tunnel>.inc1.devtunnels.ms
+# 3. Restart the backend, then re-prepare generated scripts so they embed the new URL.
+curl https://<your-tunnel>/api/health
 ```
 
-Six containers: `frontend`, `backend`, `ai-service`, `mongo`, plus optional `ollama` and one-shot `ollama-init`. Only the web port is published. Behind HTTPS set `COOKIE_SECURE=true`. Learned outcomes and cases persist on the `ai-data` volume.
+The old dummy Docker callback endpoint was removed and generated runners re-sync their scripts before every run, so stale files self-heal.
 
-### Current deployment and Dev Tunnel
+---
 
-These are the values used in this workspace; replace them if the tunnel changes:
+## Configuration
 
-| Purpose | Address |
-| --- | --- |
-| UI | `http://10.83.212.121:5173` |
-| Backend on the LAN | `http://10.83.212.121:5000` |
-| AI service | `http://10.83.212.121:8000` |
-| VM → backend callbacks | `https://0cnp8bv8-5000.inc1.devtunnels.ms` |
+Values come from `.env.example` (Compose) or `backend/.env` (local run).
 
-To recreate the callback path:
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `CREDENTIAL_ENCRYPTION_KEY` | Yes | 64 hex chars (`openssl rand -hex 32`). Losing it makes stored credentials and install configs undecryptable. |
+| `JWT_SECRET` | Recommended | Signs login sessions; at least 32 random chars. Placeholder values are rejected. |
+| `MONGODB_URI` | Local runs | MongoDB connection string (Compose supplies `mongodb://mongo:27017/kubeforge`). |
+| `PUBLIC_BASE_URL` | Kerberos | HTTPS origin the Windows DC can reach for config/worker callbacks. No trailing slash. |
+| `KUBEFORGE_PORT` | No | Published web port for Compose (default `8080`). |
+| `ALLOW_REGISTRATION` | No | `false` closes sign-ups after accounts are created. |
+| `COOKIE_SECURE`, `SESSION_HOURS` | No | Cookie security flag and session lifetime. |
+| `LOCAL_MODEL_ENABLED`, `LOCAL_MODEL`, `LOCAL_MODEL_TIMEOUT` | No | Optional local Ollama-compatible planner and its timeout. |
+| `LOCAL_EMBEDDINGS_ENABLED`, `LOCAL_EMBEDDINGS_MODEL` | No | Optional semantic reranking (`nomic-embed-text`). |
+| `CASES_ENABLED`, `MAX_CASES` | No | Verified local case learning and its cap. |
+| `AI_TIMEOUT_MS` | No | Backend wait for the AI service. |
+| `KUBESPRAY_PATH` | Kubespray only | Absolute path to a local Kubespray checkout. Compose mounts it at `/kubespray` and writes generated inventory there. |
+| `KF_HOST_SNAPSHOT_TTL_MS`, `KF_HOST_SNAPSHOT_PARALLEL` | No | Host snapshot freshness window (default 60 s) and parallel host reads (default 6). |
 
-1. Start a public/anonymous VS Code Dev Tunnel forwarding backend port 5000.
-2. Set `PUBLIC_BASE_URL` to that HTTPS origin **without a trailing slash** in `backend/.env` (local run) and root `.env` (Compose).
-3. Restart the backend. Re-prepare any generated install scripts so they embed the new URL.
-4. Verify `curl https://<tunnel>/api/health` returns `{"status":"ok",...}`.
-
-The LAN address alone is not enough: VMs outside that network cannot reach it. No secret values are stored in this README.
+---
 
 ## Using the workspace
 
-1. **Vault** — add a Linux password, SSH key or Windows/WinRM credential. The list shows only reference names and usernames; secrets are encrypted with AES-256-GCM and never returned to the browser. Use the corner **Add credential** button; row actions edit or delete.
-2. **Create Project** — choose Kubernetes, Kerberos or Software. Add hosts by name/IP/role/OS/port/credential (up to 100 per project). The AI choice is always `KubeForge AI`. The optional **Fully automatic** flag can auto-apply non-destructive high-risk fixes; destructive actions still require approval.
-3. **Check Connection** — the display-oriented live read. It opens real SSH/WinRM sessions, saves a project-scoped snapshot, and is required before Discover/install. Opening a project later reads MongoDB only. The only other display read is the explicit **Reveal passwords** action in the host drawer.
-4. **Discover** — read-only inspection for Kubernetes and Kerberos. It excludes unreachable nodes from provisioning as long as one usable Control Plane remains.
-5. **Start Setup / Install** — explicit actions that change machines. Low/medium-risk repair fixes apply automatically; high-risk and destructive fixes pause with the exact command. Logs stream over SSE.
-6. **Verify / Rollback / Uninstall** — final `kubectl` checks, internal execution log for rollback, and matching uninstallers only for exact completed installs.
+1. **Vault** — add a Linux password, SSH key, or Windows/WinRM credential. The list shows only reference names and usernames.
+2. **Create a project** — pick Kubernetes, Kerberos, or Software; add hosts by name/IP/role/OS/port/credential. The AI choice is always `KubeForge AI`. The optional **Fully automatic** flag may auto-apply non-destructive high-risk fixes; destructive actions always require approval.
+3. **Check Connection** — the live read that creates the saved snapshot. Discover and install require it.
+4. **Discover** (Kubernetes/Kerberos) — read-only host inspection; unreachable nodes are excluded while one usable Control Plane remains.
+5. **Start Setup / Install** — explicit actions that change machines. Logs stream over SSE. Low/medium-risk fixes are applied automatically; risky ones pause with the exact command.
+6. **Verify / Rollback / Uninstall** — final `kubectl` checks, internal execution log for rollback, and matching uninstallers for exact completed installs.
 
-Software visibility is project-scoped: Kerberos and Kubernetes projects never show the general software catalog, and Kubernetes projects skip host install snapshots.
+Software visibility is project-scoped: Kerberos and Kubernetes projects never show the general software catalog.
 
-## AI repair harness
+---
+
+## Repair engine and safety policy
 
 `backend/src/services/repairHarness.js` owns the same pipeline everywhere:
 
 | Stage | What happens |
 | --- | --- |
-| Normalise | Failure output, command and OS are converted to a canonical problem shape. |
-| Investigate | `failureInvestigator.js` matches OS-specific signatures (including Windows PID/port errors and the Docker SID error) and picks targeted probes. |
-| Collect evidence | `evidenceEngine.js` runs fresh read-only probes over the same SSH/WinRM channel. Evidence is bounded and redacted. |
-| Retrieve | `ai-service` ranks strict KB entries, verified local cases and real outcome statistics. Optional Ollama planner may only select retrieved steps. |
-| Safety gate | `safetyEngine.js` requires an executable command, known match, confidence ≥ 0.62, and low/medium risk. High/destructive/manual actions wait for a human. |
-| Apply | Commands run with the project's Vault credential. The exact command is shown before execution and stored in `solution.json`. |
-| Verify | The caller re-runs the failed check; only a verified success becomes a case or outcome. Up to 3 attempts; an identical repeated failure stops early. |
+| Normalise | Failure output, command and OS become a canonical problem shape. |
+| Investigate | `failureInvestigator.js` matches OS-specific signatures (including Windows PID/port errors and the Docker SID error) and chooses probes. |
+| Collect evidence | `evidenceEngine.js` runs fresh read-only commands over the same SSH/WinRM channel. Output is bounded and redacted. |
+| Retrieve | `ai-service` ranks strict KB entries, verified local cases, and real outcome statistics. |
+| Plan | Optional local Ollama planner may only select retrieved steps. It never invents commands. |
+| Safety gate | `safetyEngine.js` enforces risk, confidence, and "must have an executable command" rules. `manualPlaybooks.js` resolves manual-review notes to fixed, allow-listed backend commands. |
+| Apply | The backend runs the command with the project's Vault credential. The exact command is emitted first and stored in `solution.json`. |
+| Verify | The caller re-runs the failed check. Only a verified success becomes a case or outcome. Up to 3 attempts; an identical repeat stops early. |
 | Feedback | `/feedback` and `/cases` update future ranking with bounded, sanitised data. |
 
-AI-only endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /diagnose`, `POST /feedback`, `POST /cases`. `LOCAL_MODEL_ENABLED=false` disables the planner; `LOCAL_EMBEDDINGS_ENABLED=true` enables optional semantic reranking after pulling `nomic-embed-text`.
+| Plan | Behaviour |
+| --- | --- |
+| Low or medium risk, known match, confidence ≥ 0.62, executable command | Auto-applied and re-verified; command shown in the log. |
+| High risk | Pauses with the exact command: **Apply fix & re-run** / **Apply & Continue Setup**. |
+| `delete_data`, `wipe_etcd`, `reboot_host`, destructive shell/PowerShell patterns | Always pause, even with **Fully automatic** enabled. |
+| Manual-review note with a deterministic allow-listed playbook | Safe playbook auto-applies at sufficient confidence; destructive playbook applies after one explicit approval. |
+| External-only case (VM resize, Vault credential, CIDR, firewall, console change) | Shows an "I completed this — verify automatically" card with **no command**; confirming re-runs verification from the backend. |
+| Already installed (NGINX) | Terminal stop. No AI loop, no port prompt, no takeover. |
 
-The AI cannot invent credentials, reach hosts outside the project, browse the internet, install a permanent agent, or modify its own source code. See “Why no self-modifying code” below.
+Install details and the host drawer show the diagnosis, matched pattern, confidence, proposed plan, exact commands KubeForge executed with their exit codes, and the retry result. The same compact record lives on the VM in `solution.json`.
 
-## Kubernetes provisioning matrix
+---
 
-Every provisioning run logs its method and CNI as the first line. The selected pair is validated against the same matrix the UI offers; KubeForge never silently substitutes a plugin.
+## Port conflicts and manual decisions
+
+When the target software is **not installed** but its configured port is already in use, KubeForge AI reports `inst-port-in-use` without inventing a command. The host drawer shows the inspected PID, process name and command line, then offers exactly two choices:
+
+1. **Choose another port** — enter a free port; KubeForge patches the already-encrypted `values.json.enc`, re-prepares the artifacts, and restarts the install SSE stream.
+2. **Use the same port and stop the existing process** — you must explicitly confirm. KubeForge then re-inspects the port immediately before stopping anything and aborts if the holder changed. Protected system, remote-access and KubeForge processes are refused.
+
+Port conflicts are never resolved autonomously: no process is killed and no port is changed without your decision. NGINX "already installed" is a separate terminal case and never enters this flow.
+
+Other manual-review cases are resolved by fixed backend playbooks (MariaDB conflict, service restarts, CNI cleanup, disk cleanup, CoreDNS/Metrics, and similar). Destructive playbooks show the exact commands and require one explicit approval. Cases that cannot be changed from a host shell use a no-command confirmation card instead.
+
+---
+
+## Kubernetes provisioning
+
+Every run logs its method and CNI as the first line; KubeForge validates the pair against the same matrix the UI offers and never silently substitutes a plugin.
 
 | Method | Calico | Cilium | Flannel | Weave | Canal |
 | --- | --- | --- | --- | --- | --- |
@@ -150,93 +237,153 @@ Every provisioning run logs its method and CNI as the first line. The selected p
 | kubeadm | Tigera operator | Cilium CLI | manifest | community manifest (legacy) | Tigera operator, VXLAN |
 | Kubespray | built-in | built-in | built-in | no plugin + community manifest | built-in |
 
-- RKE2 writes `cni`, `cluster-cidr`, `service-cidr` and derived `cluster-dns` into `config.yaml`.
-- kubeadm generates the join command with `kubeadm token create --print-join-command` and writes kubeconfig to the SSH user's home with correct ownership.
+- RKE2 writes `cni`, `cluster-cidr`, `service-cidr`, and derived `cluster-dns` into `config.yaml`.
+- kubeadm generates the join command with `kubeadm token create --print-join-command` and writes kubeconfig for the SSH user as well as root.
 - Kubespray generates inventory plus `group_vars/k8s_cluster/k8s-cluster.yml` and runs with `-b -v`.
-- Post-install checks verify nodes, CoreDNS, pod health, service networking and a CNI-specific pod selector in the correct namespace.
 
-Multiple control planes are supported on RKE2 and Kubespray. Keep kubeadm to one control plane; its HA certificate-sharing flow is not implemented.
+To use Kubespray, clone it on the machine running the backend and install its Python requirements, then set `KUBESPRAY_PATH`:
 
-## Software installs on VMs
-
-Open a Software project, tick hosts, choose a product and fill the generated form. KubeForge uploads the vendor script plus an encrypted config, runs it, streams output and stores the result in that project's host snapshot.
-
+```bash
+git clone https://github.com/kubernetes-sigs/kubespray.git
+cd kubespray && pip install -r requirements.txt
+# set KUBESPRAY_PATH=/absolute/path/to/kubespray
 ```
+
+Multiple control planes are supported for RKE2 and Kubespray. Keep kubeadm to one control plane; its HA certificate-sharing flow is not implemented.
+
+---
+
+## Software installs
+
+KubeForge uploads the vendor script, an encrypted config, and a runner wrapper to the target host. The passphrase is derived from `HMAC(CREDENTIAL_ENCRYPTION_KEY, "<vm ip>:<software>")` and travels only over SSH stdin for one run. Secrets are passed as environment variables, never embedded in the config file, and redacted in streamed logs.
+
+```text
 /opt/kubeforge/<software>/
-  script/<Vendor>.sh              vendor installer
-  kf-run.sh                       reads key/env from stdin, decrypts config to a 0600 temp file
-  config/worker-config.json.enc   AES-256-CBC encrypted install settings
-  config.json                     exact plaintext path used by some scripts at runtime
+  script/<Vendor>.sh              vendor installer (removed after a successful install)
+  kf-run.sh                       decrypts config to a 0600 temp file and runs the installer
+  config/worker-config.json.enc   AES-256-CBC encrypted settings
+  config.json                     plaintext path used by some scripts at runtime
   meta.json / history.jsonl / solution.json
   status/ audit/ logs/            written by the vendor script and runner
 ```
 
-The passphrase is derived from `HMAC(CREDENTIAL_ENCRYPTION_KEY, "<vm ip>:<software>")` and travels only over the SSH stdin for one run. Script secrets are passed as environment variables, never embedded in the config file, and redacted in streamed logs.
+A successful install removes **only that software's `script/` directory**; JSON, state, history, and status files stay so the host drawer keeps working. A failed uninstall keeps the retryable card; a successful uninstall removes all traces of that software and never touches shared KubeForge state or other installs.
 
-Supported products include Tomcat, WildFly, PostgreSQL, MySQL, Docker, NGINX, Harbor and IIS. Linux and Windows hosts can live in the same project but must be installed in separate batches. Kerberos workers are reserved for the Kerberos flow.
+Supported products: Tomcat, WildFly, PostgreSQL, MySQL, Docker, NGINX, Harbor, IIS. Linux and Windows hosts may live in one project but must be installed in separate batches. The Kerberos worker entry is reserved for the Kerberos flow.
 
-### Windows VMs and Docker
+### Windows notes
 
-Windows installs use WinRM, ~3 KB base64 file chunks and a one-shot SYSTEM scheduled task so they survive WinRM operation timeouts. `kf-run.ps1` deletes its payload immediately, decrypts config, runs the vendor script and writes `status\runner.json`.
+Windows installs use WinRM, ~3 KB base64 file chunks, and a one-shot SYSTEM scheduled task so they survive WinRM operation timeouts. `kf-run.ps1` deletes its payload immediately, decrypts config, runs the vendor script, and writes `status\runner.json`. Uninstall runners use a fixed, ACL'd directory under `C:\ProgramData\KubeForge` because the SYSTEM task and the WinRM user have different temp folders.
 
-For the current Docker workspace flow:
+For Docker on Windows, KubeForge writes config at `C:\ProgramData\KubeForge\docker\config.json` and patches Microsoft's downloaded bootstrap script before execution (`AtLogOn` → `AtStartup`, explicit `SYSTEM` principal, deferred reboot). This avoids `No mapping between account names and security IDs was done.` / `0x80070534`. Do **not** add the removed dummy `-BackendStatusEndpoint` argument.
 
-```powershell
-powershell.exe -ExecutionPolicy Bypass -File "C:\ProgramData\KubeForge\docker\script\DockerInstallation.ps1" -ConfigPath "C:\ProgramData\KubeForge\docker\config.json" -Base "C:\ProgramData\KubeForge\docker"
-```
-
-Do not add `-BackendStatusEndpoint http://127.0.0.1:9/kubeforge-unused`; that dummy callback was removed. If the installer reports `No mapping between account names and security IDs was done.` or `0x80070534`, re-run from KubeForge: the current script patches the Microsoft bootstrap task before execution. Re-prepare also refreshes `kf-run.ps1` and the exact `config.json` path.
+---
 
 ## Kerberos projects
 
-A Kerberos project has exactly one Windows Domain Controller and at least one Linux Worker. The DC is promoted as a SYSTEM scheduled task, calls `GET /api/kerberos/config` using `PUBLIC_BASE_URL`, distributes encrypted worker config, and calls `POST /api/kerberos/worker-ready` per worker. The backend then runs each worker script through the repair harness. If promotion reboots the DC, the project shows **Awaiting Reboot**; rerun Start Kerberos Setup after it returns.
+A Kerberos project has exactly one Windows Domain Controller and at least one Linux Worker:
 
-The shipped worker script performs prechecks and reports `READY_FOR_BACKEND_EXECUTION`; it does not perform the domain join itself. DSRM password and backend URL are captured at project creation and encrypted with the project id.
+1. The DC is promoted as a SYSTEM scheduled task and calls `GET /api/kerberos/config` using `PUBLIC_BASE_URL`.
+2. Encrypted worker config is distributed; each worker calls `POST /api/kerberos/worker-ready`.
+3. The backend connects to each worker and runs the worker script through the repair harness.
+4. If promotion reboots the DC, the project shows **Awaiting Reboot**; rerun Start Kerberos Setup after it returns.
 
-## Uninstall software
+The shipped worker script performs prechecks and reports `READY_FOR_BACKEND_EXECUTION`; it does not perform the domain join itself. DSRM password and backend URL are captured at project creation and encrypted with the project id. External-only failures (credential, domain, or console changes) are confirmed in the UI and then re-verified without running a browser-supplied command.
 
-Uninstall appears only for an exact completed install with a matching uninstaller for that OS. A failed uninstall keeps the card and shows **Retry uninstall**. `Uninstall and delete data` is irreversible and must be chosen explicitly in Details. Removing a host or project from KubeForge never changes the machine.
+---
 
-Linux: `sudo backend/scripts/linux/<Software>Uninstall.sh [config.json] [--purge-data]`. Windows: elevated `backend/scripts/windows/<Software>Uninstall.ps1 [-PurgeData]`.
+## Security and data handling
 
-## Security and data separation
+- Vault secrets are AES-256-GCM encrypted at rest and decrypted only in memory for the connection that needs them.
+- Project data, snapshots, discovery state, and install visibility are scoped per project and per user. Another user's project returns `404`.
+- No stdout, credentials, or full command output is sent to the AI service. Verified cases contain signature, context, and commands only.
+- Opening a page never contacts hosts. Check Connection, Reveal passwords, and workflows you start do.
+- There is no Activity tab or audit collection. An internal `project.executionLog` exists only to make rollback possible.
+- KubeForge never configures firewalls, never uninstalls on host/project deletion, never kills a process without explicit confirmation, and never installs an AI agent on a VM.
+- The AI cannot invent credentials, reach hosts outside the project, browse the internet, or modify its own source code.
 
-- Vault secrets are AES-256-GCM encrypted at rest, decrypted only in memory for the connection that needs them.
-- Project data, connection snapshots, discovery state and install visibility are scoped per project and per user.
-- No stdout, credentials or full command output is sent to the AI service; verified cases contain signature, context and commands only.
-- There is no Activity tab or audit collection. The Kubernetes page has an inline Activity Log; an internal `project.executionLog` exists only to make rollback possible.
-- Opening a page never contacts hosts. Check Connection, explicit Reveal, and user-triggered workflows do.
-- KubeForge never configures firewalls, never uninstalls software on host/project deletion, and never installs an AI agent.
+---
 
-## Verification
+## Repository layout
+
+```text
+frontend/
+  src/                 React pages, components, API client
+  public/docs/reference/  screenshots used by the in-app guide
+backend/
+  src/routes/          Express routes (projects, install, pipeline, auth, Kerberos)
+  src/install/         installers, drivers, host snapshots, catalog, port-holder inspection
+  src/services/        repair harness, safety engine, playbooks, orchestrators
+  scripts/linux|windows/  vendor installers and uninstallers
+  test/                unit, HTTP, and end-to-end suites
+ai-service/
+  app/                 FastAPI app, KB loader, retriever, feedback
+  kb/v1/               strict knowledge-base entries
+  tests/               Python unit and golden-set tests
+docs/
+  USER_GUIDE.md        full product manual (also served by GitHub Pages)
+  index.md             GitHub Pages entry point
+  reference/           screenshots for the hosted guide
+scripts/               deployment/documentation helpers
+docker-compose.yml     full local stack
+```
+
+---
+
+## Tests
 
 ```bash
-# Backend suites
+# Backend
 cd backend
-npm run test:ai
-npm run test:install          # AI service on :8000
 npm run test:routes
 npm run test:projects
 npm run test:kerberos-steps
-node --test test/kerberos-safety.test.js
+npm run test:install          # requires AI service on :8000
 npm run test:auth
 npm run test:jwt
+npm run test:ai-engine
+npm run test:harness           # repair harness, deterministic playbooks, port holders
 npm run test:provisioner
+npm run test:linux-scripts
 
 # AI service
-cd ai-service && python3 -m unittest discover -s tests
+cd ../ai-service && python3 -m unittest discover -s tests -t . -v
+python3 scripts/evaluate_golden_set.py
 
-# Frontend / Compose
-cd frontend && npm run build
-cd .. && docker compose config --quiet
+# Frontend
+cd ../frontend && npm run build
 ```
 
-`npm run test:windows` requires PowerShell 7 (`PWSH=/path/to/pwsh`) and could not run in the Linux development environment. The real pulled-model smoke test, full Kubespray cluster run and final real-VM Docker outcome are still pending independent validation; the HTTP boundary and command construction are covered by tests.
+`npm run test:windows` needs PowerShell 7 (`PWSH=/path/to/pwsh`) and a Windows target; it cannot run on a Linux-only workstation. A full Kubespray cluster run and a pulled-model smoke test still need independent validation in a real environment; HTTP boundaries and command construction are covered by tests.
+
+---
+
+## Documentation
+
+- **Hosted guide:** <https://pramodsuryapeth.github.io/kubeforge/>
+- **Source manual:** [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) — searchable, printable, and downloadable from the app
+- **In-app guide:** open `/docs` in a running KubeForge instance (search with `/` or `Ctrl/⌘ + K`)
+
+The hosted site is generated from `docs/USER_GUIDE.md` by GitHub Pages (Jekyll) from the `docs/` folder on `main`. After editing the manual, keep the in-app guide in sync and commit both.
+
+---
 
 ## Extending the knowledge base
 
-Source entries live in `ai-service/kb/v1/entries.json`; generated extensions live in `ai-service/kb/v1/extended.json` and are rebuilt with `python3 ai-service/scripts/build_extended_kb.py`. `app/kb_loader.py` validates every entry at startup and rejects unsafe commands or inconsistent risk labels. Add a validated entry and the retriever picks it up automatically; view the loaded set at `GET /knowledge`.
+Source entries live in `ai-service/kb/v1/entries.json`. Generated extensions live in `ai-service/kb/v1/extended.json` and are rebuilt with:
 
-## Why no self-modifying code
+```bash
+python3 ai-service/scripts/build_extended_kb.py
+```
 
-You asked for the AI to change its own code when it hits an error. KubeForge deliberately does not do that. A bad command fails loudly on one VM and goes through a safety gate; a bad code change affects every future run and has no equivalent review step. The verified outcome loop above is the responsible version of “gets better from experience”: it learns from real results without touching its own source. Genuine code bugs should fail loudly and be fixed by a human.
+`app/kb_loader.py` validates every entry at startup and rejects unsafe commands or inconsistent risk labels. Add a validated entry and the retriever picks it up automatically; inspect the loaded set at `GET /knowledge`. Deterministic host fixes belong in `backend/src/services/manualPlaybooks.js`, never in AI-generated commands.
+
+---
+
+## Known limits and design decisions
+
+- **No self-modifying AI.** A bad command fails loudly on one VM and goes through a safety gate; a bad code change would affect every future run with no equivalent review step. Learning happens through verified outcomes, not source edits.
+- **No autonomous port takeover or port change.** Both require an explicit user decision.
+- **No client-side shell.** The browser sends decisions; the backend executes commands.
+- **External changes stay external.** VM resizing, Vault credential rotation, CIDR changes, and cloud/network console changes cannot be performed from a host shell; KubeForge re-verifies after you confirm them.
+- **Windows tests need PowerShell 7 and a real Windows host.** WinRM-specific runtime behavior is not fully verifiable in a Linux development environment.
