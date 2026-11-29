@@ -70,14 +70,14 @@ function recordEntries(project, emit, entries, autoApproved) {
 }
 
 function pendingFromResult(phase, issue, result) {
-  if (!result.diagnosis) return { phase, issue, root_cause: result.reason, remediation_plan: [], safety: 'RISKY' };
-  return {
-    phase,
-    issue,
-    ...result.diagnosis,
+  const extra = {
     safety: 'RISKY',
-    safetyReason: result.reason || result.diagnosis.safetyReason,
+    safetyReason: result.reason || result.diagnosis?.safetyReason,
+    manualPrompt: result.manualPrompt || null,
+    external: Boolean(result.playbook?.external),
   };
+  if (!result.diagnosis) return { phase, issue, root_cause: result.reason, remediation_plan: [], ...extra };
+  return { phase, issue, ...result.diagnosis, ...extra };
 }
 
 /** Approved fixes also enter the local case library, but only after verification. */
@@ -169,6 +169,14 @@ async function runPreflightRepairLoop(project, usableDiscovery, emit) {
       });
 
       if (result.status !== 'success') {
+        // A deliberate terminal stop (for example "already installed") is not
+        // something the user can approve or retry from here.
+        if (result.status === 'terminal') {
+          setStatus(project, emit, 'Failed');
+          project.pendingApproval = null;
+          emit({ type: 'log', message: result.reason || `Setup stopped: ${issue.key}` });
+          return { blocked: true };
+        }
         setStatus(project, emit, 'Awaiting Approval');
         project.pendingApproval = pendingFromResult('preflight', issue, result);
         return { blocked: true };
@@ -446,13 +454,20 @@ async function approveAndResume(project, emit = noop) {
     throw err;
   }
 
-  const entries = await applyRemediation(pending.issue, pending, project);
-  for (const entry of entries) {
-    const approved = { ...entry, approvedBy: 'Demo User' };
-    project.executionLog.push(approved);
-    log(emit, approved);
+  let entries = [];
+  if (pending.external) {
+    // Nothing can be executed from the host shell for this case. The user has
+    // confirmed the external change; verification below decides if it worked.
+    log(emit, { phase: pending.phase, vmName: pending.issue?.vmName, note: 'External change confirmed by user; KubeForge will re-verify' });
+  } else {
+    entries = await applyRemediation(pending.issue, pending, project);
+    for (const entry of entries) {
+      const approved = { ...entry, approvedBy: 'Demo User' };
+      project.executionLog.push(approved);
+      log(emit, approved);
+    }
   }
-  const appliedOk = entries.every((e) => e.success !== false);
+  const appliedOk = pending.external || entries.every((e) => e.success !== false);
   project.pendingApproval = null;
 
   let verifiedSuccess = appliedOk;

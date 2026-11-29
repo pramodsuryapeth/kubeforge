@@ -109,6 +109,49 @@ class DiagnoseTests(unittest.TestCase):
         self.assertEqual(result["matched_id"], "inst-port-in-use")
         self.assertTrue(all(not step.get("command") for step in result["remediation_plan"]))
 
+    def test_existing_software_stays_manual_instead_of_becoming_a_port_fix(self):
+        """'Already installed' is a stop decision, not a failure to repair."""
+        evidence = [{
+            "command": "NginxInstallation.sh",
+            "stdout": "",
+            "stderr": "ERROR: KF_ALREADY_INSTALLED: NGINX is already installed/present on this VM. KubeForge stopped.",
+            "exit_code": 1,
+        }]
+        result = diagnose(
+            "NGINX install stopped: KF_ALREADY_INSTALLED: NGINX is already installed/present on this VM",
+            evidence,
+            os="linux",
+            issue_key="inst-software-already-installed",
+            signatures=["KF_ALREADY_INSTALLED: NGINX is already installed/present on this VM"],
+            suggested_issue_key="inst-software-already-installed",
+            context={"software": "nginx", "stage": "install:nginx"},
+        )
+        self.assertEqual(result["matched_id"], "inst-software-already-installed")
+        self.assertTrue(all(not step.get("command") for step in result["remediation_plan"]))
+        self.assertIn("uninstall", result["remediation_plan"][0]["description"].lower())
+        self.assertNotEqual(result["matched_id"], "nginx-port-conflict")
+
+        # A local model may not turn an existing installation into a takeover.
+        with patch(
+            "app.diagnose.local_model.plan",
+            return_value={
+                "confidence": 0.9,
+                "steps": [
+                    {"source_id": "inst-software-already-installed", "step_index": 0},
+                    {"source_id": "nginx-service-not-started", "step_index": 0},
+                ],
+            },
+        ):
+            planned = diagnose(
+                "KF_ALREADY_INSTALLED: NGINX is already installed/present",
+                evidence,
+                os="linux",
+                issue_key="inst-software-already-installed",
+                suggested_issue_key="inst-software-already-installed",
+            )
+        self.assertEqual(planned["matched_id"], "inst-software-already-installed")
+        self.assertTrue(all(not step.get("command") for step in planned["remediation_plan"]))
+
     def test_verified_failures_demote_a_repeatedly_failing_fix(self):
         before = diagnose("Install failed: WildFly download failed", TRANSIENT_EVIDENCE)
         self.assertEqual(before["matched_id"], "inst-download-failed")

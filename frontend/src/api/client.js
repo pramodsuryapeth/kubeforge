@@ -130,6 +130,13 @@ export const api = {
     for (const key of detailMemo.keys()) if (key.startsWith(prefix)) detailMemo.delete(key);
   },
   prepareInstall: (id, vm, sw, values) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}`, { method: 'POST', body: JSON.stringify({ values }) }),
+  // Port choices are sent as explicit paths into the saved form values. No passwords are re-sent.
+  retryInstallPorts: (id, vm, sw, ports) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}/retry-port`, { method: 'POST', body: JSON.stringify({ ports }) }),
+  // The user chose to keep the port. The backend re-checks the PID and only
+  // then stops it; no password or saved value is re-submitted.
+  clearInstalledPort: (id, vm, sw, holders) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}/clear-port`, { method: 'POST', body: JSON.stringify({ holders, confirmed: true }) }),
+  // External change done outside the host session; backend re-verifies automatically.
+  ackManualAction: (id, vm, sw) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}/ack-manual`, { method: 'POST', body: JSON.stringify({ confirmed: true }) }),
   startKerberos: (id, payload) => request(`/projects/${id}/kerberos`, { method: 'POST', body: JSON.stringify(payload) }),
   getKerberos: (id) => request(`/projects/${id}/kerberos`),
 

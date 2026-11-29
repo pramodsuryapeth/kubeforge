@@ -95,16 +95,16 @@ async function repairDcFailure(project, dc, initialResult, emit) {
 
 function pendingDc(dc, result, initialResult) {
   const issue = result.issue || dcFailure(dc, initialResult || result).issue;
-  if (!result.diagnosis) {
-    return { phase: 'kerberos-dc', issue, root_cause: result.reason, remediation_plan: [], safety: 'RISKY' };
-  }
-  return {
-    phase: 'kerberos-dc',
-    issue,
-    ...result.diagnosis,
+  const extra = {
     safety: 'RISKY',
-    safetyReason: result.reason || result.diagnosis.safetyReason,
+    safetyReason: result.reason || result.diagnosis?.safetyReason,
+    manualPrompt: result.manualPrompt || null,
+    external: Boolean(result.playbook?.external),
   };
+  if (!result.diagnosis) {
+    return { phase: 'kerberos-dc', issue, root_cause: result.reason, remediation_plan: [], ...extra };
+  }
+  return { phase: 'kerberos-dc', issue, ...result.diagnosis, ...extra };
 }
 
 /** Role selection from the host forms; older projects fall back to OS. */
@@ -231,14 +231,19 @@ async function approveAndResume(project, emit = () => {}) {
     || project.vms.find((v) => v.name === (project.kerberos && project.kerberos.dcVm));
   if (!vm) throw new Error('The host for the approved Kerberos fix is no longer on this project');
 
-  const entries = await drivers.forVm(vm).applyFix(project, {
-    ...issue,
-    vmName: vm.name,
-    root: issue.root || drivers.forVm(vm).root('kerberos-dc'),
-    task: issue.task || 'KubeForge-kerberos-dc',
-  }, pending);
-  recordFixEntries(project, emit, vm.name, entries);
-  const appliedOk = entries.length > 0 && entries.every((entry) => entry.success);
+  let entries = [];
+  if (pending.external) {
+    log(emit, { phase: 'kerberos-dc', vmName: vm.name, note: 'External change confirmed by user; KubeForge will re-verify' });
+  } else {
+    entries = await drivers.forVm(vm).applyFix(project, {
+      ...issue,
+      vmName: vm.name,
+      root: issue.root || drivers.forVm(vm).root('kerberos-dc'),
+      task: issue.task || 'KubeForge-kerberos-dc',
+    }, pending);
+    recordFixEntries(project, emit, vm.name, entries);
+  }
+  const appliedOk = pending.external || (entries.length > 0 && entries.every((entry) => entry.success));
   project.pendingApproval = null;
 
   if (!appliedOk) {

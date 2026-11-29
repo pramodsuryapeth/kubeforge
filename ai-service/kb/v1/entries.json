@@ -732,6 +732,33 @@
       "risk_level": "medium"
     },
     {
+      "id": "inst-software-already-installed",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "title": "Software is already installed on the VM",
+      "keywords": [
+        "kf_already_installed",
+        "already installed",
+        "already present",
+        "software already installed",
+        "software already present",
+        "nginx is already installed",
+        "nginx already exists"
+      ],
+      "root_cause": "The target software is already installed or present on this VM. KubeForge stops before changing ports, sites, services or firewall rules; it does not take over an existing installation or silently install a second copy. Use the existing installation, or uninstall it and submit a fresh install form. If a second instance is genuinely intended, choose a free port and confirm the existing installation may remain.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Confirm the existing installation is the one you want. Use it as-is, or uninstall it before re-running KubeForge; do not let an automatic fix change ports or take over a service you did not review.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high"
+    },
+    {
       "id": "inst-port-in-use",
       "os": [
         "linux",
@@ -749,11 +776,11 @@
         "failed to become ready on port",
         "bind: address already in use"
       ],
-      "root_cause": "Another process already listens on the port this installation was told to use. KubeForge does not kill that process or change ports by itself because another service may depend on it. Choose a free port in the install form (or tell KubeForge which port to use) and re-run. On Linux `ss -ltnp` shows the owner; on Windows `Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq <port>` shows the owning PID.",
+      "root_cause": "Another process already listens on the port this installation was told to use. KubeForge does not kill that process or change ports by itself because another service may depend on it. When the target software is not already installed, KubeForge shows the exact PID/process and asks the user to choose a free port or explicitly confirm stopping that process and continuing. On Linux `ss -ltnp` shows the owner; on Windows `Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq <port>` shows the owning PID.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "The configured port is already in use. Open the install form, change the Listen port to a free one (or tell KubeForge which port you want), then re-run.",
+          "description": "The configured port is already in use. Use the KubeForge AI prompt: either supply a different free port, or explicitly confirm that KubeForge should stop the displayed PID and continue the install. Never choose this automatically.",
           "command": null,
           "rollback": null
         }

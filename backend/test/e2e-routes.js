@@ -36,6 +36,8 @@ const ssh = new Server({ hostKeys: [hostKey] }, (client) => {
 });
 
 const kerberos = require('../src/install/kerberos');
+const store = require('../src/install/store');
+const { withVm } = require('../src/install/remote');
 const { derivePassphrase, encrypt } = require('../src/install/crypto');
 const pipelineRouter = require('../src/routes/pipeline');
 const router = require('../src/routes/install');
@@ -100,6 +102,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert(Object.values(cev.at(-1).project.connection).every((c) => c.result === 'Connected'));
   console.log('ok: connection check supports ticked hosts and all hosts');
 
+  // A partial re-check of one healthy host must not clear an earlier failure on another host.
+  project2.status = 'Failed';
+  project2.connection.a = { vmName: 'a', ip: '127.0.0.1', result: 'Failed', reason: 'earlier check failed' };
+  cev = await sse(`${base}/projects/p2/connection/check/stream?hosts=b`);
+  assert.strictEqual(cev.at(-1).project.status, 'Failed', JSON.stringify(cev));
+  assert.strictEqual(cev.at(-1).project.connection.a.result, 'Failed');
+  project2.connection.a = { vmName: 'a', ip: '127.0.0.1', result: 'Connected' };
+  project2.status = 'Connected';
+  console.log('ok: a healthy partial check cannot hide an earlier failed host');
+
   // Kerberos discovery: OS-aware inspection feeds the same Discover step used by Kubernetes.
   const dev = await sse(`${base}/projects/p2/kerberos/discovery/run/stream`);
   assert(dev.at(-1).type === 'done', JSON.stringify(dev));
@@ -157,7 +169,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const cevCached = await sse(`${base}/projects/p1/connection/check/stream?hosts=w1&cached=1`);
   assert(cevCached.at(-1).type === 'done' && cevCached.at(-1).project.hostStatus.w1.installations.some((i) => i.software === 'docker'), JSON.stringify(cevCached));
   assert(cevCached.some((e) => e.type === 'log' && /CACHED/.test(e.entry.output)), JSON.stringify(cevCached));
-  console.log('ok: cached Check Connection reuses the saved snapshot');
+  assert(!cevCached.some((e) => e.type === 'log' && e.entry.command === 'SSH connection test'), JSON.stringify(cevCached));
+  console.log('ok: cached Check Connection reuses a recent snapshot without opening a session');
+
+  // A stale snapshot is no longer cacheable: it must be rechecked live instead of
+  // reporting old connection data while still opening a session behind the scenes.
+  project.hostStatus.w1.checkedAt = new Date(Date.now() - 120000).toISOString();
+  const cevStale = await sse(`${base}/projects/p1/connection/check/stream?hosts=w1&cached=1`);
+  assert(cevStale.at(-1).type === 'done', JSON.stringify(cevStale));
+  assert(cevStale.some((e) => e.type === 'log' && e.entry.command === 'SSH connection test'), JSON.stringify(cevStale));
+  assert.strictEqual(cevStale.at(-1).project.connection.w1.result, 'Connected');
+  console.log('ok: a stale snapshot is rechecked live on a cached request');
 
   // details now come from the saved snapshot, not from a fresh host call
   const det = await (await fetch(`${base}/projects/p1/vms/w1/installations/docker`)).json();
@@ -208,15 +230,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   uev = await sse(`${base}/projects/p1/vms/w1/installations/docker/uninstall`);
   assert(uev.at(-1).type === 'done' && uev.at(-1).result.state === 'uninstalled', JSON.stringify(uev));
   assert(fs.readFileSync('/tmp/kf-route-uninstall-marker', 'utf8').includes('uninstall config:'));
-  assert(!fs.existsSync(metaPath), 'meta.json removed');
+  // A successful uninstall removes every trace of that software — even though the
+  // test fixture deliberately left its state behind for the backend to clean up.
   assert(!fs.existsSync('/opt/kubeforge/docker/script/DockerInstallation.sh'), 'install script removed');
   assert(!fs.existsSync('/opt/kubeforge/docker/script/DockerUninstall.sh'), 'uninstall script removed');
   assert(!fs.existsSync('/opt/kubeforge/docker/config'), 'config JSON removed');
+  assert(!fs.existsSync(metaPath), 'meta.json removed');
   assert(!fs.existsSync('/opt/kubeforge/docker'), 'software state root removed');
   fs.rmSync('/tmp/kf-route-uninstall-keep-state', { force: true });
+  // A live Check Connection must not resurrect the card from the kept meta.json.
+  await sse(`${base}/projects/p1/connection/check/stream?hosts=w1`);
   const afterSuccess = await (await fetch(`${base}/projects/p1/vms/w1/installations`)).json();
-  assert(!afterSuccess.installations.some((i) => i.software === 'docker'), 'successful retry removes the card');
-  console.log('ok: second uninstall removes the card and all of that software\'s scripts/JSON state');
+  assert(!afterSuccess.installations.some((i) => i.software === 'docker'), 'uninstalled record stays hidden');
+  console.log('ok: uninstall removes all traces, and the card stays gone after Check Connection');
 
   // ---- Kerberos
   // Role selection must drive the DC dropdown: a Worker host cannot be the DC.
@@ -263,6 +289,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const wd = await (await fetch(`${base}/projects/p1/vms/w1/installations/kerberos?reveal=1`)).json();
   assert(wd.status && wd.status.status === 'READY_FOR_BACKEND_EXECUTION' && wd.history.some((h) => h.type === 'completed'));
   console.log('ok: worker-ready signal -> backend connected to the worker VM and ran the worker script (state=completed, status.json read back)');
+
+  // External manual cases are confirmed through a route, never by running a
+  // browser-supplied command. The confirmation must clear the saved prompt.
+  const externalPrompt = {
+    id: 'insufficient-cpu', title: 'External change required', matchedId: 'insufficient-cpu',
+    reason: 'Resize the VM to meet the minimum vCPU requirement', inspection: ['ip route 2>/dev/null || true'],
+    commands: [], external: true, destructive: false,
+  };
+  await withVm(project2.vms[0], async (r) => store.writeMeta(r, 'docker', {
+    software: 'docker', label: 'Docker', os: 'linux', state: 'failed',
+    manualPrompt: externalPrompt, portPrompt: null, pendingFix: null, accounts: [], ports: [],
+  }));
+  const ackUrl = `${base}/projects/p2/vms/a/installations/docker/ack-manual`;
+  const notConfirmed = await fetch(ackUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: false }) });
+  assert.strictEqual(notConfirmed.status, 400);
+  const acked = await fetch(ackUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true }) });
+  const ackText = await acked.text();
+  assert.strictEqual(acked.status, 200, ackText);
+  const ackedMeta = JSON.parse(ackText);
+  assert.strictEqual(ackedMeta.state, 'prepared');
+  assert.strictEqual(ackedMeta.manualPrompt, null);
+  const savedRow = await (await fetch(`${base}/projects/p2/vms/a/installations`)).json();
+  const savedDocker = savedRow.installations.find((i) => i.software === 'docker');
+  assert.strictEqual(savedDocker.meta.state, 'prepared');
+  assert.strictEqual(savedDocker.meta.manualPrompt, null);
+  console.log('ok: ack-manual requires explicit confirmation and clears the saved external prompt');
 
   // SSE route end-to-end on a fixture-free path: re-run docker's route must stream and end with exactly one terminal event
   const ev = await sse(`${base}/projects/p1/vms/w1/installations/kerberos/run`);

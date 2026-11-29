@@ -86,7 +86,7 @@ const CATALOG = {
       { key: 'manager_user', label: 'Manager username', type: 'text', default: 'admin', placeholder: 'admin' },
       { key: 'manager_password', label: 'Manager password', type: 'password', secret: true, placeholder: 'Use a strong 16+ character password' },
       remoteField,
-      { key: 'instances', label: 'Instances', type: 'instances', portKey: 'port', portLabel: 'HTTP port', default: [{ name: 'main', port: 8081 }], help: 'Each instance uses port, port+1 (shutdown) and port+2 (redirect).' },
+      { key: 'instances', label: 'Instances', type: 'instances', portKey: 'port', portMin: 1024, portLabel: 'HTTP port', default: [{ name: 'main', port: 8081 }], help: 'Each instance uses port, port+1 (shutdown) and port+2 (redirect).' },
       ...symlinkFields,
     ],
     validate(v) {
@@ -141,7 +141,7 @@ const CATALOG = {
       { key: 'mgmt_user', label: 'Management username', type: 'text', required: true, default: 'cloudhedge', placeholder: 'cloudhedge' },
       { key: 'mgmt_password', label: 'Management password', type: 'password', required: true, secret: true, placeholder: 'Use a strong 16+ character password' },
       remoteField,
-      { key: 'instances', label: 'Instances', type: 'instances', portKey: 'http_port', portLabel: 'HTTP port (8080 or higher)', default: [{ name: 'main', http_port: 8080 }], help: 'Port offset = http_port - 8080 (management port 9990 shifts by the same offset).' },
+      { key: 'instances', label: 'Instances', type: 'instances', portKey: 'http_port', portMin: 8080, portLabel: 'HTTP port (8080 or higher)', default: [{ name: 'main', http_port: 8080 }], help: 'Port offset = http_port - 8080 (management port 9990 shifts by the same offset).' },
       ...symlinkFields,
     ],
     validate(v) {
@@ -196,7 +196,7 @@ const CATALOG = {
       { key: 'admin_password', label: 'postgres (admin) password', type: 'password', secret: true, placeholder: 'Use a strong 16+ character password', help: 'Optional on Linux, local admin uses the postgres OS account.' },
       storageField(1024),
       remoteField,
-      { key: 'instances', label: 'Instances', type: 'instances', portKey: 'port', portLabel: 'Port', extra: [{ key: 'data_directory', label: 'Data directory', placeholder: '/var/lib/postgresql/kf-main' }], default: [{ name: 'main', port: 5433, data_directory: '/var/lib/postgresql/kf-main' }], help: 'Use a port other than 5432: Ubuntu already creates a default cluster there.' },
+      { key: 'instances', label: 'Instances', type: 'instances', portKey: 'port', portMin: 1, portLabel: 'Port', extra: [{ key: 'data_directory', label: 'Data directory', placeholder: '/var/lib/postgresql/kf-main' }], default: [{ name: 'main', port: 5433, data_directory: '/var/lib/postgresql/kf-main' }], help: 'Use a port other than 5432: Ubuntu already creates a default cluster there.' },
       ...symlinkFields,
     ],
     validate(v) {
@@ -320,13 +320,13 @@ const CATALOG = {
   // ------------------------------------------------------------------ Nginx
   nginx: {
     label: 'NGINX website',
-    description: 'NGINX from the OS repository, one systemd service + site per instance, with a /health endpoint.',
+    description: 'NGINX from the OS repository, one systemd service + site per instance, with a /health endpoint. Stops immediately if NGINX is already present; no existing install is changed.',
     script: 'NginxInstallation.sh',
     configArg: 'positional',
     fields: [
       storageField(256),
       { key: 'index_html', label: 'Website index.html', type: 'textarea', default: '<!DOCTYPE html>\n<html><head><meta charset="UTF-8"><title>KubeForge</title></head>\n<body><h1>NGINX is running.</h1></body></html>\n', placeholder: '<!-- Example: KubeForge deployment -->', help: 'Deployed to each instance web root (existing sites are never overwritten).' },
-      { key: 'instances', label: 'Sites', type: 'instances', portKey: 'listen_port', portLabel: 'Listen port', extra: [{ key: 'web_root', label: 'Web root', placeholder: '/var/www/site1' }, { key: 'remote_access', label: 'Remote', type: 'boolean' }, { key: 'symlink_source', label: 'Symlink source (optional)' }, { key: 'symlink_link', label: 'Symlink link path (optional)' }], default: [{ name: 'site1', listen_port: 8085, web_root: '/var/www/site1', remote_access: false }] },
+      { key: 'instances', label: 'Sites', type: 'instances', portKey: 'listen_port', portMin: 1, portLabel: 'Listen port', extra: [{ key: 'web_root', label: 'Web root', placeholder: '/var/www/site1' }, { key: 'remote_access', label: 'Remote', type: 'boolean' }, { key: 'symlink_source', label: 'Symlink source (optional)' }, { key: 'symlink_link', label: 'Symlink link path (optional)' }], default: [{ name: 'site1', listen_port: 8085, web_root: '/var/www/site1', remote_access: false }] },
     ],
     validate(v) {
       const e = portErrors(v.instances, 'listen_port', 1, 'Site');
@@ -491,7 +491,7 @@ CATALOG.postgresql.windows = {
   script: 'PostgreSQLInstallation.ps1',
   fields: patch(CATALOG.postgresql.fields, {
     admin_password: { required: true, help: 'Becomes the postgres superuser password (required by the EDB installer).' },
-    instances: { default: [{ name: 'main', port: 5432, data_directory: 'C:\\PostgreSQL\\kf-main' }], extra: [{ key: 'data_directory', label: 'Data directory', placeholder: 'C:\\PostgreSQL\\kf-main' }], help: 'Each instance needs a unique port and data directory. The first one is created by the EDB installer.' },
+    instances: { default: [{ name: 'main', port: 5432, data_directory: 'C:\\PostgreSQL\\kf-main' }], portMin: 1, extra: [{ key: 'data_directory', label: 'Data directory', placeholder: 'C:\\PostgreSQL\\kf-main' }], help: 'Each instance needs a unique port and data directory. The first one is created by the EDB installer.' },
   }),
   validate(v) {
     const e = portErrors(v.instances, 'port', 1, 'Instance');
@@ -521,7 +521,7 @@ CATALOG.nginx.windows = {
     storageField(256),
     { key: 'nginx_version', label: 'NGINX version', type: 'text', required: true, default: '1.28.0', placeholder: '1.28.0', help: 'Downloaded from nginx.org as nginx-<version>.zip.' },
     CATALOG.nginx.fields[1], // index.html
-    { key: 'instances', label: 'Sites', type: 'instances', portKey: 'listen_port', portLabel: 'Listen port', extra: [{ key: 'web_root', label: 'Web root', placeholder: 'C:\\sites\\site1' }, { key: 'remote_access', label: 'Remote', type: 'boolean' }, { key: 'symlink_source', label: 'Symlink source (optional)' }, { key: 'symlink_link', label: 'Symlink link path (optional)' }], default: [{ name: 'site1', listen_port: 8085, web_root: 'C:\\sites\\site1', remote_access: false }] },
+    { key: 'instances', label: 'Sites', type: 'instances', portKey: 'listen_port', portMin: 1, portLabel: 'Listen port', extra: [{ key: 'web_root', label: 'Web root', placeholder: 'C:\\sites\\site1' }, { key: 'remote_access', label: 'Remote', type: 'boolean' }, { key: 'symlink_source', label: 'Symlink source (optional)' }, { key: 'symlink_link', label: 'Symlink link path (optional)' }], default: [{ name: 'site1', listen_port: 8085, web_root: 'C:\\sites\\site1', remote_access: false }] },
   ],
   validate(v) {
     const e = portErrors(v.instances, 'listen_port', 1, 'Site');
@@ -579,7 +579,7 @@ CATALOG.iis = {
       { key: 'site_path', label: 'Default site folder', type: 'text', required: true, default: 'C:\\inetpub\\wwwroot', placeholder: 'C:\\inetpub\\wwwroot' },
       { key: 'allow_http', label: 'Open the firewall for the site ports', type: 'boolean', default: true },
       ...symlinkFields,
-      { key: 'instances', label: 'Sites', type: 'instances', portKey: 'port', portLabel: 'Port', extra: [{ key: 'site_path', label: 'Site folder', placeholder: 'C:\\inetpub\\wwwroot' }, { key: 'host_header', label: 'Host header (optional)', placeholder: 'www.example.com' }], default: [{ name: 'Default-Web-Site', port: 80, site_path: 'C:\\inetpub\\wwwroot', host_header: '' }] },
+      { key: 'instances', label: 'Sites', type: 'instances', portKey: 'port', portMin: 1, portLabel: 'Port', extra: [{ key: 'site_path', label: 'Site folder', placeholder: 'C:\\inetpub\\wwwroot' }, { key: 'host_header', label: 'Host header (optional)', placeholder: 'www.example.com' }], default: [{ name: 'Default-Web-Site', port: 80, site_path: 'C:\\inetpub\\wwwroot', host_header: '' }] },
     ],
     validate(v) {
       const e = portErrors(v.instances, 'port', 1, 'Site');
@@ -708,6 +708,75 @@ function visibleIds(projectType) {
   return [];
 }
 
+/* ------------------------------------------------------------ port retry helpers */
+const PORT_PATH_RE = /^([A-Za-z_][A-Za-z0-9_-]*)\[(\d+)\]\.([A-Za-z_][A-Za-z0-9_-]*)$/;
+
+/**
+ * Ports that a user may safely change after a "port already in use" failure.
+ * Keys are explicit paths into the saved form values, so the browser can send
+ * back only the ports without re-submitting passwords or other secrets.
+ */
+function portFields(id, os = 'linux', values = {}) {
+  const entry = resolve(id, os);
+  const out = [];
+  for (const f of entry.fields) {
+    if (f.type === 'instances' && f.portKey) {
+      const rows = Array.isArray(values[f.key]) ? values[f.key] : (Array.isArray(f.default) ? f.default : []);
+      rows.forEach((row, i) => out.push({
+        key: `${f.key}[${i}].${f.portKey}`,
+        label: `${row?.name || `${f.label || 'Instance'} ${i + 1}`} · ${f.portLabel || 'Port'}`,
+        value: row ? row[f.portKey] : undefined,
+        min: f.portMin === undefined ? 1 : f.portMin,
+        max: 65535,
+      }));
+    } else if (f.type === 'number' && /port/i.test(f.key)) {
+      out.push({
+        key: f.key, label: f.label, value: values[f.key] === undefined ? f.default : values[f.key],
+        min: f.min === undefined ? 1 : f.min,
+        max: f.max === undefined ? 65535 : f.max,
+      });
+    }
+  }
+  return out;
+}
+
+/** Applies only known port paths, re-runs the normal form validation, and reports what changed. */
+function applyPortValues(id, os, values, ports) {
+  const fields = portFields(id, os, values);
+  const supplied = ports && typeof ports === 'object' && !Array.isArray(ports) ? ports : {};
+  const allowed = new Set(fields.map((f) => f.key));
+  const unknown = Object.keys(supplied).filter((k) => !allowed.has(k));
+  if (unknown.length) {
+    const e = new Error(`Unknown port field(s): ${unknown.join(', ')}`); e.status = 400; throw e;
+  }
+  const next = JSON.parse(JSON.stringify(values || {}));
+  const changed = [];
+  for (const f of fields) {
+    if (!Object.prototype.hasOwnProperty.call(supplied, f.key)) continue;
+    const port = num(supplied[f.key]);
+    if (!Number.isInteger(port) || port < f.min || port > f.max) {
+      const e = new Error(`${f.label} must be a whole number between ${f.min} and ${f.max}`); e.status = 400; throw e;
+    }
+    const match = PORT_PATH_RE.exec(f.key);
+    const from = match ? next[match[1]]?.[Number(match[2])]?.[match[3]] : next[f.key];
+    if (num(from) === port) continue;
+    if (match) {
+      const [, group, index, key] = match;
+      if (!Array.isArray(next[group]) || !next[group][Number(index)]) {
+        const e = new Error(`Saved settings no longer contain ${f.label}`); e.status = 400; throw e;
+      }
+      next[group][Number(index)][key] = port;
+    } else {
+      next[f.key] = port;
+    }
+    changed.push({ key: f.key, label: f.label, from: num(from), to: port });
+  }
+  if (changed.length === 0) {
+    const e = new Error('Choose a different port before retrying'); e.status = 400; throw e;
+  }
+  return { values: normalize(id, next, os), changed };
+}
+
 const UNINSTALL_SCRIPTS = {
   linux: {
     tomcat: 'TomcatUninstall.sh', wildfly: 'WildFlyUninstall.sh', postgresql: 'PostgreSQLUninstall.sh',
@@ -730,4 +799,4 @@ function uninstallScript(id, os = 'linux') {
   return script;
 }
 
-module.exports = { CATALOG, get, resolve, normalize, publicCatalog, visibleIds, canUninstall, uninstallScript, root, MB };
+module.exports = { CATALOG, get, resolve, normalize, publicCatalog, visibleIds, canUninstall, uninstallScript, root, MB, portFields, applyPortValues };

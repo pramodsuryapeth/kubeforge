@@ -63,6 +63,17 @@ async function freshDetails(project, vm, software) {
 /** Reflect an action in the saved snapshot without making the UI reconnect to the host. */
 function rememberResult(project, vm, software, result, details = null) {
   const patch = { state: result.state, lastError: ['completed', 'uninstalled'].includes(result.state) ? null : result.message };
+  // Carry terminal decisions into the saved snapshot so the drawer can offer
+  // the port prompt or retry button immediately, without opening another host
+  // session. Clear them when the new state no longer needs them.
+  patch.portPrompt = result.portPrompt || null;
+  patch.manualPrompt = result.manualPrompt || null;
+  patch.manualAction = result.manualAction || null;
+  patch.alreadyInstalled = result.alreadyInstalled === true;
+  patch.portDecision = result.portDecision || null;
+  // The VM is the source of truth for a pending fix; only clear it when the
+  // new state can no longer need approval.
+  if (result.state !== 'awaiting_approval') patch.pendingFix = null;
   if (result.state === 'completed') { patch.completedAt = new Date().toISOString(); patch.uninstallFailed = false; }
   return hostStatus.update(project, vm, software, { meta: patch, details });
 }
@@ -114,6 +125,40 @@ router.post('/projects/:id/vms/:vm/installations/:software', wrap(async (project
   await hostStatus.update(project, req.params.vm, req.params.software, { meta, details });
   await project.save();
   res.status(201).json(meta);
+}));
+
+// The install failed on a port conflict and KubeForge asked the user for a new
+// port. Patch only those values on the VM; the caller then starts the normal run.
+router.post('/projects/:id/vms/:vm/installations/:software/retry-port', wrap(async (project, req, res) => {
+  if (!softwareAllowed(project, req.params.software)) { res.status(400).json({ error: softwareError(project, req.params.software).message }); return undefined; }
+  const meta = await installer.retryPorts(project, req.params.vm, req.params.software, req.body.ports || {});
+  const details = await freshDetails(project, req.params.vm, req.params.software);
+  await hostStatus.update(project, req.params.vm, req.params.software, { meta, details });
+  await project.save();
+  res.json(meta);
+}));
+
+// The user chose to keep the configured port. KubeForge re-inspects the exact
+// holder, stops it only after explicit confirmation, then the caller re-runs.
+router.post('/projects/:id/vms/:vm/installations/:software/clear-port', wrap(async (project, req, res) => {
+  if (!softwareAllowed(project, req.params.software)) { res.status(400).json({ error: softwareError(project, req.params.software).message }); return undefined; }
+  const meta = await installer.clearPort(project, req.params.vm, req.params.software, req.body.holders || [], { confirmed: req.body.confirmed === true });
+  const details = await freshDetails(project, req.params.vm, req.params.software);
+  await hostStatus.update(project, req.params.vm, req.params.software, { meta, details });
+  await project.save();
+  res.json(meta);
+}));
+
+// An external change (VM size, Vault credential, CIDR, firewall) was completed
+// outside this host session. KubeForge only records the confirmation; the
+// caller re-runs the normal verification flow. No client shell command is run.
+router.post('/projects/:id/vms/:vm/installations/:software/ack-manual', wrap(async (project, req, res) => {
+  if (!softwareAllowed(project, req.params.software)) { res.status(400).json({ error: softwareError(project, req.params.software).message }); return undefined; }
+  const meta = await installer.acknowledgeManual(project, req.params.vm, req.params.software, { confirmed: req.body.confirmed === true });
+  const details = await freshDetails(project, req.params.vm, req.params.software);
+  await hostStatus.update(project, req.params.vm, req.params.software, { meta, details });
+  await project.save();
+  res.json(meta);
 }));
 
 router.get('/projects/:id/vms/:vm/installations/:software/run', stream(async (project, req, emit) => {

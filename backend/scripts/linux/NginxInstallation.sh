@@ -8,7 +8,7 @@ SITE_OVERRIDE="${2:-}"
 LOG_DIR="${NGINX_AUTOMATION_LOG_DIR:-/var/log/nginx-automation}"
 STATE_DIR="${NGINX_AUTOMATION_STATE_DIR:-/var/lib/nginx-automation}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-LOG=""; AUDIT=""; STATUS=""
+LOG=""; AUDIT=""; STATUS=""; STOP_MESSAGE=""
 STARTED="$(date -Is)"
 fail(){ echo "ERROR: $*" >&2; exit 1; }
 log(){ printf '[%s] %s\n' "$(date -Is)" "$*" | tee -a "$LOG"; }
@@ -18,6 +18,7 @@ cleanup(){
   rc=$?
   if [[ -n "$STATUS" && -n "$AUDIT" ]]; then
     if (( rc == 0 )); then status completed "NGINX installation and validation completed."; audit run_completed success
+    elif [[ -n "$STOP_MESSAGE" ]]; then status failed "$STOP_MESSAGE"; audit run_failed "$STOP_MESSAGE"
     else status failed "Installer failed with exit code $rc."; audit run_failed "exit=$rc"; fi
   fi
 }
@@ -88,8 +89,14 @@ if [[ -z "$NGINX" ]]; then
   [[ -n "$NGINX" ]] || fail "NGINX package installation did not provide nginx binary."
   audit nginx_installed "$("$NGINX" -v 2>&1)"
 else
-  log "NGINX already installed at $NGINX; skipping package installation."
-  audit nginx_install_skipped "$NGINX"
+  # Do not take over a host that already has NGINX. Earlier versions only
+  # skipped the package install and then failed later on a port bind, which
+  # made KubeForge AI suggest changing the port instead of recognising that
+  # the software was already present.
+  STOP_MESSAGE="KF_ALREADY_INSTALLED: NGINX is already installed/present on this VM at $NGINX. KubeForge stopped before changing ports, sites, services or firewall rules. Use the existing NGINX installation, or uninstall it first and re-run."
+  log "$STOP_MESSAGE"
+  audit nginx_already_installed "$NGINX"
+  fail "$STOP_MESSAGE"
 fi
 if getent passwd www-data >/dev/null 2>&1; then WORKER=www-data
 elif getent passwd nginx >/dev/null 2>&1; then WORKER=nginx

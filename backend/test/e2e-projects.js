@@ -97,13 +97,21 @@ const kerberosSetup = {
   console.log('ok: project JSON exposes setup metadata but never the DSRM ciphertext');
 
   // Three-dot "Update host" and "Delete host" on a Kerberos project.
+  // The saved Check Connection snapshot must follow the host, and disappear with it.
+  projects[id].hostStatus = {
+    dc01: { vm: 'dc01', ip: '10.0.0.11', reachable: true, installations: [], details: {} },
+    w1: { vm: 'w1', ip: '10.0.0.12', reachable: true, installations: [], details: {} },
+  };
   r = await call(`/${id}/vms/w1`, 'PUT', { name: 'worker-02', ip: '10.0.0.13', role: 'Worker', credentialRef: 'ssh-cred' });
   assert.strictEqual(r.status, 200, JSON.stringify(r.data));
   assert(r.data.vms.some((v) => v.name === 'worker-02' && v.ip === '10.0.0.13'));
+  assert(projects[id].hostStatus['worker-02'], 'renamed host keeps its saved snapshot');
+  assert(!projects[id].hostStatus.w1, 'old snapshot key is removed');
   r = await call(`/${id}/vms/worker-02`, 'DELETE');
   assert.strictEqual(r.status, 200);
   assert.deepStrictEqual(r.data.vms.map((v) => v.name), ['dc01']);
-  console.log('ok: host update and delete work on a Kerberos project');
+  assert(!projects[id].hostStatus['worker-02'], 'deleted host snapshot is removed');
+  console.log('ok: host update and delete work and keep the saved snapshot in sync');
 
   // Three-dot "Edit project" and "Delete project" paths.
   r = await call(`/${id}`, 'PATCH', { name: 'Corp AD updated', description: 'Primary domain', aiModel: 'KubeForge AI' });

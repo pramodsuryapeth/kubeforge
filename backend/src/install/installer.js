@@ -14,6 +14,7 @@ const catalog = require('./catalog');
 const { derivePassphrase, encrypt, decrypt } = require('./crypto');
 const drivers = require('./drivers');
 const detailCache = require('./detailCache');
+const portHolders = require('./portHolders');
 const harness = require('../services/repairHarness');
 
 const MAX_FIX_ATTEMPTS = 3;
@@ -70,6 +71,58 @@ function pickErrorLine(lines) {
   return (clean[clean.length - 1] || 'Script exited without output').slice(0, 300);
 }
 
+/**
+ * A vendor script can stop deliberately when the software is already present.
+ * This is NOT a failure to diagnose: asking AI to "fix" it produced port-change
+ * or takeover suggestions for a host the user wanted left alone. Keep it a
+ * terminal, manual decision and show the script's own explanation verbatim.
+ */
+const ALREADY_INSTALLED_RE = /KF_ALREADY_INSTALLED:\s*(.+)/i;
+function alreadyInstalledNote(tail) {
+  for (let i = (tail || []).length - 1; i >= 0; i -= 1) {
+    const match = ALREADY_INSTALLED_RE.exec(String(tail[i] || '').trim());
+    if (match) return match[1].trim().slice(0, 1000);
+  }
+  return null;
+}
+
+const PORT_ISSUE_RE = /(?:^|-)port-(?:conflict|in-use)$|^inst-port-in-use$|port.*(?:in use|conflict)/i;
+
+/**
+ * A port conflict is a user decision, not something KubeForge may repair by
+ * itself. When the vendor script did not report an existing installation, show
+ * two concrete choices: change the configured port, or keep it and let
+ * KubeForge stop the exact process holding it after explicit confirmation.
+ * No secret values are included in the prompt.
+ */
+async function portPromptFor({ id, os, vmName, label, values, prepared, diagnosis, reason, driver, r, vm }) {
+  const keys = [
+    prepared?.investigation?.key,
+    diagnosis?.matched_id,
+    ...(Array.isArray(diagnosis?.matched_knowledge) ? diagnosis.matched_knowledge.map((k) => (typeof k === 'string' ? k : k?.id)) : []),
+  ].filter(Boolean);
+  if (!keys.some((k) => PORT_ISSUE_RE.test(String(k))) && !/(port|listen).*(in use|conflict)/i.test(String(reason || ''))) return null;
+  const fields = catalog.portFields(id, os, values || {});
+  if (!fields.length) return null;
+  const many = fields.length > 1;
+  // Read-only. A failure here must not hide the "change port" choice.
+  let holders = [];
+  let holderInspectError = null;
+  try {
+    holders = await portHolders.inspect(driver, r, vm, fields.map((f) => f.value).filter((p) => Number.isInteger(p)));
+  } catch (err) {
+    holderInspectError = err.message;
+  }
+  return {
+    matchedId: diagnosis?.matched_id || prepared?.investigation?.key || null,
+    reason: String(reason || '').slice(0, 1000),
+    message: `KubeForge did not find an existing ${label} installation on ${vmName}, but the configured ${many ? 'ports are' : 'port is'} already in use. You can choose a free ${many ? 'port for each entry' : 'port'} below, or keep the current port and explicitly confirm that KubeForge should stop the exact process using it. KubeForge never kills a process or changes a port without your choice.`,
+    fields,
+    holders,
+    holderInspectError,
+  };
+}
+
 function context(project, vmName, id) {
   const vm = findVm(project, vmName);
   const driver = drivers.forVm(vm);
@@ -78,7 +131,7 @@ function context(project, vmName, id) {
 }
 
 /* ------------------------------------------------------------------ prepare */
-async function prepare(project, vmName, id, rawValues) {
+async function prepare(project, vmName, id, rawValues, note = null) {
   const { vm, driver, entry } = context(project, vmName, id);
   const values = catalog.normalize(id, rawValues, vm.os);
   const built = entry.build(values);
@@ -119,9 +172,16 @@ async function prepare(project, vmName, id, rawValues) {
       completedAt: null,
       lastError: null,
       pendingFix: null,
+      // A new form submission clears any terminal decision from an earlier run.
+      // Otherwise a failed port check could keep asking for a port after the
+      // user has already supplied one.
+      portPrompt: null,
+      manualPrompt: null,
+      manualAction: null,
+      alreadyInstalled: false,
     };
     await driver.writeMeta(r, id, meta);
-    await driver.appendHistory(r, id, 'prepared', existing ? 'Settings updated and script re-uploaded' : 'Script and encrypted config uploaded', { scriptSha256: meta.scriptSha256 });
+    await driver.appendHistory(r, id, 'prepared', note || (existing ? 'Settings updated and script re-uploaded' : 'Script and encrypted config uploaded'), { scriptSha256: meta.scriptSha256 });
     detailCache.invalidate(project.id, vmName, id);
     return meta;
   });
@@ -232,7 +292,7 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
         await save({ state, ...extra });
         await driver.appendHistory(r, id, state, message);
         emit({ type: 'status', state, message });
-        return { state, message };
+        return { state, message, ...extra };
       };
 
       // solution.json lives on the VM: the error, the KubeForge AI diagnosis,
@@ -293,6 +353,19 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
 
         const { code, tail } = await executeScript(driver, r, vm, id, entry, values, emit);
 
+        // A vendor script may deliberately stop because the software is already
+        // installed. Do not send this to AI: there is nothing to repair, and a
+        // suggested port change or takeover would be wrong for an existing host.
+        if (code !== 0) {
+          const note = alreadyInstalledNote(tail);
+          if (note) {
+            emit({ type: 'log', line: `[stop] ${note}` });
+            await driver.appendHistory(r, id, 'already_installed', note, { attempt: meta.attempts, exitCode: code });
+            await save({ lastError: note });
+            return finish('failed', note, { alreadyInstalled: true, manualAction: note });
+          }
+        }
+
         if (code === 0) {
           if (solution) await settleSolution('resolved', { retry: { exitCode: code, state: 'completed' } });
           if (lastFix) {
@@ -309,7 +382,18 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
             });
             harness.rememberVerifiedFix(project, vm.name, verifiedFix);
           }
-          return finish('completed', `${entry.label} installed`, { completedAt: new Date().toISOString(), lastError: null });
+          // Keep the VM lean: the install script is uploaded again by prepare/run whenever
+          // it is needed, so remove it now that the install has succeeded. Never delete
+          // the status/config/history files the host drawer reads from the VM.
+          let scriptCleanupNote = '';
+          try {
+            if (driver.removeScripts) await driver.removeScripts(r, id);
+            emit({ type: 'log', line: `[cleanup] removed KubeForge scripts for ${id} from ${vmName}` });
+          } catch (err) {
+            scriptCleanupNote = ` (scripts could not be removed from the VM: ${err.message})`;
+            emit({ type: 'log', line: `[cleanup] FAILED for ${id}: ${err.message}` });
+          }
+          return finish('completed', `${entry.label} installed${scriptCleanupNote}`, { completedAt: new Date().toISOString(), lastError: null });
         }
 
         const errorLine = pickErrorLine(tail);
@@ -369,14 +453,33 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
         solution.diagnosis = diagnosisSummary(diagnosis);
         await driver.appendHistory(r, id, 'diagnosis', diagnosis.root_cause, { matchedId: diagnosis.matched_id, confidence: diagnosis.confidence, risk: diagnosis.risk_level });
 
+        if (prepared.status === 'terminal') {
+          // AI confirmed the software is already present. This is a deliberate
+          // stop: no port question, no process takeover, no fix of any kind.
+          await settleSolution('terminal', { manualAction: prepared.reason });
+          return finish('failed', prepared.reason, { alreadyInstalled: true, manualAction: prepared.reason });
+        }
         if (prepared.status === 'manual_action') {
-          await settleSolution('manual_action', { manualAction: prepared.reason });
-          return finish('failed', `Needs manual action: ${prepared.reason}`, { manualAction: prepared.reason });
+          // Port conflicts get the dedicated two-choice prompt. Every other
+          // manual-review case gets a deterministic "external change is done"
+          // prompt; the browser is never asked to run a shell command.
+          const portPrompt = prepared.playbook?.port
+            ? await portPromptFor({
+              id, os: vm.os || 'linux', vmName: vm.name, label: entry.label, values,
+              prepared, diagnosis, reason: prepared.reason, driver, r, vm,
+            })
+            : null;
+          const manualPrompt = portPrompt ? null : (prepared.manualPrompt || null);
+          await settleSolution('manual_action', { manualAction: prepared.reason, portPrompt, manualPrompt });
+          return finish('failed', `Needs manual action: ${prepared.reason}`, { manualAction: prepared.reason, portPrompt, manualPrompt });
         }
         if (prepared.status === 'awaiting_approval') {
-          await save({ pendingFix: { diagnosis, reason: prepared.reason, commands: prepared.commands || [], at: new Date().toISOString() } });
-          await settleSolution('awaiting_approval', { reason: prepared.reason, commands: prepared.commands || [] });
-          return finish('awaiting_approval', `Fix needs approval: ${prepared.reason}`);
+          await save({
+            pendingFix: { diagnosis, reason: prepared.reason, commands: prepared.commands || [], manualPrompt: prepared.manualPrompt || null, at: new Date().toISOString() },
+            manualPrompt: prepared.manualPrompt || null,
+          });
+          await settleSolution('awaiting_approval', { reason: prepared.reason, commands: prepared.commands || [], manualPrompt: prepared.manualPrompt || null });
+          return finish('awaiting_approval', `Fix needs approval: ${prepared.reason}`, { manualPrompt: prepared.manualPrompt || null });
         }
 
         fixes += 1;
@@ -396,6 +499,176 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
     running.delete(lockKey);
     detailCache.invalidate(project.id, vmName, id);
   }
+}
+
+/* -------------------------------------------------------------- port retry */
+/**
+ * Applies a user-chosen port to the encrypted saved values and re-uploads the
+ * prepared install. This never guesses a port and never touches the running
+ * process: it only changes this software's form values, then the caller runs
+ * the normal install flow again.
+ */
+async function retryPorts(project, vmName, id, ports) {
+  const { vm, driver, entry } = context(project, vmName, id);
+  const values = await driver.withRemote(vm, async (r) => {
+    const info = await driver.readInstallation(r, id);
+    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
+    if (!info.meta?.portPrompt) {
+      const e = new Error(`KubeForge did not ask for a new ${entry.label} port on ${vmName}`); e.status = 409; throw e;
+    }
+    const encrypted = await driver.getFile(r, id, 'config/values.json.enc');
+    if (!encrypted) { const e = new Error('Encrypted values file is missing on the VM; re-submit the install form'); e.status = 404; throw e; }
+    return JSON.parse(decrypt(encrypted, passFor(vm, id)));
+  });
+  const applied = catalog.applyPortValues(id, vm.os || 'linux', values, ports);
+  const summary = applied.changed.map((c) => `${c.label}: ${c.from} → ${c.to}`).join(', ');
+  const meta = await prepare(project, vmName, id, applied.values, `New port chosen by user after a port conflict (${summary}); script re-uploaded`);
+  return { ...meta, portsChanged: applied.changed };
+}
+
+/* ---------------------------------------------------- user-authorized takeover */
+/**
+ * The second port-conflict choice: keep the configured port after the user
+ * confirms the exact PIDs. Re-inspects immediately so a recycled PID can never
+ * be killed, refuses protected system/remote-access processes, and records the
+ * exact commands on the VM. Only then is the prompt cleared for a normal re-run.
+ */
+async function clearPort(project, vmName, id, holders, { confirmed = false } = {}) {
+  if (confirmed !== true) {
+    const e = new Error('Explicit confirmation is required before stopping the process using the port'); e.status = 400; throw e;
+  }
+  const { vm, driver, entry } = context(project, vmName, id);
+  const lockKey = `${vm.ip}:${id}`;
+  if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); e.status = 409; throw e; }
+
+  detailCache.invalidate(project.id, vmName, id);
+  return driver.withRemote(vm, async (r) => {
+    const info = await driver.readInstallation(r, id);
+    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
+    if (!info.meta?.portPrompt) { const e = new Error(`KubeForge did not ask for a port decision on ${vmName}`); e.status = 409; throw e; }
+    if (info.meta.alreadyInstalled) { const e = new Error(`${entry.label} is already installed; no process was stopped`); e.status = 409; throw e; }
+
+    const ports = (info.meta.portPrompt.fields || []).map((f) => f.value).filter((p) => Number.isInteger(p));
+    const fresh = await portHolders.inspect(driver, r, vm, ports);
+    const requested = new Set((Array.isArray(holders) ? holders : []).map((h) => `${Number(h?.port)}:${Number(h?.pid)}`));
+    const chosen = fresh.filter((h) => requested.has(`${h.port}:${h.pid}`));
+
+    // Everything changed since the prompt was rendered: do not kill a PID the
+    // user never saw.
+    if (!chosen.length && fresh.length) {
+      const e = new Error('The process using the port changed since KubeForge asked. Refresh the page and confirm the new PID.');
+      e.status = 409; throw e;
+    }
+    const protectedHolder = chosen.find((h) => h.protected);
+    if (protectedHolder) {
+      const e = new Error(`KubeForge will not stop ${protectedHolder.name || `PID ${protectedHolder.pid}`}: ${protectedHolder.protectedReason}. Choose a different port.`);
+      e.status = 409; throw e;
+    }
+
+    const results = chosen.length ? await portHolders.stop(driver, r, vm, chosen) : [];
+    const commands = results.flatMap((x) => (x.commands || []).map((c) => c.command)).filter(Boolean);
+    if (!results.every((x) => x.success)) {
+      await driver.appendHistory(r, id, 'port_takeover_failed', 'The user chose to keep the port, but stopping the holder failed', { commands, approvedBy: 'user', ok: false });
+      const e = new Error(`KubeForge could not stop the process using the port. Commands: ${commands.join(' ; ')}`);
+      e.status = 500; throw e;
+    }
+    if (chosen.length) {
+      const still = await portHolders.inspect(driver, r, vm, ports);
+      if (still.length) {
+        await driver.appendHistory(r, id, 'port_takeover_failed', 'The port is still in use after stopping the confirmed process', { commands, approvedBy: 'user', ok: false });
+        const e = new Error(`Port ${still.map((h) => h.port).join(', ')} is still in use; choose a different port.`); e.status = 409; throw e;
+      }
+    }
+
+    const at = new Date().toISOString();
+    const summary = chosen.length
+      ? `User chose to keep the configured port; stopped ${chosen.map((h) => `PID ${h.pid} (${h.name || 'unknown'}) on port ${h.port}`).join(', ')}`
+      : 'User chose to keep the configured port; it was already free when checked';
+    await driver.appendHistory(r, id, chosen.length ? 'fix_applied' : 'port_decision', summary, {
+      approvedBy: 'user', ok: true, commands, matchedId: info.meta.portPrompt.matchedId || null, portDecision: 'takeover',
+    });
+    if (chosen.length && info.solution) {
+      await driver.writeSolution(r, id, {
+        ...info.solution,
+        updatedAt: at,
+        outcome: 'applied',
+        manualAction: null,
+        portPrompt: null,
+        fix: { commands: results.flatMap((x) => x.commands || []), ok: true, approvedBy: 'user', note: summary },
+      });
+      await driver.appendHistory(r, id, 'ai_solution', 'KubeForge AI fix: applied (user-authorized port takeover)', { outcome: 'applied', commands });
+    }
+
+    const meta = {
+      ...info.meta,
+      state: 'prepared',
+      portPrompt: null,
+      manualPrompt: null,
+      manualAction: null,
+      alreadyInstalled: false,
+      pendingFix: null,
+      lastError: null,
+      portDecision: { mode: 'takeover', at, holders: results.map(({ port, pid, name, command, user, os, protected: blocked }) => ({ port, pid, name, command, user, os, protected: blocked })), commands, note: summary },
+    };
+    await driver.writeMeta(r, id, meta);
+    detailCache.invalidate(project.id, vmName, id);
+    return { ...meta, portsCleared: chosen.map(({ port, pid, name }) => ({ port, pid, name })) };
+  });
+}
+
+/* ------------------------------------------- external manual-change acknowledgement */
+/**
+ * Confirms an external change (VM size, Vault credential, CIDR, firewall) that
+ * cannot be executed from this host session. It never runs a client-supplied
+ * command; it only records the decision and lets the normal verify/re-run flow
+ * continue. Requires the exact prompt KubeForge generated.
+ */
+async function acknowledgeManual(project, vmName, id, { confirmed = false } = {}) {
+  if (confirmed !== true) {
+    const e = new Error('Explicit confirmation is required before continuing'); e.status = 400; throw e;
+  }
+  const { vm, driver, entry } = context(project, vmName, id);
+  const lockKey = `${vm.ip}:${id}`;
+  if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); e.status = 409; throw e; }
+
+  detailCache.invalidate(project.id, vmName, id);
+  return driver.withRemote(vm, async (r) => {
+    const info = await driver.readInstallation(r, id);
+    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
+    const prompt = info.meta?.manualPrompt;
+    if (!prompt) { const e = new Error(`KubeForge did not ask for a manual action on ${vmName}`); e.status = 409; throw e; }
+    if (info.meta.alreadyInstalled || prompt.external !== true) {
+      const e = new Error('This prompt does not represent an external change'); e.status = 409; throw e;
+    }
+
+    const at = new Date().toISOString();
+    const summary = `User confirmed the external change for ${prompt.title || prompt.id || entry.label}; KubeForge will verify automatically`;
+    await driver.appendHistory(r, id, 'manual_action_confirmed', summary, {
+      approvedBy: 'user', matchedId: prompt.matchedId || null, inspection: prompt.inspection || [],
+    });
+    const meta = {
+      ...info.meta,
+      state: 'prepared',
+      manualPrompt: null,
+      manualAction: null,
+      pendingFix: null,
+      lastError: null,
+      manualDecision: { at, matchedId: prompt.matchedId || null, title: prompt.title || null, confirmedBy: 'user' },
+    };
+    await driver.writeMeta(r, id, meta);
+    if (info.solution) {
+      await driver.writeSolution(r, id, {
+        ...info.solution,
+        updatedAt: at,
+        outcome: 'awaiting_verification',
+        manualPrompt: null,
+        manualAction: null,
+        fix: { commands: [], ok: true, approvedBy: 'user', note: summary },
+      });
+    }
+    detailCache.invalidate(project.id, vmName, id);
+    return { ...meta, verifiedBy: 'rerun' };
+  });
 }
 
 /* ------------------------------------------------------------------ read */
@@ -429,7 +702,8 @@ async function readOverview(project, vmName, remote = null) {
     // Installation records live on the machine. A host shared by several projects exposes the same
     // records, so only return the ones that belong to the kind of project being viewed.
     const allowed = catalog.visibleIds(project.type);
-    const visible = allowed ? all.filter((i) => allowed.includes(i.software)) : all;
+    const active = all.filter((i) => i.meta?.state !== 'uninstalled');
+    const visible = allowed ? active.filter((i) => allowed.includes(i.software)) : active;
     // Tells the UI whether an uninstaller exists for this software on this host's OS.
     return visible.map((i) => ({ ...i, uninstallable: catalog.canUninstall(i.software, vm.os) }));
   };
@@ -521,15 +795,19 @@ async function uninstall(project, vmName, id, emit, { purgeData = false } = {}) 
 
     const result = await driver.execute(r, vm, id, uninstaller, built, passFor(vm, id), emit, (l) => String(l), {}, { uninstall: windows });
     if (result.code === 0) {
-      // The uninstall script may leave its own KubeForge files behind. Delete only this
-      // software's scripts and JSON state (never the shared root or another install).
+      // A successful uninstall removes every trace of this software on the VM: scripts,
+      // JSON state, config, logs and the runner's uninstall status. Only this software.
       let cleanupNote = '';
       try {
         if (driver.cleanup) await driver.cleanup(r, id);
-        emit({ type: 'log', line: `[cleanup] removed KubeForge state for ${id}` });
+        emit({ type: 'log', line: `[cleanup] removed all KubeForge traces for ${id} from ${vmName}` });
       } catch (err) {
-        cleanupNote = ` (KubeForge files could not be fully removed: ${err.message})`;
+        cleanupNote = ` (some KubeForge traces could not be removed: ${err.message})`;
         emit({ type: 'log', line: `[cleanup] FAILED for ${id}: ${err.message}` });
+        // Even when a file is locked, hide the card: Check Connection ignores uninstalled records.
+        try {
+          await driver.writeMeta(r, id, { ...installed.meta, state: 'uninstalled', uninstallFailed: false, lastError: null });
+        } catch { /* the state root may already be gone */ }
       }
       const message = `${installed.meta.label || id} uninstalled from ${vmName}${cleanupNote}`;
       emit({ type: 'status', state: 'uninstalled', message });
@@ -548,4 +826,4 @@ async function uninstall(project, vmName, id, emit, { purgeData = false } = {}) 
   return result;
 }
 
-module.exports = { prepare, run, details, overview, snapshot, uninstall, findVm, MAX_FIX_ATTEMPTS, passFor };
+module.exports = { prepare, run, retryPorts, clearPort, acknowledgeManual, details, overview, snapshot, uninstall, findVm, MAX_FIX_ATTEMPTS, passFor };

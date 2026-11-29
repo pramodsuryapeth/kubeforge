@@ -32,6 +32,12 @@ function rows(project) {
   return (project.vms || []).map((vm) => clone(cache[vm.name]) || emptyRow(vm));
 }
 
+/** A cached host row is only reusable while it is younger than the snapshot TTL. */
+function isRecent(row, now = Date.now()) {
+  const at = row?.checkedAt ? Date.parse(row.checkedAt) : NaN;
+  return Number.isFinite(at) && now - at < SNAPSHOT_TTL_MS;
+}
+
 function row(project, vmName) {
   const vm = (project.vms || []).find((v) => v.name === vmName);
   if (!vm) return null;
@@ -51,7 +57,7 @@ async function snapshot(project, { only = null, results = null, fresh = true } =
 
   await mapLimit(vms, PARALLEL_HOSTS, async (vm) => {
     const existing = cache[vm.name];
-    if (!fresh && existing?.checkedAt && now - Date.parse(existing.checkedAt) < SNAPSHOT_TTL_MS) return;
+    if (!fresh && isRecent(existing, now)) return;
 
     // Reachability is decided by the SSH/WinRM check, not by whether sudo-backed install
     // inspection works. A host can be perfectly reachable but its SSH user may not have sudo.
@@ -117,4 +123,4 @@ function update(project, vmName, software, { meta = null, remove = false, detail
   return rows(project);
 }
 
-module.exports = { rows, row, snapshot, details, update };
+module.exports = { rows, row, snapshot, details, update, isRecent, SNAPSHOT_TTL_MS };

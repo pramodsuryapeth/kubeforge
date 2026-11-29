@@ -133,6 +133,26 @@ try {
   Write-Audit run_started "config=$ConfigPath"
   Write-Log "Starting native Windows NGINX installation."
 
+  # Stop on a host that already has NGINX instead of adding another instance on
+  # top of it. Earlier versions only skipped a repeat download and then failed
+  # later on a port bind, so KubeForge AI mistook an existing install for a
+  # port conflict and proposed changing the port or taking over the host.
+  $installedNginx=@()
+  $nginxCommand=Get-Command -Name 'nginx.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($nginxCommand) { $installedNginx += $nginxCommand.Source }
+  $nginxServices=@(Get-Service -Name 'nginx*' -ErrorAction SilentlyContinue)
+  if ($nginxServices.Count -gt 0) { $installedNginx += @($nginxServices | ForEach-Object { "service:$($_.Name)" }) }
+  $nginxProcesses=@(Get-Process -Name 'nginx' -ErrorAction SilentlyContinue)
+  if ($nginxProcesses.Count -gt 0) { $installedNginx += @($nginxProcesses | ForEach-Object { "process:$($_.Id)" }) }
+  $commonNginx=Join-Path $env:SystemDrive 'nginx\nginx.exe'
+  if (Test-Path -LiteralPath $commonNginx) { $installedNginx += $commonNginx }
+  if ($installedNginx.Count -gt 0) {
+    $message="KF_ALREADY_INSTALLED: NGINX is already installed/present on this VM ($($installedNginx -join '; ')). KubeForge stopped before changing ports, sites, services or firewall rules. Use the existing NGINX installation, or uninstall it first and re-run."
+    Write-Log $message
+    Write-Audit 'nginx_already_installed' ($installedNginx -join '; ')
+    throw $message
+  }
+
   $site=if ($WebsitePath) { $WebsitePath } elseif ($cfg.website_source_dir) { [Environment]::ExpandEnvironmentVariables([string]$cfg.website_source_dir) } else { Join-Path $PSScriptRoot '..\website' }
   if (-not [IO.Path]::IsPathRooted($site)) { $site=Join-Path $PSScriptRoot (Join-Path '..' $site) }
   if (-not (Test-Path -LiteralPath $site -PathType Container) -or -not (Test-Path (Join-Path $site 'index.html'))) { throw "Website folder must exist and contain index.html: $site" }
@@ -151,7 +171,12 @@ try {
     Remove-Item -LiteralPath $archive -Force
     if (-not (Test-Path $exe)) { throw "Expected nginx.exe was not found after extracting $archive." }
     Write-Audit nginx_downloaded $version
-  } else { Write-Log "NGINX $version already exists; skipping download."; Write-Audit nginx_download_skipped $version }
+  } else {
+    $message="KF_ALREADY_INSTALLED: NGINX $version is already installed/present on this VM at $exe. KubeForge stopped before changing ports, sites, services or firewall rules. Use the existing NGINX installation, or uninstall it first and re-run."
+    Write-Log $message
+    Write-Audit 'nginx_already_installed' $exe
+    throw $message
+  }
 
   foreach ($i in $cfg.instances) {
     $name=[string]$i.name; $port=[int]$i.listen_port

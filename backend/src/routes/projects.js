@@ -76,7 +76,7 @@ function applyKerberosSetup(project, setup) {
   project.markModified('kerberosSetup');
 }
 
-/** Keep the Kerberos session, provision list and discovery caches pointing at a renamed/removed host. */
+/** Keep the Kerberos session, provision list, saved host snapshot and discovery caches pointing at a renamed/removed host. */
 function rekeyProjectHost(project, oldName, newName = null) {
   if (project.kerberos) {
     if (project.kerberos.dcVm === oldName) project.kerberos.dcVm = newName || '';
@@ -87,7 +87,7 @@ function rekeyProjectHost(project, oldName, newName = null) {
     project.markModified('kerberos');
   }
   if (Array.isArray(project.provisionedVMs)) project.provisionedVMs = project.provisionedVMs.filter((n) => n !== oldName).concat(newName ? [newName] : []);
-  for (const key of ['connection', 'discovery']) {
+  for (const key of ['connection', 'discovery', 'hostStatus']) {
     const bag = project[key];
     if (bag && bag[oldName] !== undefined) {
       if (newName) bag[newName] = bag[oldName];

@@ -203,7 +203,11 @@ kf_remove_instance_ports() {
   [[ -n "$KF_CONFIG" ]] || return 0
   local ports=()
   mapfile -t ports < <(jq -r '[.. | objects | .listen_port? // .port? // .http_port? // empty] | unique[]' "$KF_CONFIG" 2>/dev/null || true)
-  ((${#ports[@]})) && kf_remove_firewall_ports "${ports[@]}"
+  # This helper is called as a plain command from wrappers running under
+  # `set -e`. Ending with a failed `&&` list would abort the whole uninstall
+  # before any paths were removed when the config has no ports.
+  if ((${#ports[@]})); then kf_remove_firewall_ports "${ports[@]}"; fi
+  return 0
 }
 
 kf_finish() {

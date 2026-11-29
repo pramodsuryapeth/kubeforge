@@ -214,8 +214,11 @@ function ApprovalCard({ pending, busy, onApprove }) {
       <div className="flex items-start gap-3">
         <ShieldAlert className="mt-0.5 shrink-0 text-amber-600" size={20} />
         <div className="flex-1">
-          <h3 className="text-sm font-semibold text-amber-900">Action needed — a risky fix is waiting for your approval</h3>
-          <p className="mt-1 text-sm text-amber-800">{pending.issue?.description || pending.root_cause}</p>
+          <h3 className="text-sm font-semibold text-amber-900">{pending.external ? 'Action needed — an external change must be confirmed' : 'Action needed — a risky fix is waiting for your approval'}</h3>
+          <p className="mt-1 text-sm text-amber-800">{pending.manualPrompt?.reason || pending.issue?.description || pending.root_cause}</p>
+          {pending.manualPrompt?.inspection?.length > 0 && (
+            <p className="mt-1 text-xs text-amber-700">KubeForge inspected automatically: {pending.manualPrompt.inspection.join(' · ')}</p>
+          )}
           {pending.explanation && <p className="mt-1 text-sm text-amber-700">{pending.explanation}</p>}
           {(pending.matched_id || pending.confidence !== undefined) && (
             <p className="mt-1 text-xs text-amber-700">Matched pattern: {pending.matched_id || 'none'} · confidence {Math.round((pending.confidence || 0) * 100)}%</p>
@@ -240,7 +243,7 @@ function ApprovalCard({ pending, busy, onApprove }) {
             disabled={busy}
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-60"
           >
-            <Check size={14} /> {busy ? 'Applying…' : 'Apply & Continue Setup'}
+            <Check size={14} /> {busy ? 'Verifying…' : pending.external ? 'Confirm & Continue Setup' : 'Apply & Continue Setup'}
           </button>
         </div>
       </div>

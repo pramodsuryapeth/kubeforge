@@ -223,6 +223,15 @@ const PLAYBOOKS = [
     evidence: ['df -h', 'du -sh /var/cache/apt /var/log 2>/dev/null || true'],
   },
   {
+    key: 'inst-software-already-installed', label: 'Software is already installed on the VM',
+    // Scripts emit the explicit KF_ALREADY_INSTALLED sentinel when they stop
+    // before making changes. Match plain "already installed/present" too so a
+    // manually-run vendor script is still interpreted correctly.
+    patterns: [/KF_ALREADY_INSTALLED/i, /\balready (installed|present)\b/i, /\balready exists\b/i],
+    evidence: ['command -v nginx || true', 'systemctl is-active nginx 2>/dev/null || true'],
+    windowsEvidence: ['Get-Command nginx.exe -ErrorAction SilentlyContinue | Select-Object Source | Format-Table -AutoSize | Out-String', "Get-Service -Name 'nginx*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String"],
+  },
+  {
     key: 'inst-port-in-use', label: 'Configured port is already in use',
     // Windows scripts report "TCP port 80 is already in use by PID 4"; the Linux
     // variants report "address already in use" or "another process".
@@ -363,17 +372,21 @@ function taskFamily(input) {
  */
 function investigate(failure = {}) {
   const input = failure || {};
+  // Callers use both names: diff/preflight issues carry `key`, provisioning and
+  // install failures carry `issueKey`. Accept either so a trusted canonical
+  // check key is never lost just because of the field name.
+  const canonicalKey = input.issueKey || input.key || null;
   const signatures = extractSignatures([
     input.description,
     input.command ? `command: ${input.command}` : '',
     input.output,
   ]);
-  const haystack = [input.issueKey, input.label, input.description, input.command, ...signatures]
+  const haystack = [canonicalKey, input.label, input.description, input.command, ...signatures]
     .filter(Boolean).join('\n');
   const family = taskFamily(input);
   const candidates = PLAYBOOKS.filter((p) => !p.tasks || p.tasks.includes(family));
   const playbook = candidates.find((p) => p.patterns.some((pattern) => pattern.test(haystack)));
-  const key = input.trustedKey ? (input.issueKey || null) : ((playbook && playbook.key) || input.issueKey || null);
+  const key = input.trustedKey ? canonicalKey : ((playbook && playbook.key) || canonicalKey || null);
   const os = input.os === 'windows' ? 'windows' : 'linux';
   const defaults = os === 'windows' ? DEFAULT_WINDOWS_EVIDENCE : DEFAULT_LINUX_EVIDENCE;
   const playbookEvidence = playbook

@@ -54,7 +54,23 @@ const remote = {
 };
 
 (async () => {
-  // Cleanup after a successful uninstall must delete only this software's files.
+  // After a successful INSTALL, only this software's script directory is removed.
+  const scriptRemovals = [];
+  await drivers.windows.removeScripts(
+    { ps: async (s) => { scriptRemovals.push(s); return { code: 0, stdout: '' }; } },
+    'iis',
+  );
+  const removal = scriptRemovals.join('\n');
+  assert(removal.includes("'C:\\ProgramData\\KubeForge\\iis\\script'"), 'must target only the IIS script directory');
+  assert(removal.includes('Remove-Item -LiteralPath $p -Recurse -Force'), 'must delete the script directory');
+  assert(!removal.includes("'C:\\ProgramData\\KubeForge\\iis'"), 'must not delete the software root or its JSON state');
+  await assert.rejects(
+    () => drivers.windows.removeScripts({ ps: async () => ({ code: 0, stdout: '' }) }, '../nginx'),
+    /Unsafe software id/,
+  );
+  console.log('ok: install cleanup targets only the IIS script directory and rejects path traversal');
+
+  // After a successful UNINSTALL, every trace of this software is removed.
   const cleanScripts = [];
   await drivers.windows.cleanup({ ps: async (s) => { cleanScripts.push(s); return { code: 0, stdout: '' }; } }, 'iis');
   const clean = cleanScripts.join('\n');
@@ -64,7 +80,7 @@ const remote = {
   assert(!clean.includes("'C:\\ProgramData\\KubeForge'"), 'must not remove the common KubeForge directory');
   assert(!clean.includes('Join-Path Join-Path'), 'nested Join-Path calls must be parenthesised');
   await assert.rejects(() => drivers.windows.cleanup({ ps: async () => ({ code: 0, stdout: '' }) }, '../nginx'), /Unsafe software id/);
-  console.log('ok: cleanup removes only IIS scripts/JSON/state, and rejects path traversal');
+  console.log('ok: uninstall cleanup removes all IIS traces and rejects path traversal');
 
   const result = await drivers.windows.execute(
     remote, { name: 'vm', os: 'windows' }, 'iis', entry, {}, 'key', () => {}, (x) => x, {}, { uninstall: true },

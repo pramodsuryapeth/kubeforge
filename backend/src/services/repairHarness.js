@@ -13,10 +13,11 @@
  * hidden agent, no background monitoring; it runs only after a real failure.
  */
 const aiClient = require('./aiClient');
-const { evaluateSafety, isHardBlocked } = require('./safetyEngine');
+const { evaluateSafety, isHardBlocked, MIN_AUTO_CONFIDENCE } = require('./safetyEngine');
 const { collectDynamicEvidence } = require('./evidenceEngine');
 const { investigate, extractSignatures } = require('./failureInvestigator');
 const { selectProbes } = require('./evidenceCatalog');
+const manualPlaybooks = require('./manualPlaybooks');
 
 const DEFAULT_MAX_ATTEMPTS = 3;
 const MIN_ADAPTIVE_CONFIDENCE = 0.62;
@@ -297,11 +298,110 @@ async function prepareFix(options) {
   const { diagnosis } = diagnosed;
 
   if (!hasExecutableFix(diagnosis)) {
-    return {
-      ...diagnosed,
-      status: 'manual_action',
-      reason: manualNote(diagnosis),
+    // KubeForge AI deliberately returns no command for manual-review patterns.
+    // Resolve a fixed KubeForge playbook instead of asking the browser to run
+    // anything. Read-only inspection is collected here, automatically.
+    const context = caseContext(options.project, options.vmName, stage, options.issue, options.currentState, options.desiredState);
+    const playbook = manualPlaybooks.resolve(diagnosis, { context, os: context.os || options.os || 'linux' });
+    let evidence = diagnosed.evidence;
+    if (playbook.inspection?.length) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const inspected = await collectDynamicEvidence({
+          project: options.project,
+          vmName: options.vmName,
+          os: context.os || options.os || 'linux',
+          commands: playbook.inspection,
+        });
+        evidence = uniqueEvidence([...evidence, ...inspected]);
+      } catch (err) {
+        emitStep(emit, `[${stage}] KubeForge inspection could not run: ${err.message}`);
+      }
+    }
+
+    const prompt = playbook.skipPrompt ? null : {
+      id: playbook.id || null,
+      title: playbook.title,
+      reason: playbook.reason,
+      matchedId: diagnosis.matched_id || null,
+      inspection: playbook.inspection || [],
+      inspectionEvidence: (playbook.inspection?.length ? evidence.slice(-playbook.inspection.length) : []).map((item) => ({
+        command: item.command || 'inspection',
+        exitCode: item.exit_code,
+      })),
+      commands: (playbook.steps || []).map((s) => s.command),
+      external: Boolean(playbook.external),
+      destructive: Boolean(playbook.destructive),
+      at: new Date().toISOString(),
     };
+    const base = {
+      ...diagnosed,
+      evidence,
+      playbook,
+      manualPrompt: playbook.terminal ? null : prompt,
+    };
+
+    if (playbook.terminal) {
+      return { ...base, status: 'terminal', reason: playbook.reason };
+    }
+
+    if (playbook.steps?.length) {
+      const steps = playbook.steps.map((s) => ({
+        action: s.action,
+        description: s.description,
+        command: s.command,
+        rollback: s.rollback || null,
+      }));
+      const enrichedDiagnosis = {
+        ...diagnosis,
+        remediation_plan: [...(diagnosis.remediation_plan || []), ...steps],
+        safety: playbook.destructive ? 'RISKY' : diagnosis.safety,
+        safetyReason: playbook.destructive
+          ? 'Destructive KubeForge playbook — one explicit approval is required'
+          : 'Deterministic KubeForge playbook',
+        playbookId: playbook.id || null,
+      };
+      const commands = steps.map((s) => s.command);
+      const auto = !playbook.destructive
+        && Number(diagnosis.confidence || 0) >= MIN_AUTO_CONFIDENCE
+        && !diagnosed.hardBlocked;
+      if (!auto || !options.applyFix) {
+        emitStep(emit, `[${stage}] Deterministic KubeForge playbook ${playbook.id || ''} is waiting for approval: ${commands.join(' | ').slice(0, 400)}`);
+        return {
+          ...base,
+          diagnosis: enrichedDiagnosis,
+          status: 'awaiting_approval',
+          reason: playbook.reason,
+          commands,
+        };
+      }
+      emitStep(emit, `[${stage}] Applying deterministic KubeForge playbook: ${commands.join(' | ').slice(0, 400)}`);
+      let entries = [];
+      try {
+        entries = normalizeEntries(await options.applyFix(enrichedDiagnosis, diagnosed.investigation));
+      } catch (err) {
+        entries = [{
+          vmName: options.vmName,
+          issueKey: diagnosed.investigation.key || diagnosis.matched_id || null,
+          command: null,
+          stdout: '',
+          stderr: err.message,
+          exitCode: null,
+          success: false,
+          note: `Playbook could not be executed: ${err.message}`,
+        }];
+      }
+      const ok = entries.length > 0 && entries.every((entry) => entry.success);
+      return {
+        ...base,
+        diagnosis: enrichedDiagnosis,
+        status: ok ? 'applied' : 'fix_failed',
+        entries,
+        reason: ok ? null : (failedEntryLines(entries).slice(0, 2).join(' | ') || 'The KubeForge playbook failed'),
+      };
+    }
+
+    return { ...base, status: 'manual_action', reason: playbook.reason };
   }
 
   const commands = (diagnosis.remediation_plan || [])
@@ -381,7 +481,7 @@ async function runRepairLoop(options) {
     // eslint-disable-next-line no-await-in-loop
     const prepared = await prepareFix({ ...options, issue: currentFailure, evidence, emit: options.emit || noop });
 
-    if (['ai_unavailable', 'manual_action', 'awaiting_approval'].includes(prepared.status)) {
+    if (['ai_unavailable', 'manual_action', 'awaiting_approval', 'terminal'].includes(prepared.status)) {
       return { ...prepared, attempt };
     }
 

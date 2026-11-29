@@ -91,13 +91,24 @@ router.get('/:id/connection/check/stream', streamAction(async (project, emit, re
   const onLog = (entry) => emit({ type: 'log', entry });
   let results;
   if (cached) {
-    // Opt-in fast path: reuse the recent saved snapshot instead of opening SSH/WinRM sessions.
+    // Opt-in fast path: reuse only snapshots still inside the TTL. A missing or
+    // stale row must be checked live; otherwise the response would carry an old
+    // (or absent) connection result while hostStatus silently opened a session
+    // anyway to refresh its install data.
     const targets = names?.length ? names : (project.vms || []).map((v) => v.name);
     const saved = project.hostStatus || {};
-    results = Object.fromEntries(targets.filter((name) => saved[name]).map((name) => [name, saved[name].connection || {
+    const cachedNames = targets.filter((name) => saved[name] && hostStatus.isRecent(saved[name]));
+    const liveNames = targets.filter((name) => !cachedNames.includes(name));
+    const connectionOf = (name) => saved[name].connection || {
       vmName: name, ip: saved[name].ip, result: saved[name].reachable ? 'Connected' : 'Failed', checkedAt: saved[name].checkedAt,
-    }]));
-    onLog({ time: new Date().toISOString(), host: targets.join(', '), command: 'Cached connection check', output: '[CACHED] Using recent host snapshot', stage: 'connection' });
+    };
+    results = Object.fromEntries(cachedNames.map((name) => [name, connectionOf(name)]));
+    if (liveNames.length) Object.assign(results, await checkConnectionForProject(project, onLog, liveNames));
+    onLog({
+      time: new Date().toISOString(), host: targets.join(', '), command: 'Cached connection check',
+      output: `[CACHED] ${cachedNames.length} recent snapshot(s); ${liveNames.length ? `live check for ${liveNames.join(', ')}` : 'no host sessions opened'}`,
+      stage: 'connection',
+    });
   } else {
     results = await checkConnectionForProject(project, onLog, names);
   }
@@ -106,8 +117,14 @@ router.get('/:id/connection/check/stream', streamAction(async (project, emit, re
 
   // A partial check must not erase results from earlier checks of the other hosts.
   project.connection = { ...(project.connection || {}), ...results };
-  const failed = checked.filter((name) => results[name].result !== 'Connected').length;
-  project.status = failed ? 'Failed' : 'Connected';
+  // Derive the project status from every current host, not just the ones checked
+  // this time: checking one healthy host must not hide a previously failed host.
+  const vms = project.vms || [];
+  const connections = vms.map((vm) => project.connection?.[vm.name]).filter(Boolean);
+  if (connections.some((c) => c.result !== 'Connected')) project.status = 'Failed';
+  else if (vms.length && connections.length === vms.length) project.status = 'Connected';
+  // A partial check of hosts that were never checked leaves the old status alone;
+  // it cannot claim the whole project is connected.
 
   // This is the only moment we contact hosts for install data. Store it on the project so
   // opening the project later (or switching projects) reads MongoDB instead of every machine.

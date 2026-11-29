@@ -130,6 +130,68 @@ export default function HostsProject({ project, onProject }) {
     await loadHost(name);
   }
 
+  // A port conflict is a user decision. KubeForge AI asks for a new port, we
+  // patch only the saved values, then run the same normal install flow again.
+  async function retryPorts(name, sw, ports) {
+    setError('');
+    setRuns((r) => ({ ...r, [runKey(name, sw)]: { lines: [], steps: [], state: 'preparing' } }));
+    setLogHost({ host: name, software: sw });
+    try {
+      const meta = await api.retryInstallPorts(project.id, name, sw, ports);
+      const changes = (meta.portsChanged || []).map((c) => `${c.label}: ${c.from} → ${c.to}`).join(', ');
+      if (changes) patchRun(name, sw, (r) => ({ ...r, lines: [...r.lines, `» Using your port choice — ${changes}`] }));
+    } catch (err) {
+      const message = [err.message, ...(err.details || [])].join(' — ');
+      patchRun(name, sw, (r) => ({ ...r, state: 'failed', finished: true, message, lines: [...r.lines, `ERROR: ${message}`] }));
+      return;
+    }
+    await loadHost(name);
+    await stream(name, sw, 'run');
+    await loadHost(name);
+  }
+
+  // The second port-conflict choice: keep the port and stop the holder only
+  // after the user confirmed the exact PIDs shown by KubeForge AI.
+  async function takeoverPort(name, sw, holders) {
+    setError('');
+    setRuns((r) => ({ ...r, [runKey(name, sw)]: { lines: [], steps: [], state: 'preparing' } }));
+    setLogHost({ host: name, software: sw });
+    try {
+      const meta = await api.clearInstalledPort(project.id, name, sw, holders);
+      const cleared = (meta.portsCleared || []).map((h) => `PID ${h.pid} (${h.name || 'unknown'}) on port ${h.port}`).join(', ');
+      patchRun(name, sw, (r) => ({
+        ...r,
+        lines: [...r.lines, cleared ? `» You chose to keep the port — stopped ${cleared}` : '» You chose to keep the port; it was already free'],
+      }));
+    } catch (err) {
+      const message = [err.message, ...(err.details || [])].join(' — ');
+      patchRun(name, sw, (r) => ({ ...r, state: 'failed', finished: true, message, lines: [...r.lines, `ERROR: ${message}`] }));
+      return;
+    }
+    await loadHost(name);
+    await stream(name, sw, 'run');
+    await loadHost(name);
+  }
+
+  // External manual case: the operator has made the change outside KubeForge.
+  // The backend records that decision and immediately re-verifies by re-running.
+  async function acknowledgeManual(name, sw) {
+    setError('');
+    setRuns((r) => ({ ...r, [runKey(name, sw)]: { lines: [], steps: [], state: 'verifying' } }));
+    setLogHost({ host: name, software: sw });
+    try {
+      await api.ackManualAction(project.id, name, sw);
+      patchRun(name, sw, (r) => ({ ...r, lines: [...r.lines, '» External change confirmed by user; KubeForge will verify automatically'] }));
+    } catch (err) {
+      const message = [err.message, ...(err.details || [])].join(' — ');
+      patchRun(name, sw, (r) => ({ ...r, state: 'failed', finished: true, message, lines: [...r.lines, `ERROR: ${message}`] }));
+      return;
+    }
+    await loadHost(name);
+    await stream(name, sw, 'run');
+    await loadHost(name);
+  }
+
   // The backend only accepts this when that exact script has a completed installation on the host.
   async function uninstallOne(name, sw, { purgeData = false, label = sw } = {}) {
     const detail = purgeData ? ' This also deletes the application data recorded in the install config.' : ' Application data is kept.';
@@ -471,6 +533,9 @@ export default function HostsProject({ project, onProject }) {
         <HostDrawer projectId={project.id} projectName={project.name} projectType={project.type} vm={drawerVm} info={hostInfo[drawerVm.name]} runs={runs} busy={busy} canRemove onClose={() => setDrawer(null)}
           onRefresh={() => loadHost(drawerVm.name)}
           onRun={(sw, restart) => runOne(drawerVm.name, sw, restart ? 'run?restart=1' : 'run')} onApprove={(sw) => runOne(drawerVm.name, sw, 'approve')}
+          onRetryPorts={(sw, ports) => retryPorts(drawerVm.name, sw, ports)}
+          onTakeoverPort={(sw, holders) => takeoverPort(drawerVm.name, sw, holders)}
+          onAckManual={(sw) => acknowledgeManual(drawerVm.name, sw)}
           onUninstall={(sw, label, purgeData) => uninstallOne(drawerVm.name, sw, { purgeData, label })}
           onReconfigure={(sw, v) => { setSelected(new Set([drawerVm.name])); setDrawer(null); const os = drawerVm.os || 'linux'; setSoftware(sw); setValues({ ...defaultsFor(catalogById[sw], os), ...(v || {}) }); }}
           onRemove={() => removeHost(drawerVm.name)} />

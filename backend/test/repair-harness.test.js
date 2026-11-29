@@ -195,3 +195,84 @@ test('harness stops after an identical fix failure instead of retrying forever',
     { matchedId: 'swap-enabled', success: false },
   ]);
 });
+
+test('manual-review note becomes a deterministic playbook awaiting one approval', async () => {
+  reset(async () => diagnosis({
+    matched_id: 'inst-mariadb-conflict',
+    root_cause: 'MariaDB is installed where MySQL is required',
+    remediation_plan: [{ action: 'manual_review', description: 'Remove MariaDB deliberately', command: null }],
+    confidence: 0.88,
+    risk_level: 'high',
+  }));
+  let applied = 0;
+  const result = await harness.prepareFix({
+    project,
+    vmName: 'vm1',
+    issue: { description: 'MariaDB found', output: 'MariaDB found where Oracle MySQL is required' },
+    applyFix: async () => { applied += 1; return []; },
+  });
+  assert.equal(result.status, 'awaiting_approval');
+  assert.equal(applied, 0, 'destructive playbook must not run before approval');
+  assert.ok(result.commands.some((c) => c.includes('/var/backups/kubeforge/mariadb-')));
+  assert.ok(result.commands.some((c) => /mariadb-server mariadb/.test(c)));
+  assert.ok(result.diagnosis.remediation_plan.some((s) => typeof s.command === 'string' && s.command.includes('mariadb-server mariadb')));
+  assert.equal(result.manualPrompt.destructive, true);
+});
+
+test('safe deterministic playbook is applied automatically when the match is confident', async () => {
+  reset(async () => diagnosis({
+    matched_id: 'inst-nginx-disk-headroom-low',
+    root_cause: 'Disk is full',
+    remediation_plan: [{ action: 'manual_review', description: 'Free disk space', command: null }],
+    confidence: 0.93,
+    risk_level: 'medium',
+  }));
+  let applied = [];
+  const result = await harness.prepareFix({
+    project,
+    vmName: 'vm1',
+    issue: { description: 'disk full', output: 'Insufficient free space' },
+    context: { software: 'nginx' },
+    applyFix: async (d) => { applied = d.remediation_plan.map((s) => s.command).filter(Boolean); return applied.map((command) => ({ command, exitCode: 0, success: true })); },
+  });
+  assert.equal(result.status, 'applied');
+  assert.ok(applied.includes('journalctl --vacuum-size=200M 2>/dev/null || true'));
+});
+
+test('external manual case returns a no-command confirmation prompt', async () => {
+  reset(async () => diagnosis({
+    matched_id: 'insufficient-cpu',
+    root_cause: 'VM does not meet minimum CPU requirement',
+    remediation_plan: [{ action: 'manual_review', description: 'Resize the VM before proceeding', command: null }],
+    confidence: 0.8,
+  }));
+  let applied = 0;
+  const result = await harness.prepareFix({
+    project,
+    vmName: 'vm1',
+    issue: { description: 'preflight failed', output: 'CPU below minimum' },
+    applyFix: async () => { applied += 1; return []; },
+  });
+  assert.equal(result.status, 'manual_action');
+  assert.equal(applied, 0);
+  assert.equal(result.manualPrompt.external, true);
+  assert.deepEqual(result.manualPrompt.commands, []);
+  assert.match(result.manualPrompt.reason, /Resize the VM/);
+});
+
+test('already-installed manual note is terminal, never a fix or port prompt', async () => {
+  reset(async () => diagnosis({
+    matched_id: 'inst-software-already-installed',
+    root_cause: 'Software is already installed',
+    remediation_plan: [{ action: 'manual_review', description: 'Use existing installation', command: null }],
+    confidence: 0.9,
+  }));
+  const result = await harness.prepareFix({
+    project,
+    vmName: 'vm1',
+    issue: { description: 'already installed', output: 'nginx is already installed' },
+    applyFix: async () => { throw new Error('must not apply'); },
+  });
+  assert.equal(result.status, 'terminal');
+  assert.equal(result.manualPrompt, null);
+});

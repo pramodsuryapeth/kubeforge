@@ -57,6 +57,119 @@ function SolutionPanel({ solution }) {
   );
 }
 
+/**
+ * Port conflicts stay a user decision. KubeForge never picks a port and never
+ * kills a process by itself: the user either supplies a free port, or explicitly
+ * confirms that the exact PID(s) holding the configured port may be stopped.
+ */
+function PortPrompt({ prompt, busy, onSubmit, onTakeover }) {
+  const initial = () => Object.fromEntries(prompt.fields.map((f) => [f.key, String(f.value ?? '')]));
+  const [ports, setPorts] = useState(initial);
+  const [error, setError] = useState('');
+  const [acknowledged, setAcknowledged] = useState(false);
+  useEffect(() => { setPorts(initial()); setError(''); setAcknowledged(false); }, [prompt]);
+
+  const holders = Array.isArray(prompt.holders) ? prompt.holders : [];
+  const stoppable = holders.filter((h) => !h.protected);
+  const blocked = holders.filter((h) => h.protected);
+
+  const submitPorts = () => {
+    const next = {};
+    for (const f of prompt.fields) {
+      const raw = String(ports[f.key] ?? '').trim();
+      const value = Number(raw);
+      if (!raw || !Number.isInteger(value) || value < f.min || value > f.max) {
+        setError(`${f.label} must be a whole number between ${f.min} and ${f.max}.`);
+        return;
+      }
+      next[f.key] = value;
+    }
+    if (prompt.fields.every((f) => next[f.key] === Number(f.value))) {
+      setError('Choose a different port before retrying.');
+      return;
+    }
+    setError('');
+    onSubmit(next);
+  };
+
+  const takeOver = () => {
+    if (!stoppable.length || !acknowledged) return;
+    const detail = stoppable.map((h) => `PID ${h.pid} (${h.name || 'unknown'}) on port ${h.port}`).join('\n');
+    if (!window.confirm(`Stop the following process(es) and continue the install?\n\n${detail}\n\nKubeForge will re-check these PIDs immediately before stopping them. Protected system and remote-access processes are never touched.`)) return;
+    setError('');
+    onTakeover?.(stoppable);
+  };
+
+  return (
+    <div className="mx-4 mb-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900" role="status">
+      <p className="mb-1 font-medium">KubeForge AI needs a port decision</p>
+      <p className="mb-2 opacity-90">{prompt.message}</p>
+      {prompt.reason && <p className="mb-2"><b>Error:</b> <span className="font-mono-log">{prompt.reason}</span></p>}
+      {error && <p className="mb-2 font-medium text-red-700">{error}</p>}
+
+      <div className="rounded-lg border border-blue-100 bg-white/70 p-2.5">
+        <p className="mb-1.5 font-medium text-blue-800">Option 1 — change the port</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {prompt.fields.map((f) => (
+            <label key={f.key} className="block">
+              <span className="mb-1 block font-medium text-blue-800">{f.label}</span>
+              <input
+                type="number"
+                min={f.min}
+                max={f.max}
+                value={ports[f.key] ?? ''}
+                onChange={(e) => setPorts((p) => ({ ...p, [f.key]: e.target.value }))}
+                className="kf-input py-1.5"
+              />
+              <span className="mt-0.5 block text-[10px] text-blue-700">Currently {f.value ?? 'unset'} · allowed {f.min}–{f.max}</span>
+            </label>
+          ))}
+        </div>
+        <button onClick={submitPorts} disabled={busy} className="kf-btn-primary mt-3 py-1.5"><Play size={13} /> Use this port &amp; retry install</button>
+        <p className="mt-1.5 text-[10px] opacity-80">Only this software’s saved settings change. No process is stopped.</p>
+      </div>
+
+      <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+        <p className="mb-1.5 font-medium">Option 2 — keep the current port</p>
+        {prompt.holderInspectError ? (
+          <p className="text-[11px]">KubeForge could not read the process holding the port ({prompt.holderInspectError}). Choose a different port or refresh the page.</p>
+        ) : holders.length === 0 ? (
+          <p className="text-[11px]">No process is listening on the configured port now. Re-run the install, or choose a different port if it fails again.</p>
+        ) : (
+          <>
+            <div className="space-y-1.5">
+              {holders.map((h) => (
+                <div key={`${h.port}:${h.pid}`} className="rounded border border-amber-100 bg-white/80 p-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <b>Port {h.port}</b><span>PID {h.pid}</span><span className="font-mono-log">{h.name || 'unknown'}</span>{h.user && <span className="opacity-70">as {h.user}</span>}
+                  </div>
+                  {h.command && <code className="mt-1 block break-all font-mono-log text-[10px] opacity-80">{h.command}</code>}
+                  {h.protected ? (
+                    <p className="mt-1 font-medium text-red-700">Not offered: {h.protectedReason}.</p>
+                  ) : (
+                    <p className="mt-1 text-[10px]"><b>Command(s) KubeForge will run:</b> {(h.commands || []).map((c) => <code key={c} className="ml-1 break-all font-mono-log">{c}</code>)}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            {blocked.length > 0 && <p className="mt-1.5 text-[10px] font-medium text-red-700">KubeForge will not stop protected system/remote-access processes. Use Option 1 for those ports.</p>}
+            {stoppable.length > 0 && (
+              <>
+                <label className="mt-2 flex cursor-pointer items-start gap-1.5 text-[11px]">
+                  <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="mt-0.5" />
+                  <span>I understand KubeForge will terminate only the listed process(es), and that service may be in use by something else.</span>
+                </label>
+                <button onClick={takeOver} disabled={busy || !acknowledged} className="kf-btn mt-2 border-amber-300 bg-amber-500 py-1.5 text-white hover:bg-amber-600 disabled:opacity-50"><ShieldAlert size={13} /> Stop listed process &amp; continue install</button>
+                <p className="mt-1.5 text-[10px] opacity-80">KubeForge re-checks the PID immediately before stopping it. Nothing is killed until you confirm.</p>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Exact commands KubeForge AI executed, from the VM solution record or the fix history. */
 function aiCommandsFor(details) {
   const fromSolution = (details?.solution?.fix?.commands || [])
@@ -116,7 +229,41 @@ function CopyLine({ text }) {
   );
 }
 
-function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigure, onUninstall }) {
+/**
+ * External-only manual cases (VM size, credentials, CIDR, firewall) cannot be
+ * executed from a host shell. KubeForge collected inspection evidence itself;
+ * the operator confirms the external change is done and KubeForge re-verifies.
+ * The browser never offers a command to copy or run.
+ */
+function ManualPrompt({ prompt, busy, onConfirm }) {
+  const [acknowledged, setAcknowledged] = useState(false);
+  useEffect(() => { setAcknowledged(false); }, [prompt]);
+  return (
+    <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="status">
+      <p className="mb-1 font-medium">{prompt.title || 'KubeForge AI needs an external change'}</p>
+      <p className="mb-2 opacity-90">{prompt.reason}</p>
+      {prompt.matchedId && <p className="mb-2 opacity-70">Matched pattern: <span className="font-mono-log">{prompt.matchedId}</span></p>}
+      {prompt.inspection?.length > 0 && (
+        <div className="mb-2 rounded border border-amber-100 bg-white/70 p-2">
+          <b>Read-only checks KubeForge ran automatically:</b>
+          {prompt.inspection.map((c, i) => <code key={i} className="mt-1 block break-all font-mono-log text-[10px] opacity-80">{c}</code>)}
+          {prompt.inspectionEvidence?.length > 0 && (
+            <p className="mt-1 text-[10px] opacity-70">{prompt.inspectionEvidence.map((e) => `${e.command} → exit ${e.exitCode ?? '—'}`).join(' · ')}</p>
+          )}
+        </div>
+      )}
+      <label className="flex cursor-pointer items-start gap-1.5">
+        <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="mt-0.5" />
+        <span>I have completed this change outside KubeForge. No command will be run in the browser.</span>
+      </label>
+      <button onClick={() => onConfirm?.()} disabled={busy || !acknowledged} className="kf-btn mt-2 border-amber-300 bg-amber-500 py-1.5 text-white hover:bg-amber-600 disabled:opacity-50">
+        <ShieldAlert size={13} /> Confirm &amp; verify automatically
+      </button>
+    </div>
+  );
+}
+
+function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onReconfigure, onUninstall }) {
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(null);
   const [detailError, setDetailError] = useState('');
@@ -127,6 +274,11 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigur
   // The backend re-checks that this exact script is installed before running again.
   const uninstallFailed = inst.meta.uninstallFailed === true;
   const canUninstall = (state === 'completed' || uninstallFailed) && inst.uninstallable !== false;
+  // The saved snapshot is authoritative after a run. Fall back to the detail
+  // record only for older snapshots that predate the prompt field.
+  const portPrompt = Object.prototype.hasOwnProperty.call(inst.meta, 'portPrompt')
+    ? inst.meta.portPrompt
+    : details?.meta?.portPrompt;
 
   const load = useCallback(async (r) => {
     setDetailError('');
@@ -175,10 +327,13 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigur
 
       {inst.meta.lastError && (state !== 'completed' || uninstallFailed) && <p className="px-4 pb-3 text-xs text-red-700">{uninstallFailed ? 'Last uninstall failed' : 'Last error'}: {inst.meta.lastError}</p>}
       {inst.solution && state !== 'completed' && <div className="px-4 pb-3"><SolutionPanel solution={inst.solution} /></div>}
+      {state === 'failed' && portPrompt && <PortPrompt prompt={portPrompt} busy={busy} onSubmit={(ports) => onRetryPorts(inst.software, ports)} onTakeover={(holders) => onTakeoverPort?.(inst.software, holders)} />}
+      {state === 'failed' && !portPrompt && inst.meta.manualPrompt && <ManualPrompt prompt={inst.meta.manualPrompt} busy={busy} onConfirm={() => onAckManual?.(inst.software)} />}
       {state === 'awaiting_approval' && inst.meta.pendingFix && (
         <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           <b>KubeForge AI diagnosis:</b> {inst.meta.pendingFix.diagnosis.root_cause}<br />
           <span className="opacity-80">Matched pattern: {inst.meta.pendingFix.diagnosis.matched_id || 'none'} · confidence {Math.round((inst.meta.pendingFix.diagnosis.confidence || 0) * 100)}%</span><br />
+          {inst.meta.pendingFix.manualPrompt?.destructive && <><b className="text-red-700">Destructive change — approve only if you have reviewed the exact commands below.</b><br /></>}
           <b>Proposed fix:</b> {(inst.meta.pendingFix.diagnosis.remediation_plan || []).map((s) => s.description).join('; ')}
           {(inst.meta.pendingFix.commands || []).length > 0 && (
             <div className="mt-2">
@@ -274,7 +429,7 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigur
 }
 
 /** Slide-over for one host: installation cards plus tabbed, per-script terminal output. */
-export default function HostDrawer({ projectId, projectName, projectType, vm, info, runs = {}, busy, canRemove, onClose, onRefresh, onRun, onApprove, onUninstall, onReconfigure, onRemove }) {
+export default function HostDrawer({ projectId, projectName, projectType, vm, info, runs = {}, busy, canRemove, onClose, onRefresh, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onUninstall, onReconfigure, onRemove }) {
   const installations = info?.installations || [];
   const [view, setView] = useState('terminal');
   const [activeSoftware, setActiveSoftware] = useState(installations[0]?.software || null);
@@ -334,7 +489,10 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
                   <div className="space-y-4">
                     {installations.map((inst) => (
                       <InstallCard key={inst.software} projectId={projectId} vm={vm.name} inst={inst} busy={busy}
-                        onRun={onRun} onApprove={() => onApprove(inst.software)} onReconfigure={(values) => onReconfigure(inst.software, values)}
+                        onRun={onRun} onApprove={() => onApprove(inst.software)} onRetryPorts={(ports) => onRetryPorts?.(inst.software, ports)}
+                        onTakeoverPort={(holders) => onTakeoverPort?.(inst.software, holders)}
+                        onAckManual={() => onAckManual?.(inst.software)}
+                        onReconfigure={(values) => onReconfigure(inst.software, values)}
                         onUninstall={(sw, label, purge) => onUninstall?.(sw, label, purge)} />
                     ))}
                   </div>
@@ -371,6 +529,12 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
                           {activeInst.meta.lastError && activeState !== 'completed' && <p className="mt-2 text-xs text-red-700">Last error: {activeInst.meta.lastError}</p>}
                         </div>
                         <SolutionPanel solution={terminalDetails?.solution} />
+                        {activeState === 'failed' && activeInst.meta.portPrompt && (
+                          <PortPrompt prompt={activeInst.meta.portPrompt} busy={busy} onSubmit={(ports) => onRetryPorts?.(activeSoftware, ports)} onTakeover={(holders) => onTakeoverPort?.(activeSoftware, holders)} />
+                        )}
+                        {activeState === 'failed' && !activeInst.meta.portPrompt && activeInst.meta.manualPrompt && (
+                          <ManualPrompt prompt={activeInst.meta.manualPrompt} busy={busy} onConfirm={() => onAckManual?.(activeSoftware)} />
+                        )}
                         <LogViewer lines={lines} title={`${activeInst.meta.label || activeSoftware} — ${vm.name}`} height="h-96" empty="Waiting for installer output…" />
                         {live?.message && <p className="text-xs text-platinum-600">{live.message}</p>}
                       </>

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# E2E shim: service changes are recorded, never applied to the test machine.
+echo "[fake systemctl] $*"
+exit 0

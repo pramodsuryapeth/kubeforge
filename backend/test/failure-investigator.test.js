@@ -33,3 +33,30 @@ const linux = investigate({
 assert.strictEqual(linux.key, 'inst-port-in-use');
 assert(linux.evidenceCommands.some((c) => /ss -ltnp/.test(c)), JSON.stringify(linux.evidenceCommands));
 console.log('ok: Linux port conflict still uses ss -ltnp evidence');
+
+// An explicit "already installed" stop is not a port conflict. AI must be told
+// the software is already present, not sent down a port/takeover path.
+const installed = investigate({
+  ...issue,
+  os: 'windows',
+  description: 'ERROR: KF_ALREADY_INSTALLED: NGINX is already installed/present on this VM. KubeForge stopped.',
+  output: 'nginx_already_installed info C:\\Program Files\\nginx\\nginx.exe',
+});
+assert.strictEqual(installed.key, 'inst-software-already-installed', JSON.stringify(installed));
+assert(installed.evidenceCommands.some((c) => /Get-Command/.test(c)), JSON.stringify(installed.evidenceCommands));
+assert(!installed.evidenceCommands.some((c) => /Get-NetTCPConnection/.test(c)), 'existing install must not be probed as a port conflict');
+console.log('ok: already-installed stop keeps its own playbook and evidence');
+
+// Preflight issues carry the canonical key as `key` (not `issueKey`). A trusted
+// check must keep that key and use its playbook evidence instead of falling
+// back to generic probes.
+const preflight = investigate({
+  trustedKey: true,
+  key: 'swap-enabled',
+  label: 'Swap is enabled',
+  description: 'Swap is enabled — check failed on node1',
+  output: 'Filename Type Size Used Priority',
+});
+assert.strictEqual(preflight.key, 'swap-enabled', JSON.stringify(preflight));
+assert(preflight.evidenceCommands.some((c) => /swapon --show/.test(c)), JSON.stringify(preflight.evidenceCommands));
+console.log('ok: trusted preflight key works with the key field used by generateDiff');

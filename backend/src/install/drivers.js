@@ -52,7 +52,15 @@ const linux = {
   appendHistory: (r, id, type, message, data) => store.appendHistory(r, id, type, message, data),
   writeSolution: (r, id, record) => store.writeSolution(r, id, record),
 
-  /** Remove every local artifact of THIS software: scripts, JSON status/config, history, logs. */
+  /** Remove ONLY the script directory (installer, uninstaller, helpers). All JSON/state stays. */
+  async removeScripts(r, id) {
+    assertSafeId(id);
+    const p = `${store.rootOf(id)}/script`;
+    const x = await r.sh(`rm -rf -- ${shellSingleQuote(p)}`);
+    if (x.code !== 0) throw new Error(`Could not remove scripts for ${id}: ${x.stderr || x.stdout}`);
+  },
+
+  /** After a successful uninstall: delete every trace of THIS software, nothing else. */
   async cleanup(r, id) {
     assertSafeId(id);
     const root = store.rootOf(id);
@@ -188,11 +196,16 @@ $t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(${psq(Buffer.from
     if (x.code !== 0) throw new Error(`Could not write history: ${x.stdout}`);
   },
 
-  /**
-   * Remove every local artifact of THIS software: install/uninstall scripts, encrypted and
-   * decrypted config, meta/status/history/solution JSON, audit files and the runner's
-   * shared uninstall state. Never touches the common KubeForge directory or other software.
-   */
+  /** Remove ONLY the script directory (installer, uninstaller, helpers). All JSON/state stays. */
+  async removeScripts(r, id) {
+    assertSafeId(id);
+    const p = j(winRoot(id), 'script');
+    const x = await r.ps(`$p=${psq(p)}
+if(Test-Path -LiteralPath $p){ for($i=0;$i -lt 4;$i++){ try { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop; break } catch { if($i -eq 3){ throw }; Start-Sleep -Milliseconds 500 } } }`);
+    if (x.code !== 0) throw new Error(`Could not remove scripts for ${id}: ${x.stdout}`);
+  },
+
+  /** After a successful uninstall: delete every trace of THIS software, nothing else. */
   async cleanup(r, id) {
     assertSafeId(id);
     const up = uninstallPaths(id, winRoot(id));
