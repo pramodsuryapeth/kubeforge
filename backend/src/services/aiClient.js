@@ -1,5 +1,6 @@
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 10000);
+const AI_ADMIN_TOKEN = process.env.AI_ADMIN_TOKEN || '';
 
 const asText = (value, limit = 2000) => String(value === undefined || value === null ? '' : value).slice(0, limit);
 
@@ -120,62 +121,126 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
   }
 }
 
+function requestHeaders() {
+  const headers = { 'Content-Type': 'application/json' };
+  if (AI_ADMIN_TOKEN) headers['X-Admin-Token'] = AI_ADMIN_TOKEN;
+  return headers;
+}
+
+/** Best-effort JSON call. Learning/review must never break a running workflow. */
+async function request(path, { method = 'GET', body } = {}) {
+  const timeout = Number.isFinite(AI_TIMEOUT_MS) && AI_TIMEOUT_MS > 0 ? AI_TIMEOUT_MS : 10000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(`${AI_SERVICE_URL}${path}`, {
+      method,
+      headers: requestHeaders(),
+      signal: controller.signal,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+    return { ok: true, data: await res.json().catch(() => null) };
+  } catch (err) {
+    const reason = err && err.name === 'AbortError'
+      ? `timed out after ${timeout}ms`
+      : (err && err.message) || String(err);
+    // eslint-disable-next-line no-console
+    console.warn(`Could not reach KubeForge AI (non-fatal): ${reason}`);
+    return { ok: false, error: err, reason };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function casePayload(verifiedCase, matchedId, success) {
+  if (!verifiedCase || typeof verifiedCase !== 'object') return null;
+  return {
+    signature: asText(verifiedCase.signature || verifiedCase.failure, 240),
+    failure: asText(verifiedCase.failure, 240),
+    root_cause: asText(verifiedCase.rootCause || verifiedCase.root_cause, 240),
+    matched_id: matchedId ? asText(matchedId, 200) : null,
+    risk_level: ['low', 'medium', 'high'].includes(verifiedCase.riskLevel || verifiedCase.risk_level)
+      ? (verifiedCase.riskLevel || verifiedCase.risk_level) : 'medium',
+    context: verifiedCase.context && typeof verifiedCase.context === 'object'
+      ? verifiedCase.context : {},
+    commands: Array.isArray(verifiedCase.commands)
+      ? verifiedCase.commands.slice(0, 4).map((command) => asText(command, 240)) : [],
+    success: Boolean(success),
+  };
+}
+
 /**
  * Reports whether a fix actually resolved the issue. Best-effort: a feedback
- * failure must never break a workflow that is already in progress.
+ * failure must never break a workflow that is already in progress. A verified
+ * fix is also promoted to a dynamic-KB candidate by the AI service.
  */
 async function reportOutcome({ matchedId, success, case: verifiedCase = null }) {
-  if (!matchedId) return false; // e.g. the manual-review fallback has no entry to credit
-  // Best-effort does not mean unbounded: a service that accepts the connection
-  // but never answers must not leave install/Kerberos workflows hanging.
-  const timeout = Number.isFinite(AI_TIMEOUT_MS) && AI_TIMEOUT_MS > 0 ? AI_TIMEOUT_MS : 10000;
+  const payload = casePayload(verifiedCase, matchedId, success);
+  if (!matchedId && !payload) return false;
 
-  async function post(path, body) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
-    try {
-      const res = await fetch(`${AI_SERVICE_URL}${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return true;
-    } catch (err) {
-      const reason = err && err.name === 'AbortError'
-        ? `timed out after ${timeout}ms`
-        : (err && err.message) || String(err);
-      // eslint-disable-next-line no-console
-      console.warn(`Could not report outcome to KubeForge AI (non-fatal): ${reason}`);
-      return false;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  const recorded = await post('/feedback', {
-    matched_id: asText(matchedId, 200),
-    success: Boolean(success),
-  });
-  // A verified fix becomes a reusable local case. This is deliberately a
-  // second best-effort call: case storage must never affect the repair result.
-  if (verifiedCase && typeof verifiedCase === 'object') {
-    await post('/cases', {
-      signature: asText(verifiedCase.signature, 240),
-      failure: asText(verifiedCase.failure, 240),
-      root_cause: asText(verifiedCase.rootCause || verifiedCase.root_cause, 240),
-      matched_id: asText(matchedId, 200),
-      risk_level: ['low', 'medium', 'high'].includes(verifiedCase.riskLevel)
-        ? verifiedCase.riskLevel : 'medium',
-      context: verifiedCase.context && typeof verifiedCase.context === 'object'
-        ? verifiedCase.context : {},
-      commands: Array.isArray(verifiedCase.commands)
-        ? verifiedCase.commands.slice(0, 4).map((command) => asText(command, 240)) : [],
-      success: Boolean(success),
+  let recorded = false;
+  if (matchedId) {
+    const result = await request('/feedback', {
+      method: 'POST',
+      body: { matched_id: asText(matchedId, 200), success: Boolean(success) },
     });
+    recorded = result.ok;
   }
+  // A verified fix becomes a reusable local case even when no static KB entry
+  // matched (the whole point of learning new problems). The AI service turns
+  // successful cases into approval-gated dynamic candidates.
+  if (payload) recorded = (await request('/cases', { method: 'POST', body: payload })).ok || recorded;
   return recorded;
 }
 
-module.exports = { diagnose, reportOutcome, AI_SERVICE_URL, AI_TIMEOUT_MS };
+async function listDynamicKnowledge() {
+  const result = await request('/dynamic-kb');
+  return result.ok ? result.data : null;
+}
+
+async function proposeDynamicCandidate(payload) {
+  const body = casePayload(payload, payload && payload.matched_id, true);
+  if (!body) return null;
+  const result = await request('/dynamic-kb/candidates', { method: 'POST', body });
+  return result.ok ? result.data : null;
+}
+
+async function approveDynamicKnowledge(entryId, approvedBy) {
+  const result = await request(`/dynamic-kb/${encodeURIComponent(asText(entryId, 120))}/approve`, {
+    method: 'POST',
+    body: { approved_by: asText(approvedBy, 120) },
+  });
+  return result.ok ? result.data : null;
+}
+
+async function rejectDynamicKnowledge(entryId, reason = '') {
+  const result = await request(`/dynamic-kb/${encodeURIComponent(asText(entryId, 120))}/reject`, {
+    method: 'POST',
+    body: { reason: asText(reason, 240) },
+  });
+  return result.ok ? result.data : null;
+}
+
+async function reportDynamicOutcome(entryId, success) {
+  const result = await request('/dynamic-kb/outcomes', {
+    method: 'POST',
+    body: { id: asText(entryId, 120), success: Boolean(success) },
+  });
+  return result.ok ? result.data : null;
+}
+
+module.exports = {
+  diagnose,
+  reportOutcome,
+  listDynamicKnowledge,
+  proposeDynamicCandidate,
+  approveDynamicKnowledge,
+  rejectDynamicKnowledge,
+  reportDynamicOutcome,
+  AI_SERVICE_URL,
+  AI_TIMEOUT_MS,
+};

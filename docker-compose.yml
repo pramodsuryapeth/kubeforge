@@ -62,8 +62,12 @@ services:
       CASES_PATH: /data/cases.json
       CASES_ENABLED: ${CASES_ENABLED:-true}
       MAX_CASES: ${MAX_CASES:-250}
+      DYNAMIC_KB_ENABLED: ${DYNAMIC_KB_ENABLED:-true}
+      DYNAMIC_KB_PATH: /data/dynamic_kb.json
+      MAX_DYNAMIC_KB_ENTRIES: ${MAX_DYNAMIC_KB_ENTRIES:-200}
+      AI_ADMIN_TOKEN: ${AI_ADMIN_TOKEN:-}
     volumes:
-      - ai-data:/data          # learned fix outcomes survive restarts
+      - ai-data:/data          # learned cases + approved dynamic knowledge survive restarts
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 15s
@@ -83,6 +87,8 @@ services:
       MONGODB_URI: mongodb://mongo:27017/kubeforge
       AI_SERVICE_URL: http://ai-service:8000
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-12000}
+      AI_ADMIN_TOKEN: ${AI_ADMIN_TOKEN:-}
+      KNOWLEDGE_ADMIN_EMAILS: ${KNOWLEDGE_ADMIN_EMAILS:-}
       # 64 hex characters. Encrypts vault credentials, install configs and (by default) signs login sessions.
       CREDENTIAL_ENCRYPTION_KEY: "${CREDENTIAL_ENCRYPTION_KEY:?Set CREDENTIAL_ENCRYPTION_KEY in .env (run: openssl rand -hex 32)}"
       JWT_SECRET: ${JWT_SECRET:-}

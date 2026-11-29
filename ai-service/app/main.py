@@ -3,18 +3,27 @@ KubeForge AI service.
 
 Thin FastAPI wrapper around app.diagnose.diagnose(): validates the request,
 runs evidence-based retrieval + synthesis, and returns a typed response.
-Also exposes /feedback so verified outcomes can improve future ranking.
+Also exposes /feedback so verified outcomes can improve future ranking, and a
+small authenticated dynamic-KB review API for approved reusable fixes.
 """
-from fastapi import FastAPI
+import os
+from typing import Optional
+
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import cases
-from app.schemas import DiagnoseRequest, DiagnoseResponse, FeedbackRequest, VerifiedCaseRequest
+from app import cases, dynamic_kb
+from app.schemas import (
+    ApprovalRequest, DiagnoseRequest, DiagnoseResponse, DynamicCandidateRequest,
+    DynamicOutcomeRequest, FeedbackRequest, RejectRequest, VerifiedCaseRequest,
+)
 from app.diagnose import diagnose as run_diagnosis
 from app.knowledge_base import KNOWLEDGE_BASE
 from app.kb_loader import KB_VERSION
 from app.local_model import status as local_model_status
 from app.outcomes import record_outcome, all_stats
+
+_ADMIN_TOKEN = os.getenv("AI_ADMIN_TOKEN") or ""
 
 app = FastAPI(
     title="KubeForge AI Service",
@@ -22,7 +31,7 @@ app = FastAPI(
         "Evidence-based diagnosis and remediation planning for Kubernetes node "
         "readiness, software installation and Kerberos setup failures."
     ),
-    version="1.1.0",
+    version="1.2.0",
 )
 
 app.add_middleware(
@@ -35,12 +44,24 @@ app.add_middleware(
 _KNOWN_IDS = {entry["id"] for entry in KNOWLEDGE_BASE}
 
 
+def _require_admin(token):
+    """Dynamic knowledge is the only writable trust boundary in this service."""
+    if not _ADMIN_TOKEN or not token or token != _ADMIN_TOKEN:
+        raise HTTPException(status_code=403, detail="AI_ADMIN_TOKEN is required for this operation")
+
+
 def _is_known_id(matched_id):
-    return matched_id in _KNOWN_IDS or matched_id in cases.known_ids()
+    return (
+        matched_id in _KNOWN_IDS
+        or matched_id in cases.known_ids()
+        or matched_id in dynamic_kb.known_ids()
+    )
 
 
 def _linked_kb_id(matched_id):
-    return matched_id if matched_id in _KNOWN_IDS else cases.linked_kb_id(matched_id)
+    if matched_id in _KNOWN_IDS:
+        return matched_id
+    return cases.linked_kb_id(matched_id) or matched_id
 
 
 @app.get("/health")
@@ -52,6 +73,7 @@ def health():
         "knowledge_version": KB_VERSION,
         "local_model": local_model_status(),
         "cases": cases.status(),
+        "dynamic_kb": dynamic_kb.status(),
     }
 
 
@@ -81,6 +103,9 @@ def feedback_endpoint(req: FeedbackRequest):
     if not _is_known_id(req.matched_id):
         return {"status": "ignored", "reason": "unknown matched_id"}
     record_outcome(req.matched_id, req.success)
+    # Approved dynamic entries are demoted automatically when they keep failing.
+    if req.matched_id in dynamic_kb.known_ids():
+        dynamic_kb.report_outcome(req.matched_id, req.success)
     return {"status": "recorded"}
 
 
@@ -89,9 +114,10 @@ def case_endpoint(req: VerifiedCaseRequest):
     """Promotes a verified harness fix into the local case library.
 
     The backend sends signatures, context and commands only — never stdout,
-    credentials or secrets. Unknown or malformed cases are ignored.
+    credentials or secrets. A successful case also becomes a dynamic-KB
+    candidate. It stays non-executable until a human approves it.
     """
-    case_id = cases.record_case({
+    payload = {
         "signature": req.signature,
         "failure": req.failure,
         "root_cause": req.root_cause,
@@ -99,14 +125,26 @@ def case_endpoint(req: VerifiedCaseRequest):
         "risk_level": req.risk_level,
         "context": req.context,
         "commands": req.commands,
-    }, success=req.success)
-    return {"status": "recorded" if case_id else "ignored", "case_id": case_id}
+    }
+    case_id = cases.record_case(payload, success=req.success)
+    candidate_id = None
+    if case_id and req.success:
+        candidate_id = dynamic_kb.propose({**payload, "case_id": case_id, "verified": True})
+    return {
+        "status": "recorded" if case_id else "ignored",
+        "case_id": case_id,
+        "candidate_id": candidate_id,
+    }
 
 
 @app.get("/stats")
 def stats_endpoint():
-    """Real-world track record of knowledge entries and local cases."""
-    return {"knowledge": all_stats(), "cases": cases.status()}
+    """Real-world track record of knowledge entries, cases and dynamic entries."""
+    return {
+        "knowledge": all_stats(),
+        "cases": cases.status(),
+        "dynamic_kb": dynamic_kb.status(),
+    }
 
 
 @app.get("/knowledge")
@@ -127,3 +165,67 @@ def knowledge_endpoint():
         }
         for entry in KNOWLEDGE_BASE
     ]
+
+
+# ---- Dynamic knowledge (approval-gated) ---------------------------------
+
+@app.get("/dynamic-kb")
+def dynamic_kb_list(x_admin_token: Optional[str] = Header(default=None)):
+    _require_admin(x_admin_token)
+    return {"status": dynamic_kb.status(), "entries": dynamic_kb.list_entries()}
+
+
+@app.post("/dynamic-kb/candidates")
+def dynamic_kb_propose(
+    req: DynamicCandidateRequest,
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    """Manually submit a verified fix. It is always stored as a candidate."""
+    _require_admin(x_admin_token)
+    entry_id = dynamic_kb.propose({
+        "signature": req.signature,
+        "failure": req.failure,
+        "root_cause": req.root_cause,
+        "matched_id": req.matched_id,
+        "risk_level": req.risk_level,
+        "context": req.context,
+        "commands": req.commands,
+        "verified": req.verified,
+        "case_id": req.matched_id,
+    })
+    return {"status": "candidate" if entry_id else "ignored", "id": entry_id}
+
+
+@app.post("/dynamic-kb/{entry_id}/approve")
+def dynamic_kb_approve(
+    entry_id: str,
+    req: ApprovalRequest,
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    _require_admin(x_admin_token)
+    if not dynamic_kb.approve(entry_id, req.approved_by):
+        raise HTTPException(status_code=404, detail="No approvable candidate with that id")
+    return {"status": "approved", "id": entry_id}
+
+
+@app.post("/dynamic-kb/{entry_id}/reject")
+def dynamic_kb_reject(
+    entry_id: str,
+    req: RejectRequest,
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    _require_admin(x_admin_token)
+    if not dynamic_kb.reject(entry_id, req.reason):
+        raise HTTPException(status_code=404, detail="No rejectable entry with that id")
+    return {"status": "rejected", "id": entry_id}
+
+
+@app.post("/dynamic-kb/outcomes")
+def dynamic_kb_outcome(
+    req: DynamicOutcomeRequest,
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    _require_admin(x_admin_token)
+    if not dynamic_kb.report_outcome(req.id, req.success):
+        return {"status": "ignored", "reason": "not an approved dynamic entry"}
+    return {"status": "recorded", "id": req.id}

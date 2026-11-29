@@ -20,7 +20,7 @@ import re
 from collections import Counter
 from typing import NamedTuple
 
-from app import cases, local_model
+from app import cases, dynamic_kb, local_model
 from app.knowledge_base import KNOWLEDGE_BASE
 from app.outcomes import score_adjustment, success_rate
 
@@ -190,6 +190,13 @@ def retrieve(
     case_entries = cases.retrieve_cases(query, wanted, top_k=max(3, top_k)) if include_cases else []
     candidates.extend(
         entry for entry in case_entries if not platform or platform in _platforms(entry)
+    )
+    # Approved dynamic entries are read on every request: a new approval takes
+    # effect without restarting the service. Candidates and rejected ideas are
+    # deliberately absent, so they can never reach the backend safety gate.
+    candidates.extend(
+        entry for entry in dynamic_kb.approved_entries()
+        if not platform or platform in _platforms(entry)
     )
     if not candidates:
         return []

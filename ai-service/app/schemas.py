@@ -64,3 +64,27 @@ class VerifiedCaseRequest(BaseModel):
     context: Dict[str, str] = {}
     commands: List[str] = []
     success: bool = True
+
+
+class DynamicCandidateRequest(BaseModel):
+    signature: str = ""
+    failure: str = ""
+    root_cause: str = ""
+    matched_id: Optional[str] = None
+    risk_level: str = "medium"
+    context: Dict[str, str] = {}
+    commands: List[str] = []
+    verified: bool = True
+
+
+class ApprovalRequest(BaseModel):
+    approved_by: str = Field(default="", min_length=1, max_length=120)
+
+
+class RejectRequest(BaseModel):
+    reason: str = Field(default="", max_length=240)
+
+
+class DynamicOutcomeRequest(BaseModel):
+    id: str = Field(default="", min_length=1, max_length=120)
+    success: bool

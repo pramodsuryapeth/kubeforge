@@ -151,6 +151,9 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY` and, for Kerberos, `PUBLIC_BASE_U
 | `LOCAL_MODEL_ENABLED`, `LOCAL_MODEL`, `LOCAL_MODEL_TIMEOUT` | Optional local Ollama-compatible planner. |
 | `LOCAL_EMBEDDINGS_ENABLED`, `LOCAL_EMBEDDINGS_MODEL` | Optional semantic reranking. |
 | `CASES_ENABLED`, `MAX_CASES` | Verified-outcome learning and its cap. |
+| `DYNAMIC_KB_ENABLED`, `MAX_DYNAMIC_KB_ENTRIES` | Approval-gated dynamic repair knowledge and its cap. |
+| `AI_ADMIN_TOKEN` | Shared secret for dynamic-knowledge review endpoints. Generate with `openssl rand -hex 24`. |
+| `KNOWLEDGE_ADMIN_EMAILS` | Comma-separated accounts allowed to approve dynamic entries. Empty means any signed-in user. |
 | `AI_TIMEOUT_MS` | Backend timeout for the AI service. |
 | `KUBESPRAY_PATH` | Absolute path to a Kubespray checkout when using that method. |
 | `KF_HOST_SNAPSHOT_TTL_MS`, `KF_HOST_SNAPSHOT_PARALLEL` | Snapshot freshness window and parallel host reads. |
@@ -170,6 +173,18 @@ Every failure follows the same loop: normalise the error → collect read-only e
 | Port already in use | Presented as a decision to the user; KubeForge never changes a port or stops a process without explicit confirmation. |
 
 Nothing is executed from the browser, and the user is never asked to copy or run a command.
+
+### Dynamic repair knowledge
+
+The curated `ai-service/kb/v1` playbooks stay read-only. Fixes that are actually verified on a host are also promoted into an approval-gated dynamic layer:
+
+1. A successful repair is stored as a sanitized case (signature, context, root cause and exact commands only).
+2. The AI service creates a **candidate** dynamic entry. Candidates are not retrievable and cannot reach the safety gate.
+3. A signed-in reviewer lists candidates with `GET /api/knowledge/dynamic` and approves the exact commands with `POST /api/knowledge/dynamic/:id/approve`.
+4. Only approved entries join retrieval. Destructive commands are forced to `high` risk, so they still pause for one explicit confirmation before execution.
+5. Repeated failures demote and disable an approved entry automatically.
+
+Rejected ideas stay rejected even if the same failure is seen again. No model-generated command can become executable without a human approving it.
 
 ---
 
@@ -227,4 +242,4 @@ The hosted documentation is published with GitHub Pages from the `docs/` folder 
 
 ## Extending the system
 
-Knowledge-base entries live in `ai-service/kb/v1/entries.json` and are validated at startup. Deterministic host fixes belong in `backend/src/services/manualPlaybooks.js`. New installers and uninstallers live under `backend/scripts/linux/` and `backend/scripts/windows/`.
+Curated knowledge-base entries live in `ai-service/kb/v1/` and are validated at startup. Approved dynamic entries are stored on the mounted `ai-data` volume at `/data/dynamic_kb.json`. Deterministic host fixes belong in `backend/src/services/manualPlaybooks.js`. New installers and uninstallers live under `backend/scripts/linux/` and `backend/scripts/windows/`.

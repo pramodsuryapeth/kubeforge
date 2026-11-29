@@ -67,13 +67,18 @@ function manualNote(diagnosis) {
     || 'No automated fix is known for this failure';
 }
 
-/** Records an outcome only when there is a real knowledge entry to credit. Best-effort by design. */
+/**
+ * Records an outcome only when there is something real to credit: either a
+ * matched knowledge entry or a verified fix payload. Best-effort by design.
+ */
 async function recordOutcome(diagnosis, success, details = {}) {
-  if (!diagnosis || !diagnosis.matched_id) return false;
+  const matchedId = diagnosis && diagnosis.matched_id ? diagnosis.matched_id : null;
+  const verifiedCase = details.verifiedCase || null;
+  if (!matchedId && !verifiedCase) return false;
   return aiClient.reportOutcome({
-    matchedId: diagnosis.matched_id,
+    matchedId,
     success: Boolean(success),
-    case: details.verifiedCase || null,
+    case: verifiedCase,
   });
 }
 
@@ -119,7 +124,7 @@ function buildVerifiedCase(project, vmName, {
   currentState, desiredState,
 } = {}) {
   const commands = verifiedCommands(entries);
-  if (!commands.length || !diagnosis.matched_id) return null;
+  if (!commands.length) return null;
   const signature = investigation.fingerprint
     || (investigation.signatures || [])[0]
     || issue.output
@@ -129,6 +134,7 @@ function buildVerifiedCase(project, vmName, {
     signature: clipHistory(signature, MAX_HISTORY_TEXT_LENGTH),
     failure: clipHistory((investigation.signatures || [])[0] || issue.label || issue.description || issue.key),
     rootCause: clipHistory(diagnosis.root_cause),
+    matched_id: diagnosis.matched_id || null,
     riskLevel: ['low', 'medium', 'high'].includes(diagnosis.risk_level) ? diagnosis.risk_level : 'medium',
     context: caseContext(project, vmName, stage, issue, currentState, desiredState),
     commands: commands.map((item) => item.command),

@@ -9,6 +9,7 @@ const credentialsRouter = require('./src/routes/credentials');
 const installRouter = require('./src/routes/install');
 const authRouter = require('./src/routes/auth');
 const kerberosPublicRouter = require('./src/routes/kerberosPublic');
+const knowledgeRouter = require('./src/routes/knowledge');
 const { requireAuth } = require('./src/middleware/auth');
 
 const app = express();
@@ -32,6 +33,7 @@ app.use('/api/projects', projectsRouter);
 app.use('/api/projects', pipelineRouter);
 app.use('/api', installRouter); // software installs + Kerberos (state lives on the VMs under /opt/kubeforge)
 app.use('/api/vault/credentials', credentialsRouter);
+app.use('/api/knowledge', knowledgeRouter); // approval-gated dynamic repair knowledge
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });
