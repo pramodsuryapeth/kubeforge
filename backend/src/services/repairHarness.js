@@ -229,13 +229,37 @@ async function diagnoseFailure({
     // evidence. This stays inside the same harness; no fix is attempted yet.
     const weak = diagnosis.abstained || Number(diagnosis.confidence || 0) < MIN_ADAPTIVE_CONFIDENCE;
     if (weak && enableAdaptiveProbes !== false) {
-      const probes = selectProbes({
-        investigation,
-        issue: aiIssue,
-        context,
-        evidence: allEvidence,
-        limit: MAX_ADAPTIVE_PROBES,
-      });
+      // Dynamic investigation: the local SLM may write its own read-only probes
+      // from the evidence we already have. Its output is re-validated in the
+      // AI client; if it is absent or unsafe we fall back to the fixed catalog.
+      let probes = [];
+      if (typeof aiClient.suggestProbes === 'function') {
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          probes = await aiClient.suggestProbes({
+            vmName,
+            os,
+            issue: aiIssue,
+            evidence: allEvidence,
+            signatures: investigation.signatures,
+            suggestedIssueKey: investigation.key,
+            context,
+            stage,
+          }) || [];
+        } catch (err) {
+          emitStep(emit, `[${stage}] Dynamic probes unavailable, using the catalog: ${err.message}`);
+        }
+      }
+      if (!probes.length) {
+        probes = selectProbes({
+          investigation,
+          issue: aiIssue,
+          context,
+          evidence: allEvidence,
+          limit: MAX_ADAPTIVE_PROBES,
+        });
+      }
+      probes = probes.slice(0, MAX_ADAPTIVE_PROBES);
       if (probes.length) {
         emitStep(emit, `[${stage}] Adaptive evidence probes: ${probes.join(' | ')}`);
         // eslint-disable-next-line no-await-in-loop

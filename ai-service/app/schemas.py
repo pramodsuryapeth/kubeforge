@@ -24,6 +24,24 @@ class DiagnoseRequest(BaseModel):
     os: str = "linux"
     context: Dict[str, str] = {}
     top_k: int = Field(default=3, ge=1, le=10)
+    dynamic_apply: Optional[bool] = None
+
+
+class ProbeRequest(BaseModel):
+    vm_name: str
+    failure_info: str
+    evidence: List[EvidenceItem] = []
+    failure_signatures: List[str] = []
+    issue_key: Optional[str] = None
+    issue_label: Optional[str] = None
+    suggested_issue_key: Optional[str] = None
+    os: str = "linux"
+    context: Dict[str, str] = {}
+
+
+class ProbeResponse(BaseModel):
+    commands: List[str] = []
+    planner: str = "local-model"
 
 
 class RemediationStep(BaseModel):
@@ -31,6 +49,7 @@ class RemediationStep(BaseModel):
     description: str
     command: Optional[str] = None
     rollback: Optional[str] = None
+    dynamic: bool = False
 
 
 class DiagnoseResponse(BaseModel):

@@ -952,15 +952,16 @@ export default function Docs({ publicView = false }) {
 
               <Section id="ai-harness" eyebrow="AI internals" title="Local engine and repair harness">
                 <p>
-                  KubeForge AI runs entirely in your deployment. It uses strict knowledge-base retrieval, verified local cases and real outcome statistics. An optional Ollama-compatible planner (<Code>qwen2.5:3b-instruct</Code> by default) may only recombine steps that retrieval already returned; it never invents a command, path or package. If Ollama is unavailable, slow or returns an unsafe plan, the deterministic result is used instead.
+                  KubeForge AI runs entirely in your deployment. It uses strict knowledge-base retrieval, verified local cases and real outcome statistics. An optional Ollama-compatible planner (<Code>qwen2.5:3b-instruct</Code> by default) recombines steps that retrieval already returned. When <Code>DYNAMIC_APPLY_ENABLED=true</Code> it may also write an evidence-adaptive command from the live port, PID, service or path; every command is validated and re-checked by the safety gate before it runs. If Ollama is unavailable, slow or returns an unsafe plan, the deterministic result is used instead.
                 </p>
                 <DataTable
                   headers={['Stage', 'What happens']}
                   rows={[
                     ['Normalise', 'The failure text, OS and command are converted to a canonical problem shape.'],
-                    ['Investigate', 'OS-specific signatures select probes — including Windows PID/port errors and the Docker SID failure.'],
+                    ['Investigate', 'OS-specific signatures select probes. With DYNAMIC_INVESTIGATION_ENABLED, the local model may propose extra read-only probes; unsafe ones are discarded.'],
                     ['Collect evidence', 'Fresh read-only commands run over the same SSH or WinRM channel; evidence is bounded and redacted.'],
                     ['Retrieve', '227 loaded knowledge entries, verified cases and outcome history are ranked for this exact context.'],
+                    ['Plan dynamically', 'The local SLM may write the exact command. Only single reversible commands can auto-apply; unknown or destructive ones wait for approval.'],
                     ['Safety gate', 'A known match, confidence ≥ 0.62 and an executable command are required before anything runs.'],
                     ['Apply and verify', 'Commands run with the Vault credential; the failed check is re-run before success is recorded.'],
                     ['Feedback', 'Only verified outcomes update future ranking. Up to 3 attempts; an identical repeated failure stops early.'],
@@ -969,7 +970,7 @@ export default function Docs({ publicView = false }) {
                 <Note tone="safe" title="Safety gate in plain language">
                   Low and medium-risk fixes apply automatically and the exact command is shown first. High-risk fixes show the exact command and wait for <Code>Apply fix &amp; re-run</Code> or <Code>Apply &amp; Continue Setup</Code>. The optional project setting <Code>Fully automatic</Code> can auto-apply non-destructive high-risk fixes; <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code> and destructive command patterns always require approval. Manual-only notes are resolved by fixed backend playbooks, not by trusting an AI-written command; destructive ones wait for one explicit approval. External-only changes show a no-command confirmation card that re-runs verification.
                 </Note>
-                <CodeBlock label="AI service endpoints" code={"GET  /health     loaded entries, local model and case status\nGET  /stats      real outcome track record\nGET  /knowledge  machine-readable known patterns\nGET  /cases      bounded verified cases\nPOST /diagnose   evidence-based diagnosis\nPOST /feedback   verified outcome for a matched entry\nPOST /cases      promote a verified fix (signature + context + commands)"} />
+                <CodeBlock label="AI service endpoints" code={"GET  /health     loaded entries, local model and case status\nGET  /stats      real outcome track record\nGET  /knowledge  machine-readable known patterns\nGET  /cases      bounded verified cases\nPOST /diagnose   evidence-based diagnosis\nPOST /probe      validated read-only probe proposals\nPOST /feedback   verified outcome for a matched entry\nPOST /cases      promote a verified fix (signature + context + commands)"} />
                 <Disclosure title="What the AI never receives">
                   Verified cases contain a signature, bounded context and commands only. No stdout, credentials, secrets or full command output is sent to the AI service. The AI cannot install an agent, browse the internet, reach hosts outside the project, or change its own source code.
                 </Disclosure>

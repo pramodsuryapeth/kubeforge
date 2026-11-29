@@ -151,6 +151,7 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY` and, for Kerberos, `PUBLIC_BASE_U
 | `ALLOW_REGISTRATION` | Set `false` to close sign-ups. |
 | `COOKIE_SECURE`, `SESSION_HOURS` | Cookie security and session lifetime. |
 | `LOCAL_MODEL_ENABLED`, `LOCAL_MODEL`, `LOCAL_MODEL_TIMEOUT` | Optional local Ollama-compatible planner. |
+| `DYNAMIC_INVESTIGATION_ENABLED`, `DYNAMIC_APPLY_ENABLED` | Let the local SLM write read-only probes and evidence-adaptive fix commands (both gated). Set `false` for retrieval-only planning. |
 | `LOCAL_EMBEDDINGS_ENABLED`, `LOCAL_EMBEDDINGS_MODEL` | Optional semantic reranking. |
 | `CASES_ENABLED`, `MAX_CASES` | Verified-outcome learning and its cap. |
 | `AI_TIMEOUT_MS` | Backend timeout for the AI service. |
@@ -170,6 +171,8 @@ Every failure follows the same loop: normalise the error → collect read-only e
 | Manual-review diagnosis | Resolved by fixed backend playbooks; destructive ones require one approval. |
 | Change outside the host (VM size, credentials, network configuration) | Confirmed in the UI, then verified again by the backend. |
 | Port already in use | Presented as a decision to the user; KubeForge never changes a port or stops a process without explicit confirmation. |
+
+With `DYNAMIC_APPLY_ENABLED=true`, the local SLM may write the exact command from live evidence (port, PID, service, path). It still goes through the same gate: only commands on a reversible allow-list can auto-apply; unknown, chained, secret-bearing or destructive commands always wait for approval. `DYNAMIC_INVESTIGATION_ENABLED=true` lets it propose extra read-only probes when the first diagnosis is weak; the fixed probe catalogue is the fallback.
 
 Nothing is executed from the browser, and the user is never asked to copy or run a command.
 

@@ -361,14 +361,16 @@ Everything runs in your deployment. There is no cloud LLM call.
 | Investigate | OS-specific signatures select probes, including Windows PID/port errors and the Docker SID error. |
 | Collect evidence | Fresh read-only commands run over the same SSH/WinRM channel. |
 | Retrieve | Strict KB entries (227 loaded in the current build), verified cases and outcome statistics are ranked for the current context. |
-| Plan | Optional Ollama-compatible `qwen2.5:3b-instruct` planner may only select retrieved steps; it never invents commands. |
+| Plan | Optional Ollama-compatible `qwen2.5:3b-instruct` planner. By default it only selects retrieved steps; with `DYNAMIC_APPLY_ENABLED=true` it can write evidence-adaptive commands that are validated and safety-gated. |
 | Safety gate | `safetyEngine.js` enforces the policy in the table above. |
 | Apply and verify | The caller re-runs the check before success is recorded. |
 | Feedback | `/feedback` and `/cases` update future ranking with bounded, sanitised data. |
 
 If Ollama is unavailable, times out or returns an unsafe plan, the deterministic retrieval result is used. `LOCAL_MODEL_ENABLED=false` disables the planner; `LOCAL_EMBEDDINGS_ENABLED=true` enables optional semantic reranking after pulling `nomic-embed-text`.
 
-Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /diagnose`, `POST /feedback`, `POST /cases`. Verified cases contain signature, context and commands only — never stdout, credentials or full command output. KubeForge AI never modifies its own source code.
+Dynamic mode is optional and still bounded. `DYNAMIC_INVESTIGATION_ENABLED=true` lets the local model propose up to two extra read-only probes when a diagnosis is weak; unknown, chained or credential-reading probes are discarded and the fixed catalogue is used instead. `DYNAMIC_APPLY_ENABLED=true` lets it write the fix command from live evidence. Only single reversible commands (restart/start, package install, bounded sysctl, file creation) can auto-apply; every other command — including destructive patterns — pauses for approval with the exact command shown. `POST /probe` is best-effort: a failure never blocks a repair.
+
+Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /diagnose`, `POST /probe`, `POST /feedback`, `POST /cases`. Verified cases contain signature, context and commands only — never stdout, credentials or full command output. KubeForge AI never modifies its own source code.
 
 ---
 
