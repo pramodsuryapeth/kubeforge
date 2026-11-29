@@ -1,6 +1,6 @@
 /**
  * Cache + fast-read regression test for host installation details.
- * Run: node test/host-cache.test.js
+ * Run: node test/host-cache.test.cts
  */
 process.env.KF_HOST_SNAPSHOT_PARALLEL = '2';
 const assert = require('assert');

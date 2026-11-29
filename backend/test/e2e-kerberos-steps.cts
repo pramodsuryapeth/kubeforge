@@ -1,6 +1,6 @@
 /**
  * Unit-level test for the Kerberos three-step orchestration (no Windows box or real SSH needed).
- * Run: node test/e2e-kerberos-steps.js
+ * Run: node test/e2e-kerberos-steps.cts
  */
 const assert = require('assert');
 

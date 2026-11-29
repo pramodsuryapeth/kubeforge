@@ -2,7 +2,7 @@
  * Regression: a Windows "port already in use" error must be investigated as a
  * port conflict, with Windows-appropriate evidence — never as a script that
  * failed to start (which previously led to a wrong "unblock script" fix).
- * Run: node test/failure-investigator.test.js
+ * Run: node test/failure-investigator.test.cts
  */
 const assert = require('assert');
 const { investigate } = require('../src/services/failureInvestigator');

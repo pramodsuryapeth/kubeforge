@@ -4,7 +4,7 @@
  *   - the vault is stubbed (no MongoDB needed)
  *   - the real AI service must be running on AI_SERVICE_URL (default http://localhost:8000)
  *   - a stand-in vendor script exercises the real kf-run.sh runner, encrypted config, VM store and AI fix loop
- * Run:  node test/e2e-install.js     (needs write access to /opt/kubeforge and /tmp)
+ * Run:  node test/e2e-install.cts     (needs write access to /opt/kubeforge and /tmp)
  */
 process.env.CREDENTIAL_ENCRYPTION_KEY = process.env.CREDENTIAL_ENCRYPTION_KEY || require('crypto').randomBytes(32).toString('hex');
 process.env.KF_SCRIPT_DIR = require('path').join(__dirname, 'fixtures');
@@ -77,7 +77,7 @@ aiClient.diagnose = async (payload) => {
 
 const catalog = require('../src/install/catalog');
 
-// The real portHolders module is exercised by port-holders.test.js. Here we
+// The real portHolders module is exercised by port-holders.test.cts. Here we
 // stub only its two remote calls so the E2E can simulate a holder without
 // killing a real process on the test machine.
 const portHoldersPath = require.resolve('../src/install/portHolders');

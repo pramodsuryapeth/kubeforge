@@ -1,0 +1,76 @@
+name: Pre-merge checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pre-merge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-unit-module:
+    name: TypeScript unit and module tests (backend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Confirm integration tests are excluded
+        run: echo "E2E/integration tests are intentionally skipped in pre-merge checks."
+
+      - name: Check TypeScript test syntax
+        run: npm run check:test-syntax
+
+      - name: Run TypeScript unit and module tests
+        run: npm run test:unit
+
+  frontend-unit-build:
+    name: TypeScript module tests and build (frontend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check TypeScript test syntax
+        run: npm run check:test-syntax
+
+      - name: Run TypeScript module tests
+        run: npm run test:unit
+
+      - name: Build production bundle
+        run: npm run build

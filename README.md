@@ -213,6 +213,21 @@ cd ../ai-service && python3 -m unittest discover -s tests -t . -v
 cd ../frontend && npm run build
 ```
 
+### Pre-merge checks
+
+Pull requests into `main` automatically run `.github/workflows/pre-merge.yml`.
+
+- Backend: TypeScript unit/module tests and TypeScript test syntax check.
+- Frontend: TypeScript module tests, TypeScript test syntax check and production build.
+- Integration, SSH/WinRM and E2E tests are intentionally skipped; they need real hosts or elevated privileges.
+
+The required status check names are:
+
+- `TypeScript unit and module tests (backend)`
+- `TypeScript module tests and build (frontend)`
+
+In GitHub, require both checks under **Settings → Branches → main → Branch protection rules** so they must pass before merging.
+
 ---
 
 ## Documentation

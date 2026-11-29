@@ -1,6 +1,6 @@
 /**
  * HTTP-level test of the install + Kerberos routes (stub Project model, fake SSH server, real AI service not needed).
- * Run:  node test/e2e-routes.js
+ * Run:  node test/e2e-routes.cts
  */
 process.env.CREDENTIAL_ENCRYPTION_KEY = require('crypto').randomBytes(32).toString('hex');
 // real Docker script (only uploaded + decrypted-config checked, never executed) + a harmless stand-in for the Kerberos worker script
