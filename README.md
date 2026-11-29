@@ -218,6 +218,14 @@ cd ../ai-service && python3 -m unittest discover -s tests -t . -v
 cd ../frontend && npm run build
 ```
 
+KubeForge AI includes bounded high-level reasoning by default. It compares the
+retrieved hypotheses, records evidence gaps and plan checks, lowers confidence
+for ambiguous matches, and asks the repair harness for one more read-only probe
+when appropriate. `HIGH_LEVEL_REASONING_ENABLED=false` disables the layer.
+`HIGH_LEVEL_MODEL_REVIEW_ENABLED=true` adds an optional local-model review that
+can only prefer another retrieved hypothesis or lower confidence — it cannot
+write commands, change risk directly, or bypass the Safety Engine.
+
 ### Pre-merge checks
 
 Pull requests into `main` automatically run `.github/workflows/pre-merge.yml`.

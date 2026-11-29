@@ -374,6 +374,59 @@ def freeform_plan(context: dict) -> dict | None:
     }
 
 
+def build_review_prompt(context: dict) -> str:
+    lines = [
+        "You are the KubeForge high-level reasoning reviewer.",
+        "Compare the hypotheses with the evidence and explain the choice briefly.",
+        "You may only prefer an existing hypothesis id. Never write commands, paths or package names.",
+        "Return JSON only: "
+        '{"preferred_hypothesis_id":"","confidence_delta":0.0,"notes":"","evidence_gaps":[""]}',
+        "",
+        f"OS: {_clip(context.get('os'), 40)}",
+        f"Current diagnosis: {_clip(context.get('failure_info'), 800)}",
+        f"Explanation: {_clip(context.get('explanation'), 800)}",
+    ]
+    for item in (context.get("evidence") or [])[:6]:
+        lines.append(
+            "Evidence: "
+            + _clip(item.get("command"), 120)
+            + " | stdout=" + _clip(item.get("stdout"), 400)
+            + " | stderr=" + _clip(item.get("stderr"), 400)
+            + " | exit=" + _clip(item.get("exit_code"), 20)
+        )
+    lines.append("")
+    lines.append("HYPOTHESES:")
+    for item in (context.get("hypotheses") or [])[:4]:
+        lines.append(
+            f"- id={_clip(item.get('id'), 120)} score={_clip(item.get('score'), 20)} "
+            f"risk={_clip(item.get('risk_level'), 20)} title={_clip(item.get('title'), 160)}"
+        )
+        for support in (item.get("support") or [])[:2]:
+            lines.append("  support=" + _clip(support, 180))
+    return "\n".join(lines)
+
+
+def review(context: dict) -> dict | None:
+    """Optional high-level review. Output is treated as untrusted advice."""
+    if not ENABLED:
+        return None
+    raw = _post_generate(build_review_prompt(context), num_predict=240)
+    if not raw:
+        return None
+    gaps = []
+    for item in (raw.get("evidence_gaps") or [])[:3]:
+        if isinstance(item, str) and item.strip():
+            text = _clip(item.strip(), 300)
+            if text not in gaps:
+                gaps.append(text)
+    return {
+        "preferred_hypothesis_id": _clip(raw.get("preferred_hypothesis_id"), 200),
+        "confidence_delta": raw.get("confidence_delta", 0.0),
+        "notes": _clip(raw.get("notes"), 500),
+        "evidence_gaps": gaps,
+    }
+
+
 def _cosine(left, right) -> float:
     if not left or not right or len(left) != len(right):
         return 0.0

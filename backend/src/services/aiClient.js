@@ -33,6 +33,33 @@ const cleanList = (value, limit = 10) => (
   Array.isArray(value) ? value.slice(0, limit).map((v) => asText(v, 200)) : []
 );
 
+function cleanReasoning(value) {
+  if (!value || typeof value !== 'object') return null;
+  const adjustment = Number(value.confidence_adjustment);
+  return {
+    mode: asText(value.mode, 40) || 'bounded-high-level',
+    selected: value.selected ? asText(value.selected, 200) : null,
+    hypotheses: Array.isArray(value.hypotheses) ? value.hypotheses.slice(0, 4).map((item) => ({
+      id: asText(item && item.id, 200),
+      title: asText(item && item.title, 200),
+      score: Number.isFinite(Number(item && item.score)) ? Number(item.score) : 0,
+      risk_level: ['low', 'medium', 'high'].includes(item && item.risk_level) ? item.risk_level : 'medium',
+      status: asText(item && item.status, 40) || 'alternative',
+      support: cleanList(item && item.support, 3),
+    })) : [],
+    evidence_gaps: cleanList(value.evidence_gaps, 5),
+    checks: cleanList(value.checks, 6),
+    trace: asText(value.trace, 1200),
+    needs_more_evidence: Boolean(value.needs_more_evidence),
+    confidence_adjustment: Number.isFinite(adjustment) ? Math.max(-0.15, Math.min(0.05, adjustment)) : 0,
+    model_review: value.model_review && typeof value.model_review === 'object' ? {
+      preferred: value.model_review.preferred ? asText(value.model_review.preferred, 200) : null,
+      notes: asText(value.model_review.notes, 500),
+      accepted: Boolean(value.model_review.accepted),
+    } : null,
+  };
+}
+
 /**
  * Sends issue metadata + fresh evidence to KubeForge AI and returns the
  * validated diagnosis shape. A timeout is enforced so a stalled model service
@@ -113,6 +140,7 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
       planner_note: asText(data.planner_note, 300),
       abstained: Boolean(data.abstained),
       case_matches: cleanList(data.case_matches, 10),
+      ...(Object.prototype.hasOwnProperty.call(data, 'reasoning') ? { reasoning: cleanReasoning(data.reasoning) } : {}),
     };
   } catch (err) {
     if (err.name === 'AbortError') {

@@ -219,15 +219,23 @@ async function diagnoseFailure({
     stage,
   });
 
+  const emitReasoning = (value) => {
+    const trace = value && value.reasoning && value.reasoning.trace;
+    if (trace) emitStep(emit, `[${stage}] High-level reasoning: ${trace}`);
+  };
+
   let diagnosis;
   try {
     diagnosis = await askAI(allEvidence);
+    emitReasoning(diagnosis);
 
     // One bounded adaptive round: a weak first diagnosis means the initial
     // playbook evidence was not decisive. Choose only read-only probes that
     // fit the failure, collect them, then retrieve again with the richer
     // evidence. This stays inside the same harness; no fix is attempted yet.
-    const weak = diagnosis.abstained || Number(diagnosis.confidence || 0) < MIN_ADAPTIVE_CONFIDENCE;
+    const weak = diagnosis.abstained
+      || Number(diagnosis.confidence || 0) < MIN_ADAPTIVE_CONFIDENCE
+      || Boolean(diagnosis.reasoning && diagnosis.reasoning.needs_more_evidence);
     if (weak && enableAdaptiveProbes !== false) {
       // Dynamic investigation: the local SLM may write its own read-only probes
       // from the evidence we already have. Its output is re-validated in the
@@ -271,6 +279,7 @@ async function diagnoseFailure({
         });
         allEvidence = uniqueEvidence([...allEvidence, ...probed]);
         diagnosis = await askAI(allEvidence);
+        emitReasoning(diagnosis);
         emitStep(emit, `[${stage}] Refined diagnosis after ${probes.length} probe(s): ${diagnosis.matched_id || 'no match'} (confidence ${Number(diagnosis.confidence || 0).toFixed(2)})`);
       }
     }

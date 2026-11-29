@@ -110,6 +110,55 @@ test('aiClient sends canonical issue metadata and normalises the response', asyn
   }
 });
 
+test('aiClient preserves bounded high-level reasoning without trusting extra fields', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      root_cause: 'Swap is enabled',
+      explanation: 'Matched a known signature',
+      remediation_plan: [{ action: 'disable_swap', description: 'Disable swap', command: 'swapoff -a' }],
+      confidence: 0.74,
+      risk_level: 'low',
+      matched_knowledge: ['Swap is enabled'],
+      matched_id: 'swap-enabled',
+      reasoning: {
+        mode: 'bounded-high-level',
+        selected: 'swap-enabled',
+        hypotheses: [{
+          id: 'swap-enabled', title: 'Swap is enabled', score: 0.88,
+          risk_level: 'low', status: 'selected', support: ['exact issue-key match'],
+        }],
+        evidence_gaps: ['No exact error signature'],
+        checks: ['Safety Engine re-checks the command'],
+        trace: 'Compared 1 hypothesis and selected swap-enabled.',
+        needs_more_evidence: true,
+        confidence_adjustment: -0.08,
+        model_review: { preferred: null, notes: '', accepted: false },
+        commands: ['rm -rf /'],
+      },
+    }),
+  });
+
+  try {
+    const aiClient = require('../src/services/aiClient');
+    const result = await aiClient.diagnose({
+      vmName: 'node-01',
+      os: 'linux',
+      issue: { key: 'swap-enabled', label: 'Swap disabled', description: 'swap check failed' },
+      evidence: [{ command: 'free -h', stdout: 'Swap: 1 0 1', stderr: '', exit_code: 0 }],
+    });
+    assert.equal(result.reasoning.mode, 'bounded-high-level');
+    assert.equal(result.reasoning.selected, 'swap-enabled');
+    assert.equal(result.reasoning.hypotheses.length, 1);
+    assert.equal(result.reasoning.confidence_adjustment, -0.08);
+    assert.equal(result.reasoning.needs_more_evidence, true);
+    assert.equal(result.reasoning.commands, undefined);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('aiClient outcome reporting is non-fatal when feedback fails', async () => {
   const originalFetch = global.fetch;
   global.fetch = async () => { throw new Error('network down'); };

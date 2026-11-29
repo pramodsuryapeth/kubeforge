@@ -52,6 +52,33 @@ class RemediationStep(BaseModel):
     dynamic: bool = False
 
 
+class ReasoningHypothesis(BaseModel):
+    id: str = ""
+    title: str = ""
+    score: float = 0.0
+    risk_level: str = "medium"
+    status: str = "alternative"
+    support: List[str] = []
+
+
+class ModelReview(BaseModel):
+    preferred: Optional[str] = None
+    notes: str = ""
+    accepted: bool = False
+
+
+class HighLevelReasoning(BaseModel):
+    mode: str = "bounded-high-level"
+    selected: Optional[str] = None
+    hypotheses: List[ReasoningHypothesis] = []
+    evidence_gaps: List[str] = []
+    checks: List[str] = []
+    trace: str = ""
+    needs_more_evidence: bool = False
+    confidence_adjustment: float = 0.0
+    model_review: Optional[ModelReview] = None
+
+
 class DiagnoseResponse(BaseModel):
     root_cause: str
     explanation: str
@@ -67,6 +94,7 @@ class DiagnoseResponse(BaseModel):
     planner_note: str = ""
     abstained: bool = False
     case_matches: List[str] = []
+    reasoning: Optional[HighLevelReasoning] = None
 
 
 class FeedbackRequest(BaseModel):

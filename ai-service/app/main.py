@@ -8,7 +8,7 @@ Also exposes /feedback so verified outcomes can improve future ranking.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import cases, local_model
+from app import cases, local_model, reasoning
 from app.schemas import (
     DiagnoseRequest, DiagnoseResponse, FeedbackRequest, ProbeRequest, ProbeResponse,
     VerifiedCaseRequest,
@@ -25,7 +25,7 @@ app = FastAPI(
         "Evidence-based diagnosis and remediation planning for Kubernetes node "
         "readiness, software installation and Kerberos setup failures."
     ),
-    version="1.1.0",
+    version="1.2.0",
 )
 
 app.add_middleware(
@@ -54,6 +54,7 @@ def health():
         "knowledge_entries": len(KNOWLEDGE_BASE),
         "knowledge_version": KB_VERSION,
         "local_model": local_model_status(),
+        "reasoning": reasoning.status(),
         "cases": cases.status(),
     }
 

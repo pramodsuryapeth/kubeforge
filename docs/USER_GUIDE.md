@@ -321,6 +321,8 @@ On Linux run `sudo backend/scripts/linux/<Software>Uninstall.sh [config.json] [-
 
 The diagnosis engine is **KubeForge AI**. It is a local retrieval engine with verified cases and an optional local planner — not a chatbot and not an agent installed on your hosts.
 
+Bounded high-level reasoning is enabled by default. It compares the leading retrieved hypotheses, records evidence gaps and plan checks, lowers confidence when two patterns are equally supported, and asks the repair harness for one more read-only probe before acting. The reasoning trace is emitted in the activity log. `HIGH_LEVEL_REASONING_ENABLED=false` turns the layer off.
+
 ### The repair loop
 
 1. A setup, discovery or install step fails a verification check.
@@ -361,6 +363,7 @@ Everything runs in your deployment. There is no cloud LLM call.
 | Investigate | OS-specific signatures select probes, including Windows PID/port errors and the Docker SID error. |
 | Collect evidence | Fresh read-only commands run over the same SSH/WinRM channel. |
 | Retrieve | Strict KB entries (227 loaded in the current build), verified cases and outcome statistics are ranked for the current context. |
+| Reason | Bounded high-level layer compares the top hypotheses, records evidence gaps and plan checks, and recommends one extra read-only probe for close matches. |
 | Plan | Optional Ollama-compatible `qwen2.5:3b-instruct` planner. By default it only selects retrieved steps; with `DYNAMIC_APPLY_ENABLED=true` it can write evidence-adaptive commands that are validated and safety-gated. |
 | Safety gate | `safetyEngine.js` enforces the policy in the table above. |
 | Apply and verify | The caller re-runs the check before success is recorded. |

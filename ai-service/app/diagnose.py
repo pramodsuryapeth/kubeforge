@@ -9,7 +9,7 @@ and Remediation Engine expect.
 Deliberately has no FastAPI/pydantic import so it can be unit tested and
 reused standalone — main.py is the only HTTP adapter.
 """
-from app import local_model
+from app import local_model, reasoning
 from app.retriever import retrieve
 
 MIN_MATCH_SCORE = 0.10
@@ -92,7 +92,7 @@ def _manual_diagnosis(results: list, query: str) -> dict:
     closest = ""
     if results:
         closest = f' The closest knowledge entry was "{results[0].entry.get("title", "unknown")}", but it was too weak to act on safely.'
-    return {
+    result = {
         "root_cause": "Unable to confidently match this failure to a known KubeForge AI pattern.",
         "explanation": (
             "No knowledge base entry scored above the safe-action threshold for the "
@@ -116,6 +116,28 @@ def _manual_diagnosis(results: list, query: str) -> dict:
         "abstained": True,
         "case_matches": [],
     }
+    if reasoning.ENABLED:
+        result["reasoning"] = {
+            "mode": "bounded-high-level",
+            "selected": None,
+            "hypotheses": reasoning.build_hypotheses(results),
+            "evidence_gaps": [
+                "No retrieved pattern reached the minimum evidence score.",
+                "Manual review is required; no command was authorised.",
+            ],
+            "checks": [
+                "Retrieved patterns were compared but none was strong enough to select.",
+                "Manual-only fallback stays command-free.",
+            ],
+            "trace": (
+                "Compared the retrieved hypotheses and abstained because the evidence did not "
+                "clear the safe-action threshold. Manual review is required."
+            ),
+            "needs_more_evidence": True,
+            "confidence_adjustment": 0.0,
+            "model_review": None,
+        }
+    return result
 
 
 def _apply_model_plan(raw: dict, results: list, base: dict, query: str) -> dict | None:
@@ -373,6 +395,29 @@ def diagnose(
         "abstained": confidence < MIN_ABSTAIN_CONFIDENCE,
         "case_matches": case_matches,
     }
+
+    # Bounded high-level reasoning is deterministic by default. It compares the
+    # retrieved hypotheses, lowers confidence when the evidence is ambiguous,
+    # and records the decision for operators. The optional model review is
+    # validated again before it can change anything.
+    if reasoning.ENABLED:
+        analysis = reasoning.analyze(result, results, evidence, context)
+        result["reasoning"] = analysis
+        adjustment = float(analysis.get("confidence_adjustment") or 0.0)
+        if adjustment:
+            confidence = round(max(0.05, min(0.98, confidence + adjustment)), 2)
+            result["confidence"] = confidence
+        if confidence < MIN_AUTO_CONFIDENCE:
+            risk_level = "medium"
+            result["risk_level"] = risk_level
+        result["abstained"] = confidence < MIN_ABSTAIN_CONFIDENCE
+
+        reviewed, reviewed_reasoning = reasoning.apply_model_review(result, results, analysis, evidence, context)
+        result = reviewed
+        result["reasoning"] = reviewed_reasoning
+        confidence = float(result.get("confidence") or 0.0)
+        if confidence < MIN_AUTO_CONFIDENCE:
+            result["risk_level"] = "medium"
 
     # The optional local model may only recombine retrieved steps. If it is
     # unavailable or returns anything unsafe, the deterministic result above
