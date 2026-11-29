@@ -1,7 +1,7 @@
 /**
  * Runs the REAL backend routes (auth, projects, installs) with in-memory models and a fake SSH host, and serves the built
  * frontend (../frontend/dist), so the UI can be driven end to end in a browser without MongoDB or real VMs.
- *   cd frontend && npx vite build && cd ../backend && node test/ui-sandbox.js     -> http://127.0.0.1:4173
+ *   cd frontend && npx vite build && cd ../backend && node test/ui-sandbox.cts     -> http://127.0.0.1:4173
  * A demo "Demo software" installer is added to the catalog (its script just prints and writes status files).
  */
 process.env.CREDENTIAL_ENCRYPTION_KEY = process.env.CREDENTIAL_ENCRYPTION_KEY || require('crypto').randomBytes(32).toString('hex');
@@ -10,7 +10,7 @@ const fs = require('fs');
 const { spawn, execSync } = require('child_process');
 const express = require('express');
 const { Server, utils } = require('ssh2');
-const { install } = require('./memoryModels');
+const { install } = require('./memoryModels.cts');
 
 const scripts = '/tmp/kf-ui-scripts';
 execSync(`rm -rf ${scripts} && mkdir -p ${scripts} && cp ${__dirname}/../scripts/linux/*.sh ${__dirname}/fixtures/TestInstall.sh ${scripts}/`);

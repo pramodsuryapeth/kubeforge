@@ -1,6 +1,6 @@
 /**
  * HTTP-level test for project creation and the three-dot host/project edit routes.
- * Run: node test/e2e-projects.js
+ * Run: node test/e2e-projects.cts
  */
 process.env.CREDENTIAL_ENCRYPTION_KEY = require('crypto').randomBytes(32).toString('hex');
 

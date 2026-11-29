@@ -1,6 +1,6 @@
 /**
  * Regression: shared Linux uninstall helpers must not abort callers under `set -e`.
- * Run: node test/linux-uninstall.test.js
+ * Run: node test/linux-uninstall.test.cts
  */
 const assert = require('assert');
 const { spawnSync } = require('child_process');

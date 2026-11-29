@@ -2,31 +2,34 @@
   "name": "kubeforge-backend",
   "version": "2.0.0",
   "private": true,
-  "description": "KubeForge backend \u2014 real SSH-driven discovery/remediation/provisioning, MongoDB persistence, AES-256 encrypted credential vault.",
+  "description": "KubeForge backend — real SSH-driven discovery/remediation/provisioning, MongoDB persistence, AES-256 encrypted credential vault.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
     "generate-key": "node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"",
-    "test:routes": "node test/e2e-routes.js",
-    "test:projects": "node test/e2e-projects.js",
-    "test:kerberos-steps": "node test/e2e-kerberos-steps.js",
-    "test:install": "node test/e2e-install.js",
-    "test:windows": "node test/e2e-windows.js",
-    "test:linux-scripts": "node test/linux-uninstall.test.js",
-    "test:auth": "node test/e2e-auth.js && node --test test/auth-jwt.test.js",
-    "test:jwt": "node --test test/auth-jwt.test.js",
-    "test:ai-engine": "node --test test/ai-engine.test.js",
-    "test:harness": "node --test test/repair-harness.test.js test/manual-playbooks.test.js test/port-holders.test.js test/dynamic-knowledge.test.js",
-    "test:dynamic-kb": "node --test test/dynamic-knowledge.test.js",
-    "test:provisioner": "node --test test/provisioner.test.js test/kubernetes-matrix.test.js test/project-model.test.js test/kerberos-safety.test.js test/validation-repair.test.js",
+    "test:routes": "node test/e2e-routes.cts",
+    "test:projects": "node test/e2e-projects.cts",
+    "test:kerberos-steps": "node test/e2e-kerberos-steps.cts",
+    "test:install": "node test/e2e-install.cts",
+    "test:windows": "node test/e2e-windows.cts",
+    "test:linux-scripts": "node --experimental-strip-types --test test/linux-uninstall.test.cts",
+    "test:auth": "node test/e2e-auth.cts && node --experimental-strip-types --test test/auth-jwt.test.cts",
+    "test:jwt": "node --experimental-strip-types --test test/auth-jwt.test.cts",
+    "test:ai-engine": "node --experimental-strip-types --test test/ai-engine.test.cts",
+    "test:harness": "node --experimental-strip-types --test test/repair-harness.test.cts test/manual-playbooks.test.cts test/port-holders.test.cts test/dynamic-knowledge.test.cts",
+    "test:dynamic-kb": "node --experimental-strip-types --test test/dynamic-knowledge.test.cts",
+    "test:provisioner": "node --experimental-strip-types --test test/provisioner.test.cts test/kubernetes-matrix.test.cts test/project-model.test.cts test/kerberos-safety.test.cts test/validation-repair.test.cts",
     "test:ai-service": "python3 -m unittest discover -s ../ai-service/tests -t ../ai-service -v",
     "test:ai-golden": "cd ../ai-service && python3 scripts/evaluate_golden_set.py",
     "test:ai": "npm run test:ai-service && npm run test:ai-golden && npm run test:ai-engine && npm run test:harness",
-    "ui:sandbox": "node test/ui-sandbox.js"
+    "ui:sandbox": "node test/ui-sandbox.cts",
+    "check:test-syntax": "tsc -p tsconfig.test.json",
+    "test:unit": "node --experimental-strip-types --test test/*.test.cts",
+    "test:ci": "npm run check:test-syntax && npm run test:unit"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.6.0"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -36,5 +39,9 @@
     "mongoose": "^8.6.0",
     "ssh2": "^1.15.0",
     "winrm-client": "0.0.12"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
   }
 }

@@ -255,7 +255,7 @@ Reachable hosts are excluded from provisioning if they failed discovery, provide
 | kubeadm | Tigera operator | Cilium CLI | Manifest | Community manifest (legacy) | Tigera operator, VXLAN |
 | Kubespray | Built-in | Built-in | Built-in | No plugin + community manifest | Built-in |
 
-kubeadm generates join commands with `kubeadm token create --print-join-command` and writes kubeconfig for the SSH user as well as root. Kubespray generates inventory plus `group_vars/k8s_cluster/k8s-cluster.yml` and runs with `-b -v`; the backend needs `KUBESPRAY_PATH` and `ansible-playbook`. Keep kubeadm to one control plane; its HA certificate-sharing flow is not implemented.
+kubeadm generates join commands with `kubeadm token create --print-join-command` and writes kubeconfig for the SSH user as well as root. Kubespray generates inventory plus `group_vars/k8s_cluster/k8s-cluster.yml` and runs with `-b -v`. Docker Compose downloads a pinned Kubespray release into a volume at `/kubespray` on first start, so `KUBESPRAY_PATH` is set automatically and no manual checkout is needed. Keep kubeadm to one control plane; its HA certificate-sharing flow is not implemented.
 
 ![Kubernetes project](reference/project-kubernetes.png)
 
@@ -321,6 +321,8 @@ On Linux run `sudo backend/scripts/linux/<Software>Uninstall.sh [config.json] [-
 
 The diagnosis engine is **KubeForge AI**. It is a local retrieval engine with verified cases and an optional local planner — not a chatbot and not an agent installed on your hosts.
 
+Bounded high-level reasoning is enabled by default. It compares the leading retrieved hypotheses, records evidence gaps and plan checks, lowers confidence when two patterns are equally supported, and asks the repair harness for one more read-only probe before acting. Reasoning is advisory only: it never writes, selects or authorises a command, and a confidence drop can only keep or raise the safety level. The reasoning trace is emitted in the activity log. `HIGH_LEVEL_REASONING_ENABLED=false` turns the layer off.
+
 ### The repair loop
 
 1. A setup, discovery or install step fails a verification check.
@@ -361,14 +363,17 @@ Everything runs in your deployment. There is no cloud LLM call.
 | Investigate | OS-specific signatures select probes, including Windows PID/port errors and the Docker SID error. |
 | Collect evidence | Fresh read-only commands run over the same SSH/WinRM channel. |
 | Retrieve | Strict KB entries (227 loaded in the current build), verified cases and outcome statistics are ranked for the current context. |
-| Plan | Optional Ollama-compatible `qwen2.5:3b-instruct` planner may only select retrieved steps; it never invents commands. |
+| Reason | Bounded high-level layer compares the top hypotheses, records evidence gaps and plan checks, and recommends one extra read-only probe for close matches. |
+| Plan | Optional Ollama-compatible `qwen2.5:3b-instruct` planner. By default it only selects retrieved steps; with `DYNAMIC_APPLY_ENABLED=true` it can write evidence-adaptive commands that are validated and safety-gated. |
 | Safety gate | `safetyEngine.js` enforces the policy in the table above. |
 | Apply and verify | The caller re-runs the check before success is recorded. |
 | Feedback | `/feedback` and `/cases` update future ranking with bounded, sanitised data. |
 
 If Ollama is unavailable, times out or returns an unsafe plan, the deterministic retrieval result is used. `LOCAL_MODEL_ENABLED=false` disables the planner; `LOCAL_EMBEDDINGS_ENABLED=true` enables optional semantic reranking after pulling `nomic-embed-text`.
 
-Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /diagnose`, `POST /feedback`, `POST /cases`. Verified cases contain signature, context and commands only — never stdout, credentials or full command output. KubeForge AI never modifies its own source code.
+Dynamic mode is optional and still bounded. `DYNAMIC_INVESTIGATION_ENABLED=true` lets the local model propose up to two extra read-only probes when a diagnosis is weak; unknown, chained or credential-reading probes are discarded and the fixed catalogue is used instead. `DYNAMIC_APPLY_ENABLED=true` lets it write the fix command from live evidence. Only single reversible commands (restart/start, package install, bounded sysctl, file creation) can auto-apply; every other command — including destructive patterns — pauses for approval with the exact command shown. `POST /probe` is best-effort: a failure never blocks a repair.
+
+Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /diagnose`, `POST /probe`, `POST /feedback`, `POST /cases`. Verified cases contain signature, context and commands only — never stdout, credentials or full command output. KubeForge AI never modifies its own source code.
 
 ---
 

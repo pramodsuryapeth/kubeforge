@@ -56,6 +56,10 @@ services:
       LOCAL_MODEL_URL: http://ollama:11434
       LOCAL_MODEL: ${LOCAL_MODEL:-qwen2.5:3b-instruct}
       LOCAL_MODEL_TIMEOUT: ${LOCAL_MODEL_TIMEOUT:-6}
+      DYNAMIC_INVESTIGATION_ENABLED: ${DYNAMIC_INVESTIGATION_ENABLED:-true}
+      DYNAMIC_APPLY_ENABLED: ${DYNAMIC_APPLY_ENABLED:-true}
+      HIGH_LEVEL_REASONING_ENABLED: ${HIGH_LEVEL_REASONING_ENABLED:-true}
+      HIGH_LEVEL_MODEL_REVIEW_ENABLED: ${HIGH_LEVEL_MODEL_REVIEW_ENABLED:-false}
       LOCAL_EMBEDDINGS_ENABLED: ${LOCAL_EMBEDDINGS_ENABLED:-false}
       LOCAL_EMBEDDINGS_MODEL: ${LOCAL_EMBEDDINGS_MODEL:-nomic-embed-text}
       LOCAL_EMBEDDINGS_URL: http://ollama:11434
@@ -74,6 +78,21 @@ services:
       timeout: 3s
       retries: 5
 
+  # One-shot bootstrap: a fresh clone needs no manual Kubespray setup.
+  # Clones a pinned Kubespray release into a named volume that the backend
+  # mounts at /kubespray. Re-runs are idempotent.
+  kubespray-init:
+    image: python:3.11-alpine
+    restart: "no"
+    environment:
+      KUBESPRAY_VERSION: ${KUBESPRAY_VERSION:-v2.26.0}
+    volumes:
+      - kubespray-data:/kubespray
+    entrypoint: ["/bin/sh", "-c"]
+    # Run as one list element: Compose truncates string commands that contain ';'.
+    command:
+      - 'set -eu; apk add --no-cache git >/dev/null; if [ ! -f /kubespray/cluster.yml ]; then echo "Downloading Kubespray $${KUBESPRAY_VERSION} ..."; git clone --depth 1 --branch "$${KUBESPRAY_VERSION}" https://github.com/kubernetes-sigs/kubespray.git /kubespray; else echo "Kubespray already present in the volume; skipping clone"; fi; if [ ! -f /kubespray/_deps/.kf-ready ]; then echo "Installing Kubespray Python requirements ..."; if pip install --no-cache-dir --timeout 120 --retries 5 --target /kubespray/_deps -r /kubespray/requirements.txt; then touch /kubespray/_deps/.kf-ready; else echo "WARNING: PyPI install timed out; using the packages baked into the backend image"; rm -rf /kubespray/_deps; fi; else echo "Kubespray Python requirements already installed"; fi; echo "Kubespray ready at /kubespray"'
+
   backend:
     build: ./backend
     restart: unless-stopped
@@ -82,11 +101,15 @@ services:
         condition: service_healthy
       ai-service:
         condition: service_healthy
+      kubespray-init:
+        condition: service_completed_successfully
     environment:
       PORT: "5000"
       MONGODB_URI: mongodb://mongo:27017/kubeforge
       AI_SERVICE_URL: http://ai-service:8000
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-12000}
+      DYNAMIC_INVESTIGATION_ENABLED: ${DYNAMIC_INVESTIGATION_ENABLED:-true}
+      DYNAMIC_APPLY_ENABLED: ${DYNAMIC_APPLY_ENABLED:-true}
       AI_ADMIN_TOKEN: ${AI_ADMIN_TOKEN:-}
       KNOWLEDGE_ADMIN_EMAILS: ${KNOWLEDGE_ADMIN_EMAILS:-}
       # 64 hex characters. Encrypts vault credentials, install configs and (by default) signs login sessions.
@@ -97,12 +120,13 @@ services:
       SESSION_HOURS: ${SESSION_HOURS:-12}
       # how the Kerberos domain controller reaches this app, e.g. http://192.168.1.20:8080 (requests go through the web container)
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
-      # Kubespray is an Ansible project that runs from the backend container.
-      # Point this at a checkout on the host; the generated inventory is
-      # written back into it, so the mount must be writable.
+      # Kubespray is downloaded automatically by kubespray-init into the
+      # kubespray-data volume. Generated inventory is written into that same
+      # volume, so no host-side checkout is required.
       KUBESPRAY_PATH: ${KUBESPRAY_PATH:-/kubespray}
+      PYTHONPATH: /kubespray/_deps
     volumes:
-      - ${KUBESPRAY_PATH:-./kubespray}:/kubespray
+      - kubespray-data:/kubespray
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5000/api/health"]
       interval: 15s
@@ -122,3 +146,4 @@ volumes:
   mongo-data:
   ai-data:
   ollama-data:
+  kubespray-data:

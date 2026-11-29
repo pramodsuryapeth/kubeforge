@@ -8,7 +8,10 @@
     "predev": "node scripts/copy-doc-reference-images.mjs",
     "prebuild": "node scripts/copy-doc-reference-images.mjs",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:test-syntax": "tsc -p tsconfig.test.json",
+    "test:unit": "node --experimental-strip-types --test test/*.test.mts",
+    "test:ci": "npm run check:test-syntax && npm run test:unit && npm run build"
   },
   "dependencies": {
     "lucide-react": "^0.446.0",
@@ -17,10 +20,12 @@
     "react-router-dom": "^6.26.2"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.13",
+    "typescript": "^5.9.3",
     "vite": "^5.4.8"
   }
 }

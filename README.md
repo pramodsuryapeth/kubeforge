@@ -90,7 +90,7 @@ The browser only sends decisions. All commands are executed by the backend using
 - Linux hosts: SSH reachable from the backend, with sudo for key-based users.
 - Windows hosts: WinRM HTTPS on 5986 and a local administrator account.
 - Network access from the backend to host SSH/WinRM ports. KubeForge does not change firewall rules.
-- Optional: a writable Kubespray checkout if you select the Kubespray provisioning method.
+- Kubespray is downloaded automatically by the Compose `kubespray-init` service; no local checkout is needed. For a local (non-Compose) backend, clone Kubespray yourself and point `KUBESPRAY_PATH` at it.
 
 ### Docker Compose
 
@@ -101,6 +101,8 @@ openssl rand -hex 32
 docker compose up -d --build
 # Open http://localhost:8080
 ```
+
+On first start the one-shot `kubespray-init` container clones a pinned Kubespray release into the `kubespray-data` volume and mounts it at `/kubespray` in the backend. `KUBESPRAY_PATH=/kubespray` is already set in `.env.example`, so Kubespray provisioning works straight after a clone. Pin a different release with `KUBESPRAY_VERSION` (default `v2.26.0`).
 
 ### Local development
 
@@ -149,13 +151,14 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY` and, for Kerberos, `PUBLIC_BASE_U
 | `ALLOW_REGISTRATION` | Set `false` to close sign-ups. |
 | `COOKIE_SECURE`, `SESSION_HOURS` | Cookie security and session lifetime. |
 | `LOCAL_MODEL_ENABLED`, `LOCAL_MODEL`, `LOCAL_MODEL_TIMEOUT` | Optional local Ollama-compatible planner. |
+| `DYNAMIC_INVESTIGATION_ENABLED`, `DYNAMIC_APPLY_ENABLED` | Let the local SLM write read-only probes and evidence-adaptive fix commands (both gated). Set `false` for retrieval-only planning. |
 | `LOCAL_EMBEDDINGS_ENABLED`, `LOCAL_EMBEDDINGS_MODEL` | Optional semantic reranking. |
 | `CASES_ENABLED`, `MAX_CASES` | Verified-outcome learning and its cap. |
 | `DYNAMIC_KB_ENABLED`, `MAX_DYNAMIC_KB_ENTRIES` | Approval-gated dynamic repair knowledge and its cap. |
 | `AI_ADMIN_TOKEN` | Shared secret for dynamic-knowledge review endpoints. Generate with `openssl rand -hex 24`. |
 | `KNOWLEDGE_ADMIN_EMAILS` | Comma-separated accounts allowed to approve dynamic entries. Empty means any signed-in user. |
 | `AI_TIMEOUT_MS` | Backend timeout for the AI service. |
-| `KUBESPRAY_PATH` | Absolute path to a Kubespray checkout when using that method. |
+| `KUBESPRAY_PATH` | Path to the Kubespray checkout used by that method. Defaults to `/kubespray` (the Compose-mounted volume). |
 | `KF_HOST_SNAPSHOT_TTL_MS`, `KF_HOST_SNAPSHOT_PARALLEL` | Snapshot freshness window and parallel host reads. |
 
 ---
@@ -171,6 +174,8 @@ Every failure follows the same loop: normalise the error → collect read-only e
 | Manual-review diagnosis | Resolved by fixed backend playbooks; destructive ones require one approval. |
 | Change outside the host (VM size, credentials, network configuration) | Confirmed in the UI, then verified again by the backend. |
 | Port already in use | Presented as a decision to the user; KubeForge never changes a port or stops a process without explicit confirmation. |
+
+With `DYNAMIC_APPLY_ENABLED=true`, the local SLM may write the exact command from live evidence (port, PID, service, path). It still goes through the same gate: only commands on a reversible allow-list can auto-apply; unknown, chained, secret-bearing or destructive commands always wait for approval. `DYNAMIC_INVESTIGATION_ENABLED=true` lets it propose extra read-only probes when the first diagnosis is weak; the fixed probe catalogue is the fallback.
 
 Nothing is executed from the browser, and the user is never asked to copy or run a command.
 
@@ -227,6 +232,37 @@ npm run test:linux-scripts
 cd ../ai-service && python3 -m unittest discover -s tests -t . -v
 cd ../frontend && npm run build
 ```
+
+KubeForge AI includes bounded high-level reasoning by default. It compares the
+retrieved hypotheses, records evidence gaps and plan checks, lowers confidence
+for ambiguous matches, and asks the repair harness for one more read-only probe
+when appropriate. Reasoning is strictly advisory: it never writes, selects or
+authorises a command, and a confidence drop can only keep or raise the required
+safety level. `HIGH_LEVEL_REASONING_ENABLED=false` disables the layer.
+`HIGH_LEVEL_MODEL_REVIEW_ENABLED=true` adds an optional local-model review that
+can only recognise a retrieved hypothesis, contribute notes and lower confidence
+— it cannot switch the diagnosis, write commands or bypass the Safety Engine.
+
+Model-written probe and fix commands are accepted only when the whole command
+matches a strict allow-list with validated arguments and the correct host OS.
+Unknown commands, chained shell, destructive operations, unexpected JSON fields
+and invented hypotheses fall back to the deterministic path or wait for a human.
+Adversarial and workflow-level tests cover each of those cases.
+
+### Pre-merge checks
+
+Pull requests into `main` automatically run `.github/workflows/pre-merge.yml`.
+
+- Backend: TypeScript unit/module tests and TypeScript test syntax check.
+- Frontend: TypeScript module tests, TypeScript test syntax check and production build.
+- Integration, SSH/WinRM and E2E tests are intentionally skipped; they need real hosts or elevated privileges.
+
+The required status check names are:
+
+- `TypeScript unit and module tests (backend)`
+- `TypeScript module tests and build (frontend)`
+
+In GitHub, require both checks under **Settings → Branches → main → Branch protection rules** so they must pass before merging.
 
 ---
 

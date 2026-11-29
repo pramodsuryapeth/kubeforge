@@ -2,7 +2,7 @@
  * Windows path test. There is no Windows box here, so the PowerShell the backend generates (chunked upload, runner with
  * .NET decryption, detached run + log polling, state readers) is executed with real PowerShell 7 (`pwsh`) on Linux, in place of the
  * WinRM hop. What this does NOT cover: the SOAP/NTLM layer (winrm-client), Register-ScheduledTask, icacls, and Windows-only cmdlets.
- * Needs pwsh on PATH or PWSH=/path/to/pwsh.   Run: node test/e2e-windows.js
+ * Needs pwsh on PATH or PWSH=/path/to/pwsh.   Run: node test/e2e-windows.cts
  */
 process.env.CREDENTIAL_ENCRYPTION_KEY = require('crypto').randomBytes(32).toString('hex');
 process.env.KF_WIN_BASE = '/tmp/kfwin';

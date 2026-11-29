@@ -12,6 +12,8 @@
  * Everything else waits for a human. This keeps model output advisory rather
  * than authoritative.
  */
+const { isAllowlistedDynamicCommand, containsSecretMaterial } = require('./dynamicAiGuard');
+
 const ALWAYS_RISKY_ACTIONS = new Set(['delete_data', 'wipe_etcd', 'reboot_host']);
 const MIN_AUTO_CONFIDENCE = 0.62;
 
@@ -27,8 +29,12 @@ const DESTRUCTIVE_COMMAND_PATTERNS = [
 
 /** Destructive actions never qualify for auto-apply, even with an opt-in project flag. */
 function isHardBlocked(diagnosis) {
+  const os = (diagnosis && diagnosis.os) === 'windows' ? 'windows' : 'linux';
   const plan = Array.isArray(diagnosis && diagnosis.remediation_plan) ? diagnosis.remediation_plan : [];
   if (plan.some((step) => step && ALWAYS_RISKY_ACTIONS.has(step.action))) return true;
+  if (plan.some((step) => step && step.dynamic === true && (
+    !isAllowlistedDynamicCommand(step.command, os) || containsSecretMaterial(step.command)
+  ))) return true;
   return plan.some((step) => (
     step
     && typeof step.command === 'string'
@@ -57,6 +63,19 @@ function evaluateSafety(diagnosis) {
     return { classification: 'RISKY', reason: `Command matches a destructive pattern: ${destructiveCommand.command.slice(0, 160)}` };
   }
 
+  // SLM-written commands are untrusted. Only a known-reversible command may be
+  // auto-applied; anything else waits for a human even with autoApproveRisky.
+  const dynamicStep = executable.find((step) => step.dynamic === true);
+  if (dynamicStep) {
+    const os = (diagnosis && diagnosis.os) === 'windows' ? 'windows' : 'linux';
+    if (!isAllowlistedDynamicCommand(dynamicStep.command, os)) {
+      return { classification: 'RISKY', reason: `Dynamic command is not on the reversible allow-list: ${dynamicStep.command.slice(0, 160)}` };
+    }
+    if (containsSecretMaterial(dynamicStep.command)) {
+      return { classification: 'RISKY', reason: 'Dynamic command contains credential-like material' };
+    }
+  }
+
   const confidence = Number(diagnosis && diagnosis.confidence);
   if (!Number.isFinite(confidence) || confidence < MIN_AUTO_CONFIDENCE) {
     return { classification: 'RISKY', reason: `Diagnosis confidence ${Number.isFinite(confidence) ? confidence.toFixed(2) : 'unknown'} is below the ${MIN_AUTO_CONFIDENCE} auto-apply threshold` };
@@ -83,4 +102,6 @@ function evaluateSafety(diagnosis) {
   };
 }
 
-module.exports = { evaluateSafety, isHardBlocked, ALWAYS_RISKY_ACTIONS, MIN_AUTO_CONFIDENCE, DESTRUCTIVE_COMMAND_PATTERNS };
+module.exports = {
+  evaluateSafety, isHardBlocked, ALWAYS_RISKY_ACTIONS, MIN_AUTO_CONFIDENCE, DESTRUCTIVE_COMMAND_PATTERNS,
+};

@@ -1,10 +1,10 @@
 /**
- * Accounts, ownership and project types, over HTTP, with in-memory models.   Run: node test/e2e-auth.js
+ * Accounts, ownership and project types, over HTTP, with in-memory models.   Run: node test/e2e-auth.cts
  */
 process.env.CREDENTIAL_ENCRYPTION_KEY = require('crypto').randomBytes(32).toString('hex');
 const assert = require('assert');
 const express = require('express');
-const { install } = require('./memoryModels');
+const { install } = require('./memoryModels.cts');
 
 const db = install();
 const authRouter = require('../src/routes/auth');

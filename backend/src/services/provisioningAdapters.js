@@ -373,7 +373,7 @@ function writeKubesprayInventory(project, vms, kubesprayPath) {
 }
 
 function missingKubesprayPathError(onLog) {
-  const stderr = 'KUBESPRAY_PATH is not set. Kubespray runs as a local Ansible playbook against your VMs — clone Kubespray, pip install its requirements, and set KUBESPRAY_PATH in backend/.env. See README.md.';
+  const stderr = 'KUBESPRAY_PATH is not set. With Docker Compose the kubespray-init service downloads Kubespray automatically into /kubespray. For a local backend, clone Kubespray, install its requirements, and set KUBESPRAY_PATH in backend/.env. See README.md.';
   if (onLog) onLog({ time: new Date().toISOString(), host: 'localhost', command: 'check KUBESPRAY_PATH', output: `[ERROR] ${stderr}`, stage: 'provisioning' });
   return new ProvisionError({ name: 'kubespray-controller' }, 'check KUBESPRAY_PATH', { stdout: '', stderr, code: 1 });
 }

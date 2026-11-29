@@ -24,6 +24,24 @@ class DiagnoseRequest(BaseModel):
     os: str = "linux"
     context: Dict[str, str] = {}
     top_k: int = Field(default=3, ge=1, le=10)
+    dynamic_apply: Optional[bool] = None
+
+
+class ProbeRequest(BaseModel):
+    vm_name: str
+    failure_info: str
+    evidence: List[EvidenceItem] = []
+    failure_signatures: List[str] = []
+    issue_key: Optional[str] = None
+    issue_label: Optional[str] = None
+    suggested_issue_key: Optional[str] = None
+    os: str = "linux"
+    context: Dict[str, str] = {}
+
+
+class ProbeResponse(BaseModel):
+    commands: List[str] = []
+    planner: str = "local-model"
 
 
 class RemediationStep(BaseModel):
@@ -31,6 +49,34 @@ class RemediationStep(BaseModel):
     description: str
     command: Optional[str] = None
     rollback: Optional[str] = None
+    dynamic: bool = False
+
+
+class ReasoningHypothesis(BaseModel):
+    id: str = ""
+    title: str = ""
+    score: float = 0.0
+    risk_level: str = "medium"
+    status: str = "alternative"
+    support: List[str] = []
+
+
+class ModelReview(BaseModel):
+    preferred: Optional[str] = None
+    notes: str = ""
+    accepted: bool = False
+
+
+class HighLevelReasoning(BaseModel):
+    mode: str = "bounded-high-level"
+    selected: Optional[str] = None
+    hypotheses: List[ReasoningHypothesis] = []
+    evidence_gaps: List[str] = []
+    checks: List[str] = []
+    trace: str = ""
+    needs_more_evidence: bool = False
+    confidence_adjustment: float = 0.0
+    model_review: Optional[ModelReview] = None
 
 
 class DiagnoseResponse(BaseModel):
@@ -48,6 +94,7 @@ class DiagnoseResponse(BaseModel):
     planner_note: str = ""
     abstained: bool = False
     case_matches: List[str] = []
+    reasoning: Optional[HighLevelReasoning] = None
 
 
 class FeedbackRequest(BaseModel):

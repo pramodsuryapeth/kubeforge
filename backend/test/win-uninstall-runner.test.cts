@@ -7,7 +7,7 @@
  *   - $env:TEMP is also wrong: SYSTEM and the WinRM user have different TEMP folders,
  *     so the poll watched a file the runner never wrote ("ended without reporting a result").
  *
- * Run: node test/win-uninstall-runner.test.js
+ * Run: node test/win-uninstall-runner.test.cts
  */
 const assert = require('assert');
 const { winRunnerScript } = require('../src/install/winwrapper');
