@@ -2954,20 +2954,25 @@
         "nginx",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "80"
       ],
-      "root_cause": "Another process owns the port required by nginx, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by nginx, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured nginx port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -3131,20 +3136,25 @@
         "tomcat",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "8080"
       ],
-      "root_cause": "Another process owns the port required by tomcat, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by tomcat, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured tomcat port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -3308,20 +3318,25 @@
         "wildfly",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "8080"
       ],
-      "root_cause": "Another process owns the port required by wildfly, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by wildfly, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured wildfly port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -3485,20 +3500,25 @@
         "mysql",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "3306"
       ],
-      "root_cause": "Another process owns the port required by mysql, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by mysql, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured mysql port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -3662,20 +3682,25 @@
         "mariadb",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "3306"
       ],
-      "root_cause": "Another process owns the port required by mariadb, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by mariadb, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured mariadb port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -3839,20 +3864,25 @@
         "postgres",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "5432"
       ],
-      "root_cause": "Another process owns the port required by postgres, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by postgres, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured postgres port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -4016,20 +4046,25 @@
         "redis",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "6379"
       ],
-      "root_cause": "Another process owns the port required by redis, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by redis, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured redis port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -4193,20 +4228,25 @@
         "elasticsearch",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "9200"
       ],
-      "root_cause": "Another process owns the port required by elasticsearch, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by elasticsearch, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured elasticsearch port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -4370,20 +4410,25 @@
         "harbor",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "443"
       ],
-      "root_cause": "Another process owns the port required by harbor, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by harbor, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured harbor port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -4547,19 +4592,24 @@
         "docker",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed"
       ],
-      "root_cause": "Another process owns the port required by docker, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by docker, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured docker port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -4723,20 +4773,25 @@
         "jenkins",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "8080"
       ],
-      "root_cause": "Another process owns the port required by jenkins, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by jenkins, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured jenkins port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -4900,20 +4955,25 @@
         "rabbitmq",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "5672"
       ],
-      "root_cause": "Another process owns the port required by rabbitmq, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by rabbitmq, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured rabbitmq port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -5077,20 +5137,25 @@
         "mongodb",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "27017"
       ],
-      "root_cause": "Another process owns the port required by mongodb, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by mongodb, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured mongodb port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -5254,20 +5319,25 @@
         "grafana",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "3000"
       ],
-      "root_cause": "Another process owns the port required by grafana, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by grafana, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured grafana port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],
@@ -5431,20 +5501,25 @@
         "prometheus",
         "address already in use",
         "port in use",
+        "already in use by pid",
+        "tcp port is already in use",
         "bind failed",
         "9090"
       ],
-      "root_cause": "Another process owns the port required by prometheus, so its service cannot bind.",
+      "root_cause": "Another process owns the port required by prometheus, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Identify the process holding the port and choose a free port or stop the conflicting service",
+          "description": "The configured prometheus port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.",
           "command": null,
           "rollback": null
         }
       ],
       "risk_level": "high",
-      "os": "linux",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "distro": [],
       "cni": [],
       "method": [],

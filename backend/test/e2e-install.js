@@ -139,6 +139,12 @@ async function scenario(project, mode, expectState, expectFn) {
     const types = info.history.map((h) => h.type);
     assert(types.includes('attempt_failed') && types.includes('diagnosis') && types.includes('fix_applied') && types.at(-1) === 'completed', `history: ${types}`);
     assert.strictEqual(info.meta.attempts, 2);
+    // The exact command KubeForge AI ran is kept on the VM and in the saved detail,
+    // so the host drawer can show it instead of only "AI fix applied".
+    assert(info.solution?.fix?.commands?.length > 0, 'solution.json must record the applied fix');
+    assert(info.solution.fix.commands.some((c) => c.command), 'solution.json must include the exact command');
+    const fixHistory = info.history.find((h) => h.type === 'fix_applied');
+    assert(fixHistory?.commands?.some((c) => (typeof c === 'string' ? c : c?.command)), 'fix history must include the exact command');
     log(`ok: failure -> diagnosis -> fix -> rerun -> completed (history: ${types.join(' > ')})`);
   });
 

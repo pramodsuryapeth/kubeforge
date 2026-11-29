@@ -224,8 +224,11 @@ const PLAYBOOKS = [
   },
   {
     key: 'inst-port-in-use', label: 'Configured port is already in use',
-    patterns: [/already in use by another process/i, /address already in use/i, /port .*in use/i, /did not listen on port/i],
+    // Windows scripts report "TCP port 80 is already in use by PID 4"; the Linux
+    // variants report "address already in use" or "another process".
+    patterns: [/already in use by (pid|another process)/i, /tcp port .*in use/i, /address already in use/i, /port .*in use/i, /did not listen on port/i],
     evidence: ['ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true'],
+    windowsEvidence: ['Get-NetTCPConnection -State Listen | Select-Object LocalPort,OwningProcess | Format-Table -AutoSize | Out-String'],
   },
   {
     key: 'inst-mariadb-conflict', label: 'MariaDB found where MySQL is required',
@@ -373,10 +376,10 @@ function investigate(failure = {}) {
   const key = input.trustedKey ? (input.issueKey || null) : ((playbook && playbook.key) || input.issueKey || null);
   const os = input.os === 'windows' ? 'windows' : 'linux';
   const defaults = os === 'windows' ? DEFAULT_WINDOWS_EVIDENCE : DEFAULT_LINUX_EVIDENCE;
-  const evidenceCommands = fillPlaceholders(
-    (playbook && playbook.evidence) || defaults,
-    input,
-  ).filter(Boolean);
+  const playbookEvidence = playbook
+    ? ((os === 'windows' && playbook.windowsEvidence) ? playbook.windowsEvidence : playbook.evidence)
+    : null;
+  const evidenceCommands = fillPlaceholders(playbookEvidence || defaults, input).filter(Boolean);
   const fingerprint = signatures.length
     ? crypto.createHash('sha1').update(`${key || 'unknown'}:${signatures.slice(0, 3).join('|')}`).digest('hex').slice(0, 16)
     : null;

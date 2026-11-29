@@ -33,7 +33,8 @@ async function checkConnection(vm, onLog) {
 
 /**
  * Checks every host, or only the named hosts (from the three-dot menu / ticked-host action).
- * Unknown names are ignored so a stale selection never aborts the whole check.
+ * Unknown names are ignored so a stale selection never aborts the whole check. Hosts are checked
+ * with bounded parallelism; a slow/unreachable machine no longer blocks every other host.
  */
 async function checkConnectionForProject(project, onLog, names = null) {
   const requested = Array.isArray(names) ? names : null;
@@ -41,10 +42,16 @@ async function checkConnectionForProject(project, onLog, names = null) {
     ? (project.vms || []).filter((vm) => requested.includes(vm.name))
     : (project.vms || []);
   const results = {};
-  for (const vm of vms) {
-    // eslint-disable-next-line no-await-in-loop
-    results[vm.name] = await checkConnection(vm, onLog);
-  }
+  const limit = Number(process.env.KF_CONNECTION_PARALLEL || 6);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, vms.length) }, async () => {
+    while (next < vms.length) {
+      const vm = vms[next];
+      next += 1;
+      // eslint-disable-next-line no-await-in-loop
+      results[vm.name] = await checkConnection(vm, onLog);
+    }
+  }));
   return results;
 }
 

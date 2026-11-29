@@ -13,12 +13,25 @@ const crypto = require('crypto');
 const catalog = require('./catalog');
 const { derivePassphrase, encrypt, decrypt } = require('./crypto');
 const drivers = require('./drivers');
+const detailCache = require('./detailCache');
 const harness = require('../services/repairHarness');
 
 const MAX_FIX_ATTEMPTS = 3;
 const running = new Set();
 
 const passFor = (vm, id) => derivePassphrase(`${vm.ip}:${id}`);
+
+/** Bound concurrent reads on one host so many installations do not spawn unlimited channels. */
+async function mapLimit(items, limit, fn) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      await fn(items[i], i);
+    }
+  }));
+}
 
 /**
  * Docker on Windows is often started manually on the VM by an operator. Its
@@ -71,6 +84,7 @@ async function prepare(project, vmName, id, rawValues) {
   const built = entry.build(values);
   const pass = passFor(vm, id);
 
+  detailCache.invalidate(project.id, vmName, id);
   return driver.withRemote(vm, async (r) => {
     const existing = await driver.readInstallation(r, id);
     if (existing && existing.meta.state === 'running') {
@@ -108,6 +122,7 @@ async function prepare(project, vmName, id, rawValues) {
     };
     await driver.writeMeta(r, id, meta);
     await driver.appendHistory(r, id, 'prepared', existing ? 'Settings updated and script re-uploaded' : 'Script and encrypted config uploaded', { scriptSha256: meta.scriptSha256 });
+    detailCache.invalidate(project.id, vmName, id);
     return meta;
   });
 }
@@ -176,6 +191,7 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
   const { vm, driver, entry } = context(project, vmName, id);
   const lockKey = `${vm.ip}:${id}`;
   if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); e.status = 409; throw e; }
+  detailCache.invalidate(project.id, vmName, id);
   running.add(lockKey);
   try {
     return await driver.withRemote(vm, async (r) => {
@@ -378,13 +394,15 @@ async function run(project, vmName, id, emit, { approve = false, restart = false
     });
   } finally {
     running.delete(lockKey);
+    detailCache.invalidate(project.id, vmName, id);
   }
 }
 
 /* ------------------------------------------------------------------ read */
-async function details(project, vmName, id, { reveal = false } = {}) {
+/** Reads one installation. `remote` lets a bulk read reuse an already-open host session. */
+async function readDetails(project, vmName, id, { reveal = false, remote = null } = {}) {
   const { vm, driver, entry } = context(project, vmName, id);
-  return driver.withRemote(vm, async (r) => {
+  const read = async (r) => {
     const info = await driver.readInstallation(r, id);
     if (!info) return null;
     const pass = passFor(vm, id);
@@ -399,13 +417,14 @@ async function details(project, vmName, id, { reveal = false } = {}) {
       out.accounts = built.accounts.map((a) => ({ label: a.label, username: a.username, database: a.database || null, password: reveal ? built.secrets[a.secretEnv] || null : null, passwordSet: Boolean(built.secrets[a.secretEnv]) }));
     }
     return out;
-  });
+  };
+  return remote ? read(remote) : driver.withRemote(vm, read);
 }
 
-async function overview(project, vmName) {
+async function readOverview(project, vmName, remote = null) {
   const vm = findVm(project, vmName);
   const driver = drivers.forVm(vm);
-  return driver.withRemote(vm, async (r) => {
+  const read = async (r) => {
     const all = (await driver.listInstallations(r)) || [];
     // Installation records live on the machine. A host shared by several projects exposes the same
     // records, so only return the ones that belong to the kind of project being viewed.
@@ -413,6 +432,38 @@ async function overview(project, vmName) {
     const visible = allowed ? all.filter((i) => allowed.includes(i.software)) : all;
     // Tells the UI whether an uninstaller exists for this software on this host's OS.
     return visible.map((i) => ({ ...i, uninstallable: catalog.canUninstall(i.software, vm.os) }));
+  };
+  return remote ? read(remote) : driver.withRemote(vm, read);
+}
+
+/** Cached read: repeated terminal/reveal clicks do not reconnect to the host. */
+async function details(project, vmName, id, { reveal = false } = {}) {
+  const key = detailCache.keyFor(project.id, vmName, id, reveal);
+  const cached = detailCache.get(key);
+  if (cached) return cached;
+  const info = await readDetails(project, vmName, id, { reveal });
+  if (info) detailCache.set(key, info, reveal);
+  return info;
+}
+
+async function overview(project, vmName) {
+  return readOverview(project, vmName);
+}
+
+/**
+ * Fast Check Connection read: one SSH/WinRM session per host lists installations and reads every
+ * installation's detail in parallel inside that session, instead of one connection per item.
+ */
+async function snapshot(project, vmName, { reveal = false } = {}) {
+  const vm = findVm(project, vmName);
+  const driver = drivers.forVm(vm);
+  return driver.withRemote(vm, async (r) => {
+    const installations = await readOverview(project, vmName, r);
+    const details = {};
+    await mapLimit(installations.map((i) => i.software), 4, async (id) => {
+      try { details[id] = await readDetails(project, vmName, id, { reveal, remote: r }); } catch { /* the overview is still useful */ }
+    });
+    return { installations, details };
   });
 }
 
@@ -430,14 +481,28 @@ async function uninstall(project, vmName, id, emit, { purgeData = false } = {}) 
   const script = catalog.uninstallScript(id, vm.os);
   const installed = await driver.withRemote(vm, (r) => driver.readInstallation(r, id));
   if (!installed || installed.meta?.software !== id) { const e = new Error(`${id} is not installed on ${vmName}`); e.status = 409; throw e; }
-  if (installed.meta.state !== 'completed') { const e = new Error(`Only a completed ${id} installation can be uninstalled (current state: ${installed.meta.state})`); e.status = 409; throw e; }
+  // A failed uninstall leaves the software installed. Keep that record actionable so the
+  // user can retry after fixing the cause (e.g. a missing temp dir on Windows).
+  const retryable = installed.meta.state === 'completed' || installed.meta.uninstallFailed === true;
+  if (!retryable) { const e = new Error(`Only a completed ${id} installation (or a failed uninstall to retry) can be uninstalled (current state: ${installed.meta.state})`); e.status = 409; throw e; }
   if (running.has(`${vm.ip}:${id}`)) { const e = new Error(`${id} is busy on ${vmName}`); e.status = 409; throw e; }
 
   const windows = vm.os === 'windows';
+  // The Kerberos DC script is launched with noDecrypt (it gets its settings from
+  // the backend API), so its state root has no worker-config.json.enc. Its
+  // uninstaller must not ask the runner to decrypt a file that was never uploaded.
+  const noDecrypt = windows && id === 'kerberos-dc';
   // The uninstallers delete their own state directory, so the runner must not write status back into it.
-  const uninstaller = windows ? { script, uninstall: true } : { script, configArg: 'positional', noStatus: true };
+  const uninstaller = windows
+    ? { script, uninstall: true, ...(noDecrypt ? { noDecrypt: true } : {}) }
+    : { script, configArg: 'positional', noStatus: true };
   const built = windows
-    ? { winArgs: ['-ConfigPath', '@cfg', '-Yes', ...(purgeData ? ['-PurgeData'] : [])], args: [], env: {}, secrets: {} }
+    ? {
+        winArgs: noDecrypt
+          ? ['-Yes', ...(purgeData ? ['-PurgeData'] : [])]
+          : ['-ConfigPath', '@cfg', '-Yes', ...(purgeData ? ['-PurgeData'] : [])],
+        args: [], env: {}, secrets: {},
+      }
     : { args: ['--yes', ...(purgeData ? ['--purge-data'] : [])], env: {}, secrets: {} };
   const localScript = fs.readFileSync(path.join(driver.scriptDir(), script), 'utf8');
   // Uninstall wrappers source/dot-source a shared helper from their own script
@@ -446,7 +511,8 @@ async function uninstall(project, vmName, id, emit, { purgeData = false } = {}) 
   const helperPath = path.join(driver.scriptDir(), helperName);
   const helper = fs.existsSync(helperPath) ? fs.readFileSync(helperPath, 'utf8') : null;
 
-  return driver.withRemote(vm, async (r) => {
+  detailCache.invalidate(project.id, vmName, id);
+  const result = await driver.withRemote(vm, async (r) => {
     await driver.ensureDirs(r, id);
     await driver.putFile(r, id, `script/${script}`, localScript, '0700');
     if (helper !== null) await driver.putFile(r, id, `script/${helperName}`, helper, '0700');
@@ -455,7 +521,17 @@ async function uninstall(project, vmName, id, emit, { purgeData = false } = {}) 
 
     const result = await driver.execute(r, vm, id, uninstaller, built, passFor(vm, id), emit, (l) => String(l), {}, { uninstall: windows });
     if (result.code === 0) {
-      const message = `${installed.meta.label || id} uninstalled from ${vmName}`;
+      // The uninstall script may leave its own KubeForge files behind. Delete only this
+      // software's scripts and JSON state (never the shared root or another install).
+      let cleanupNote = '';
+      try {
+        if (driver.cleanup) await driver.cleanup(r, id);
+        emit({ type: 'log', line: `[cleanup] removed KubeForge state for ${id}` });
+      } catch (err) {
+        cleanupNote = ` (KubeForge files could not be fully removed: ${err.message})`;
+        emit({ type: 'log', line: `[cleanup] FAILED for ${id}: ${err.message}` });
+      }
+      const message = `${installed.meta.label || id} uninstalled from ${vmName}${cleanupNote}`;
       emit({ type: 'status', state: 'uninstalled', message });
       return { state: 'uninstalled', message };
     }
@@ -463,11 +539,13 @@ async function uninstall(project, vmName, id, emit, { purgeData = false } = {}) 
     const message = `Uninstall failed (exit ${result.code}): ${pickErrorLine(result.tail || [])}`;
     try {
       await driver.appendHistory(r, id, 'uninstall_failed', message, { exitCode: result.code });
-      await driver.writeMeta(r, id, { ...installed.meta, lastError: message });
+      await driver.writeMeta(r, id, { ...installed.meta, state: 'completed', uninstallFailed: true, lastError: message });
     } catch { /* the script may already have removed its own state before failing */ }
     emit({ type: 'status', state: 'failed', message });
     return { state: 'failed', message };
   });
+  detailCache.invalidate(project.id, vmName, id);
+  return result;
 }
 
-module.exports = { prepare, run, details, overview, uninstall, findVm, MAX_FIX_ATTEMPTS, passFor };
+module.exports = { prepare, run, details, overview, snapshot, uninstall, findVm, MAX_FIX_ATTEMPTS, passFor };

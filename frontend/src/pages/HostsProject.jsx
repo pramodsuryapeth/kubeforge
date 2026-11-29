@@ -71,6 +71,7 @@ export default function HostsProject({ project, onProject }) {
 
   // Re-read saved data (no host contact) after an action or when the user asks for it.
   const loadHost = useCallback(async (name) => {
+    api.clearInstallCache(project.id, name);
     try { const r = await api.hostInstallations(project.id, name); setHostInfo((h) => ({ ...h, [name]: r })); } catch (e) { setHostInfo((h) => ({ ...h, [name]: { reachable: false, error: e.message, installations: [], loading: false } })); }
   }, [project.id]);
   const loadAll = useCallback(() => pool(project.vms.map((v) => v.name), 6, loadHost), [project.vms, loadHost]);

@@ -85,6 +85,24 @@ test('a destructive DC command is blocked even if AI labels it low risk', async 
   assert.equal(applied, 0);
 });
 
+test('a destructive DC command stays blocked even with explicit auto-approval', async () => {
+  diagnoseImpl = async () => diagnosis({
+    risk_level: 'low',
+    remediation_plan: [{ action: 'reboot_host', description: 'Restart the DC', command: 'Restart-Computer -Force', rollback: null }],
+  });
+  let applied = 0;
+  const result = await harness.prepareFix({
+    ...dcFailure,
+    project: project(true),
+    autoApproveRisky: true,
+    applyFix: async () => { applied += 1; return []; },
+  });
+  assert.equal(result.status, 'awaiting_approval');
+  assert.equal(applied, 0);
+  assert.match(result.reason, /destructive actions always require approval/i);
+  assert.deepEqual(result.commands, ['Restart-Computer -Force']);
+});
+
 test('explicit auto-approval still uses the harness and records only verified fixes', async () => {
   outcomeCalls.length = 0;
   diagnoseImpl = async () => diagnosis({ risk_level: 'high' });

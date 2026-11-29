@@ -9,9 +9,23 @@
  */
 const installer = require('./installer');
 const catalog = require('./catalog');
+const detailCache = require('./detailCache');
 
 const emptyRow = (vm) => ({ vm: vm.name, ip: vm.ip, reachable: null, installations: [], details: {}, checkedAt: null });
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+const SNAPSHOT_TTL_MS = Number(process.env.KF_HOST_SNAPSHOT_TTL_MS || 60000);
+const PARALLEL_HOSTS = Number(process.env.KF_HOST_SNAPSHOT_PARALLEL || 6);
+
+async function mapLimit(items, limit, fn) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      await fn(items[i]);
+    }
+  }));
+}
 
 function rows(project) {
   const cache = project.hostStatus || {};
@@ -25,28 +39,35 @@ function row(project, vmName) {
   return clone(cached) || emptyRow(vm);
 }
 
-/** Live refresh: only called by Check Connection (and never on page load). Caller saves the project. */
-async function snapshot(project, { only = null, results = null } = {}) {
+/**
+ * Refreshes the saved snapshot. Called by Check Connection, never by page loads.
+ * `fresh: false` reuses a recent snapshot (opt-in "cached" check) and opens no host sessions.
+ * Live checks read all hosts in parallel and use one session per host for all installations.
+ */
+async function snapshot(project, { only = null, results = null, fresh = true } = {}) {
   const cache = { ...(project.hostStatus || {}) };
   const vms = (project.vms || []).filter((vm) => !only || only.includes(vm.name));
-  const checkedAt = new Date().toISOString();
-  for (const vm of vms) {
+  const now = Date.now();
+
+  await mapLimit(vms, PARALLEL_HOSTS, async (vm) => {
+    const existing = cache[vm.name];
+    if (!fresh && existing?.checkedAt && now - Date.parse(existing.checkedAt) < SNAPSHOT_TTL_MS) return;
+
     // Reachability is decided by the SSH/WinRM check, not by whether sudo-backed install
     // inspection works. A host can be perfectly reachable but its SSH user may not have sudo.
-    const connection = results?.[vm.name] || null;
+    const connection = results?.[vm.name] || existing?.connection || null;
     const reachable = connection ? connection.result === 'Connected' : null;
+    const checkedAt = new Date().toISOString();
+    detailCache.invalidate(project.id, vm.name);
     try {
-      // installer.overview filters out installs that belong to another kind of project.
-      const installations = await installer.overview(project, vm.name);
-      const details = {};
-      for (const inst of installations) {
-        try { details[inst.software] = await installer.details(project, vm.name, inst.software); } catch { /* overview is still useful */ }
-      }
+      // One session per host; installer.snapshot filters out installs of other project kinds.
+      const { installations, details } = await installer.snapshot(project, vm.name);
       cache[vm.name] = { vm: vm.name, ip: vm.ip, reachable, connection, installations, details, checkedAt, installError: null };
     } catch (err) {
       cache[vm.name] = { vm: vm.name, ip: vm.ip, reachable, connection, installations: [], details: {}, checkedAt, installError: err.message };
     }
-  }
+  });
+
   project.hostStatus = cache;
   if (project.markModified) project.markModified('hostStatus');
   return rows(project);
@@ -59,30 +80,38 @@ function details(project, vmName, software) {
   return found ? clone(found) : null;
 }
 
-/** Keep the cache truthful after a user-triggered action without opening another SSH/WinRM session. Caller saves. */
-function update(project, vmName, software, { meta = null, remove = false } = {}) {
+/** Keep the cache truthful after a user-triggered action. Pass `details` to save a fresh host read. Caller saves. */
+function update(project, vmName, software, { meta = null, remove = false, details: freshDetails = null } = {}) {
   const cache = { ...(project.hostStatus || {}) };
-  const entry = cache[vmName];
-  if (!entry) return rows(project);
-  const details = { ...(entry.details || {}) };
+  const vm = (project.vms || []).find((v) => v.name === vmName);
+  const entry = cache[vmName] || emptyRow(vm || { name: vmName });
+  const nextDetails = { ...(entry.details || {}) };
   let installations = entry.installations || [];
   if (remove) {
     installations = installations.filter((i) => i.software !== software);
-    delete details[software];
+    delete nextDetails[software];
   } else if (meta) {
-    const vm = (project.vms || []).find((v) => v.name === vmName);
     const record = installations.find((i) => i.software === software);
     const next = record
       ? { ...record, meta: { ...record.meta, ...meta } }
       : { software, meta, ports: meta.ports || [], uninstallable: catalog.canUninstall(software, vm?.os) };
     installations = installations.map((i) => (i.software === software ? next : i));
     if (!record) installations.push(next);
-    // Keep the saved log/values from Check Connection; only the state changes after an action.
-    if (details[software]?.meta) details[software] = { ...details[software], meta: { ...details[software].meta, ...meta } };
+    // An action can create the first snapshot record (e.g. install before any Check Connection),
+    // so save the detail read with it instead of leaving the drawer waiting for a missing record.
+    const existing = nextDetails[software] || {};
+    nextDetails[software] = {
+      ...existing,
+      ...(freshDetails || {}),
+      meta: { ...(existing.meta || {}), ...(freshDetails?.meta || {}), ...meta },
+    };
+  } else if (freshDetails) {
+    const existing = nextDetails[software] || {};
+    nextDetails[software] = { ...existing, ...freshDetails, meta: { ...(existing.meta || {}), ...(freshDetails.meta || {}) } };
   } else {
     return rows(project);
   }
-  cache[vmName] = { ...entry, installations, details, checkedAt: new Date().toISOString() };
+  cache[vmName] = { ...entry, vm: vmName, ip: entry.ip || vm?.ip || null, installations, details: nextDetails, checkedAt: new Date().toISOString() };
   project.hostStatus = cache;
   if (project.markModified) project.markModified('hostStatus');
   return rows(project);

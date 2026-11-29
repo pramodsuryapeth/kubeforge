@@ -1,10 +1,10 @@
 # KubeForge User Guide
 
-KubeForge is a SaaS-style infrastructure workspace. It turns a list of Linux and Windows hosts into verified Kubernetes clusters, Kerberos domains, and software installations, with AI-assisted repair built into the workflow.
+KubeForge is a local-AI infrastructure workspace. It turns Linux and Windows hosts into verified Kubernetes clusters, Kerberos domains, and software installations, with repair built into every workflow.
 
-This guide is the product manual. It explains what to click, what to expect, and what KubeForge does behind the scenes. Every screenshot is copied byte-for-byte from the real interface into `frontend/public/docs/reference/` — no resizing, recolouring, or regeneration.
+This is the product manual for **version 2.1**. Every screenshot is copied byte-for-byte from the real interface into `frontend/public/docs/reference/` — no resizing, recolouring or regeneration.
 
-> Version 2.0 · Reading time: about 20 minutes · Keep this guide open in a second tab while you work.
+> Keep this guide open in a second tab while you work. Press `/` or `Ctrl/⌘ + K` in the in-app docs to search.
 
 ---
 
@@ -23,74 +23,59 @@ This guide is the product manual. It explains what to click, what to expect, and
 11. [Software projects](#11-software-projects)
 12. [Uninstall installed software](#12-uninstall-installed-software)
 13. [AI repair and approvals](#13-ai-repair-and-approvals)
-14. [Status meanings](#14-status-meanings)
-15. [Menus and everyday operations](#15-menus-and-everyday-operations)
-16. [Common recipes](#16-common-recipes)
-17. [Security and data separation](#17-security-and-data-separation)
-18. [Troubleshooting](#18-troubleshooting)
-19. [Screenshot index](#19-screenshot-index)
-20. [FAQ](#20-faq)
-21. [Glossary](#21-glossary)
+14. [Local AI engine and harness](#14-local-ai-engine-and-harness)
+15. [Status meanings](#15-status-meanings)
+16. [Menus and everyday operations](#16-menus-and-everyday-operations)
+17. [Common recipes](#17-common-recipes)
+18. [Security and data separation](#18-security-and-data-separation)
+19. [Reachability and VM callbacks](#19-reachability-and-vm-callbacks)
+20. [Install settings examples](#20-install-settings-examples)
+21. [Screenshot index](#21-screenshot-index)
+22. [What changed in 2.1](#22-what-changed-in-21)
+23. [Troubleshooting](#23-troubleshooting)
+24. [FAQ](#24-faq)
+25. [Glossary](#25-glossary)
 
 ---
 
 ## 1. Start here
 
-Choose the workflow that matches your goal. The project type controls which roles, buttons, and catalog items you see.
+Choose the workflow that matches your goal.
 
-| Your goal | Project type | Host roles | Main buttons |
+| Goal | Project type | Host roles | Main buttons |
 | --- | --- | --- | --- |
 | Provision a Kubernetes cluster | **Kubernetes** | `Control Plane`, `Worker` | Check Connection → Discover → Start Kubernetes Setup |
 | Promote a Windows domain controller and prepare Linux workers | **Kerberos** | `DC`, `Worker` | Check Connection → Discover → Start Kerberos Setup |
-| Install or uninstall Tomcat, PostgreSQL, Docker, NGINX, IIS, etc. | **Software** | `Host` | Check Connection → Install on N host(s) → Uninstall from host drawer |
+| Install or uninstall Tomcat, Docker, PostgreSQL, NGINX, IIS, etc. | **Software** | `Host` | Check Connection → Install on N host(s) → Uninstall |
 
 ![Project type chooser](/docs/reference/project-types.png)
 
-![Project type chooser after adding a credential](/docs/reference/choose-project-type.png)
+![Project type chooser after Vault setup](/docs/reference/choose-project-type.png)
 
-### Choosing the right flow
+### The five rules
 
-| Goal | Roles | Buttons you will use | Result |
-| --- | --- | --- | --- |
-| Provision a cluster | `Control Plane`, `Worker` | Check Connection → Discover → Start Kubernetes Setup | Validated Kubernetes cluster |
-| Create a domain | `DC`, `Worker` | Check Connection → Discover → Start Kerberos Setup | Windows DC plus prepared Linux workers |
-| Install or remove software | `Host` | Check Connection → Install on N host(s) → Uninstall | Installed or uninstalled software records |
-
-- **Kubernetes:** Vault credential → hosts and roles → Check Connection → Discover → Start Setup → Verify.
-- **Kerberos:** Vault credentials → DC and Workers → Check Connection → Discover → Start Setup → Worker ready.
-- **Software:** Vault credential → hosts → Check Connection → choose software → Install → Uninstall.
-
-### The five rules of KubeForge
-
-1. **Credentials live in Vault.** Hosts reference a credential name; the secret is never typed into the project form.
+1. **Credentials live in Vault.** Hosts reference a credential name; secrets are never typed into the project form.
 2. **Connection is a saved snapshot.** Opening a project later does not contact your machines.
-3. **Discover is read-only.** Kubernetes and Kerberos require a successful discovery before setup is enabled.
+3. **Discover is read-only.** Kubernetes and Kerberos require successful discovery before setup.
 4. **Setup is explicit.** Nothing is installed just because you opened a page.
-5. **Risky fixes wait for you.** KubeForge AI applies safe fixes automatically and pauses on medium/high-risk changes.
+5. **High-risk and destructive fixes wait for you.** Low and medium-risk fixes apply automatically with the command shown.
 
 ---
 
 ## 2. Before you begin
 
-Use this checklist before creating your first project.
-
-- [ ] You can sign in to the KubeForge workspace. Registration is available when the deployment has it enabled.
-- [ ] Every target host has a reachable IPv4 address or DNS name.
-- [ ] Linux hosts allow SSH on port `22` (or your custom port) and the user can run `sudo`.
-- [ ] Windows hosts allow WinRM HTTPS on port `5986` and the account has local admin rights.
-- [ ] You have a Vault credential for each OS/account type you plan to use.
-- [ ] Firewall rules allow the workspace to reach the host ports.
-- [ ] For Kerberos, you know the domain FQDN, NetBIOS name, DSRM password, and a backend URL the workers can reach.
+- [ ] You can sign in to the KubeForge workspace.
+- [ ] Every target host has a reachable IP address or DNS name.
+- [ ] Linux hosts allow SSH on port `22` (or your custom port) and the user can run sudo.
+- [ ] Windows hosts allow WinRM HTTPS on port `5986` with a local administrator account.
+- [ ] You have a Vault credential for each OS and account type.
+- [ ] Firewall rules allow the **backend** to reach host SSH/WinRM ports. KubeForge never changes firewall rules.
+- [ ] For Kerberos, you know the domain FQDN, NetBIOS name, DSRM password, and a backend URL the DC can reach.
 - [ ] For software installs, you know the target ports so you can avoid conflicts.
 
-> KubeForge supports up to **100 hosts per project**. Host names use letters, numbers, dot, underscore and hyphen, and are limited to 48 characters.
+> Up to **100 hosts per project**. Host names use letters, numbers, dot, underscore and hyphen, and are limited to 48 characters.
 
-### Accounts and sessions
-
-- Registration requires a name, a valid email and a password of 8–128 characters. Duplicate emails are rejected.
-- Passwords are stored as scrypt hashes. Login messages are deliberately generic.
-- After eight failed logins from the same IP and email within ten minutes, sign-in is throttled.
-- Sessions use an HttpOnly, SameSite=Strict cookie and last 12 hours by default. Sign out clears the cookie.
+Accounts use scrypt password hashes, signed `httpOnly` / `SameSite=Strict` session cookies (12 hours by default), and generic login errors after throttling.
 
 ---
 
@@ -100,13 +85,14 @@ Use this checklist before creating your first project.
 | --- | --- |
 | Workspace | Your private area. Projects and Vault credentials are scoped to your account. |
 | Project | A container for one workflow: Kubernetes, Kerberos, or Software. |
-| Host / VM | A machine inside a project. It has a name, IP, OS, port, role, and Vault credential reference. |
-| Vault credential | An encrypted SSH or WinRM login. The browser only sees the reference name and username. |
+| Host / VM | A machine with a name, IP, OS, port, role and Vault credential reference. |
+| Vault credential | An encrypted SSH or WinRM login. The browser sees only the reference and username. |
 | Connection snapshot | The last Check Connection result saved on the project. |
-| Discovery | A read-only inspection used by Kubernetes and Kerberos before setup. |
-| Setup | The action that changes machines: provisioning a cluster, promoting a DC, or installing software. |
-| AI repair | Evidence-based diagnosis with a safety gate; safe fixes run automatically, risky fixes require approval. |
-| Activity log | Live command output shown in the project page during setup, discovery, and installs. |
+| Discovery | Read-only inspection used by Kubernetes and Kerberos before setup. |
+| Setup | The action that changes machines: provisioning, DC promotion or installation. |
+| AI repair | Evidence-based diagnosis with a safety gate and a visible solution record. |
+| Activity log | Live command output shown in the project page during workflows. |
+| Approval gate | A pause that shows the exact command before a high-risk or destructive change. |
 
 ![Full-width workspace](/docs/reference/workspace.png)
 
@@ -116,11 +102,11 @@ Use this checklist before creating your first project.
 
 ### Step 1 — Add a Vault credential
 
-Open **Vault**, select **Add credential**, and enter a reference name such as `prod-ssh-key`.
+Open **Vault**, select **Add credential**, and enter a reference such as `prod-ssh-key`.
 
 - **Linux password**: username `ubuntu`, password.
-- **SSH key**: username, PEM private key, optional key passphrase.
-- **Windows password**: username `svc-deploy`, password, and optional domain `CORP`.
+- **SSH key**: username, PEM private key, optional passphrase.
+- **Windows / WinRM**: plain username, password, optional domain `CORP`.
 
 ![Vault credential list](/docs/reference/vault.png)
 
@@ -128,13 +114,13 @@ Open **Vault**, select **Add credential**, and enter a reference name such as `p
 
 ### Step 2 — Create a project
 
-Select **New project**, choose the type, and enter realistic values. The **AI Model** dropdown is present on every project form; `KubeForge AI` is the shipped model.
+Choose Kubernetes, Kerberos or Software. The **AI Model** choice is always `KubeForge AI`. The optional **Fully automatic** flag can auto-apply non-destructive high-risk fixes; destructive actions still require approval.
 
-![Kubernetes project information](/docs/reference/new-project.png)
+![Kubernetes project form](/docs/reference/new-project.png)
 
 ### Step 3 — Add hosts with roles
 
-Add name, IP, credential, OS, port, and role. You can paste hosts one per line:
+Add name, IP, credential, OS, port and role. You can paste hosts one per line:
 
 ```text
 k8s-worker-01, 10.0.0.11
@@ -146,521 +132,466 @@ k8s-worker-02, 10.0.0.12
 
 ### Step 4 — Check Connection
 
-Run **Check Connection** from the project page. For Software and Kerberos, the project action checks ticked hosts, or all hosts if none are ticked. A Software or Kerberos host row’s three-dot menu can check one host. Kubernetes uses its step button.
+Run **Check Connection**. It opens real sessions, saves a project-scoped snapshot, and is the only display-oriented live read. Opening a page later reads MongoDB only; **Reveal passwords** is an explicit separate read.
 
-![Check Connection step in a project](/docs/reference/project-kubernetes.png)
+![Check Connection step](/docs/reference/project-kubernetes.png)
 
 ### Step 5 — Discover or install
 
 - Kubernetes and Kerberos: run **Discover** first.
-- Software: tick hosts, choose a product, and select **Install on N host(s)**. An install batch must contain one operating system.
+- Software: tick hosts, choose a product, and select **Install on N host(s)**. An install batch must contain one OS.
 
-### Step 6 — Run setup
+### Step 6 — Run setup and watch output
 
-- **Start Kubernetes Setup**, **Start Kerberos Setup**, or the software installer.
-- Kubernetes shows an inline Activity Log. Software shows connection and install output panels. Kerberos shows step status in the project workflow.
-- Approve risky fixes when prompted.
+Select Start Kubernetes Setup, Start Kerberos Setup, or the installer. Logs stream over SSE into the project page. Low and medium-risk repairs apply automatically; high-risk and destructive fixes pause with the exact command.
 
-### Step 7 — Verify the result
+### Step 7 — Verify
 
-Check the host rows, the output panel, and the host drawer for ports, accounts, and AI repair details.
+Check host rows, output panels and the host drawer. Install cards show the AI diagnosis, matched pattern, confidence, applied commands, exit codes and retry result.
 
 ### Step 8 — Uninstall or download the guide
 
-Open a completed install card in the host drawer to **Uninstall**. Use **Help & docs → Guide** to save this Markdown version.
+Open a completed install card to **Uninstall**. Use **Help & docs → Guide** to save this Markdown version.
 
 ---
 
 ## 5. Workspace tour
 
-The workspace uses the full browser width. The sidebar contains **Overview**, **New project**, and **Vault**. The top bar contains **Help & docs**, **New project**, and the account menu.
+The workspace uses the full browser width. The sidebar contains **Overview**, **New project** and **Vault**. The top bar contains **Help & docs** and the account menu. Documentation is a full-screen route with no sidebar and opens in a new tab.
 
 | Area | What it does |
 | --- | --- |
-| Overview | Shows project counts, onboarding progress, type filters, search and quick launch cards. |
-| New project | Opens the project type chooser. `?type=` preselects a valid type. |
-| Vault | Adds, edits, and deletes credentials. |
-| Project card | Opens a project workspace with its step flow. |
-| Help & docs | Opens this full-screen guide in a new browser tab. |
-| Account menu | Shows your name/email, Documentation and Sign out. |
+| Overview | Project totals, readiness, type filters, search and quick launch cards. |
+| Project page | Full-width Check Connection / Discover / Setup flow. |
+| Host drawer | Narrow drawer with Overview, Details and Terminal tabs for one host. |
+| Vault | Corner **Add credential** button; row actions edit or delete. |
 
-Opening a project page reads saved state. It does **not** open SSH or WinRM sessions. `/docs` is a full-page route with no workspace sidebar; reload it if a stale in-shell view appears.
+![Full-width workspace](/docs/reference/workspace.png)
 
 ---
 
 ## 6. Vault credentials
 
-### Credential types
+| Credential type | Use | Required fields |
+| --- | --- | --- |
+| Linux password | SSH hosts | Reference, username, password |
+| SSH private key | Linux hosts | Reference, username, PEM key, optional passphrase |
+| Windows password | WinRM hosts | Reference, username, password, optional domain |
 
-| Type | Use | Required fields | Notes |
-| --- | --- | --- | --- |
-| Linux password | SSH hosts | Reference, username, password | Common for lab VMs. |
-| SSH key | Linux hosts | Reference, username, private key | PEM key content is encrypted at rest; passphrase is optional. |
-| Windows password | WinRM hosts | Reference, username, password | Put a domain account’s domain in the separate domain field. |
+- Reference names are what you select on hosts and projects.
+- Editing never shows the current secret. Leave the secret blank to keep it.
+- Changing auth type requires a new secret.
+- Deleting a credential does not rewrite hosts; re-point them before the next connection.
+- For domain accounts put `CORP` in the domain field; KubeForge builds `CORP\user`. Local accounts use `.\user`.
 
-### Editing and rotating
+![Vault list](/docs/reference/vault.png)
 
-- Reference names such as `prod-ssh-key` are what you select on hosts and in projects.
-- Leave the secret blank while editing to keep the current secret.
-- Changing the authentication type requires a new secret.
-- An SSH-key passphrase can be removed with **Remove the saved passphrase**.
-- Deleting a credential does not rewrite hosts. Re-point those hosts before their next connection.
-- Listing returns only references and usernames; no secret is returned to the browser.
-
-> For Windows domain accounts, store the plain username in the username field and `CORP` in the domain field. KubeForge builds `DOMAIN\user` for WinRM.
+![Add credential dialog](/docs/reference/vault-add-credential.png)
 
 ---
 
 ## 7. Hosts and roles
 
-### Role matrix
-
 | Project type | Allowed roles | OS rule | Transport |
 | --- | --- | --- | --- |
-| Kubernetes | `Control Plane`, `Worker` | Linux nodes | SSH |
-| Kerberos | `DC`, `Worker` | DC must be Windows; workers must be Linux | WinRM for DC, SSH for workers |
-| Software | `Host` | Linux or Windows may be mixed | SSH or WinRM |
+| Kubernetes | Control Plane, Worker | Linux nodes | SSH |
+| Kerberos | DC, Worker | DC must be Windows; workers Linux | WinRM for DC, SSH for workers |
+| Software | Host | Linux and Windows may be mixed | SSH or WinRM |
 
-### Host fields
+Host row menus let you update a host, check one host (Software/Kerberos) or delete the record from the project. Deleting a host never changes the machine.
 
-| Field | Example | Purpose |
-| --- | --- | --- |
-| Name | `k8s-worker-01` | Identifies the host inside the project. |
-| IP address | `10.0.0.11` | Connection target. |
-| Credential | `prod-ssh-key` | Selects a Vault credential; the secret is never stored on the project. |
-| Role | `Worker` | Controls which workflow can use the host. |
-| OS | Linux / Windows | Chooses SSH or WinRM and the matching scripts. |
-| Port | `22` / `5986` | Transport port override. Windows WinRM HTTPS is recommended. |
-
-### Host row actions
-
-The three-dot menu on a host row provides:
-
-- **Software and Kerberos**: Check connection for that single host.
-- **Update host** to change name, IP, credential, role, OS, or port.
-- **Delete host** to remove it from the project. Nothing is uninstalled on the machine.
-
-Kubernetes nodes offer Update host and Delete host; use the project’s Check Connection step for the cluster. Selecting role `DC` forces Windows/WinRM port `5986`; `Worker` forces Linux/SSH port `22`. Renaming a host keeps its saved records by re-keying project caches.
+![Kubernetes host table](/docs/reference/kubernetes-hosts.png)
 
 ---
 
 ## 8. Check Connection
 
-Check Connection is the only manual action whose purpose is to show current reachability and install data.
+1. Choose the target: Kubernetes step button, Software/Kerberos ticked hosts, or one host from its row menu.
+2. KubeForge opens SSH for Linux and WinRM for Windows with the referenced credential.
+3. The host table shows Connected or Failed with auth type, timestamp and reason.
+4. The result is written to that project's `hostStatus`; opening the page later reads the saved snapshot.
 
-What happens:
+| Result | Meaning |
+| --- | --- |
+| Connected | The session opened successfully. |
+| Connected · nothing installed | Reachable, with no saved installs in this project. |
+| Connected · install data unavailable | Reachable, but elevated read rights were missing. |
+| Failed | Authentication, port or reachability failed. |
 
-1. KubeForge opens a real session to the selected hosts — SSH for Linux, WinRM for Windows.
-2. It authenticates with the Vault credential referenced by each host.
-3. It saves a result per host on the project: `Connected` or `Failed` (with reason), auth type, timestamp.
-4. For non-Kubernetes projects, it also snapshots saved install records into the host status.
-5. The result appears in the host table and project output panel. Opening the project later reads this snapshot.
+Live checks use bounded parallelism (default six hosts) and one session per host for all installation reads. API callers may pass `cached=1` or `fresh=0` to reuse a snapshot younger than 60 seconds without contacting hosts.
 
-Selection rules:
-
-- Kubernetes: use the **Check Connection** step button.
-- Software and Kerberos: use the page action for ticked hosts; if none are ticked, all hosts are checked.
-- Software and Kerberos: use a host row’s three-dot menu to check one host.
-- Unknown host names are ignored. A host without a Vault credential fails with guidance to add one on the Vault page.
-
-![Check Connection step in a project](/docs/reference/project-kubernetes.png)
+![Project workspace](/docs/reference/project-kubernetes.png)
 
 ---
 
 ## 9. Kubernetes projects
 
-### Create the project
-
-| Setting | Example | Why it matters |
+| Setting | Example | Notes |
 | --- | --- | --- |
-| Kubernetes version | `v1.34.1` | Target version for cluster packages. |
-| Provisioning method | `RKE2` | RKE2, kubeadm, or Kubespray. |
-| CNI | `Calico` | Calico, Cilium, Flannel, or Weave. |
+| Kubernetes version | `v1.34.1` | Target package version. |
+| Provisioning method | `RKE2` | RKE2, kubeadm or Kubespray. |
+| CNI | `Calico` | Calico, Cilium, Flannel, Weave or Canal. |
 | Pod CIDR | `10.244.0.0/16` | Pod address range. |
 | Service CIDR | `10.96.0.0/12` | Service address range. |
-| AI Model | `KubeForge AI` | Diagnosis engine used during repair. |
 
-Pod CIDR and Service CIDR must be different. At least one host must have the `Control Plane` role. KubeForge never configures firewalls.
-
-![Kubernetes host table](/docs/reference/kubernetes-hosts.png)
+Pod CIDR and Service CIDR must differ; at least one host must be Control Plane. KubeForge never configures firewalls.
 
 ### Workflow
 
-1. **Assign roles** — one or more `Control Plane` hosts; the rest `Worker`.
-2. **Check Connection** — save the project-scoped reachability snapshot.
-3. **Discover** — read OS, kernel, architecture, CPU, RAM, swap, disk, modules, sysctls, container runtime, DNS, Kubernetes leftovers and NTP. Setup stays disabled until discovery succeeds.
-4. **Start Kubernetes Setup** — provision the cluster and stream command output into the project page.
-5. **Repair and verify** — safe fixes run automatically; risky fixes wait for **Approve & Continue Setup**.
-6. **Roll back** when available — uninstalls the provisioned cluster and reverses remediations that recorded an inverse command.
+1. Assign one or more `Control Plane` hosts and the rest `Worker`.
+2. Check Connection.
+3. Discover OS, kernel, CPU, RAM, swap, disk, modules, sysctls, DNS, leftovers and NTP.
+4. Start Kubernetes Setup. The first log line states the method and CNI.
+5. Low/medium failures repair automatically; high-risk and destructive fixes pause for approval.
+6. Rollback uninstalls the cluster and reverses remediations with a recorded inverse.
 
-Hosts that never reached `Connected` in discovery are excluded from setup; at least one usable Control Plane is required. Discovery checks include: swap disabled, `br_netfilter` and `overlay` loaded, bridge iptables and IP forwarding enabled, working DNS, no Kubernetes leftovers, NTP sync, minimum 2 vCPU for Control Plane and 1 otherwise, and at least 2 GB RAM.
+Reachable hosts are excluded from provisioning if they failed discovery, provided one usable Control Plane remains. Final checks verify nodes, CoreDNS, pod health, service networking and CNI pods in the correct namespace.
 
-Final validation checks control plane reachability, node readiness, CoreDNS, pod health in all namespaces and service networking.
+### Method × CNI matrix
 
-Provisioning notes: RKE2 maps Calico/Cilium directly and Flannel/Weave to canal; kubeadm supports all four CNIs; Kubespray maps Weave to Calico and needs `KUBESPRAY_PATH` plus `ansible-playbook` on the backend.
+| Method | Calico | Cilium | Flannel | Weave | Canal |
+| --- | --- | --- | --- | --- | --- |
+| RKE2 | Built-in | Built-in | `cni: none` + manifest | `cni: none` + community manifest | Built-in |
+| kubeadm | Tigera operator | Cilium CLI | Manifest | Community manifest (legacy) | Tigera operator, VXLAN |
+| Kubespray | Built-in | Built-in | Built-in | No plugin + community manifest | Built-in |
+
+kubeadm generates join commands with `kubeadm token create --print-join-command` and writes kubeconfig for the SSH user as well as root. Kubespray generates inventory plus `group_vars/k8s_cluster/k8s-cluster.yml` and runs with `-b -v`; the backend needs `KUBESPRAY_PATH` and `ansible-playbook`. Keep kubeadm to one control plane; its HA certificate-sharing flow is not implemented.
 
 ![Kubernetes project](/docs/reference/project-kubernetes.png)
-
-> Kubernetes projects do not show software install lists. A host shared with a Software project keeps its install records in that Software project only.
 
 ---
 
 ## 10. Kerberos projects
 
-A Kerberos project prepares an Active Directory–style domain controller and gets Linux machines ready as workers. The shipped worker script performs prechecks and reports readiness before the backend continues; it does not perform the domain join itself.
-
-### Creation-time fields
+A Kerberos project promotes exactly one Windows DC and prepares at least one Linux worker. The worker script performs prechecks and reports `READY_FOR_BACKEND_EXECUTION`; it does not perform the domain join itself.
 
 | Field | Example | Notes |
 | --- | --- | --- |
 | Domain FQDN | `corp.example.com` | Full DNS name of the new domain. |
 | NetBIOS name | `CORP` | Short name, at most 15 characters. |
-| DSRM password | — | Encrypted with the project id; only `dsrmSaved` is exposed in project JSON. |
-| Backend URL | `http://10.0.0.5:5000` | Address the DC and workers use to fetch configuration. |
+| DSRM password | — | Encrypted with the project id; only `dsrmSaved` is exposed. |
+| Backend URL | `https://0cnp8bv8-5000.inc1.devtunnels.ms` | Address the DC uses for configuration callbacks. |
 
 ![Kerberos setup fields](/docs/reference/kerberos-setup.png)
 
-These fields are captured at creation and reused by Start Kerberos Setup. The visible Edit project dialog changes only name, description and AI assistant.
+These fields are creation-time only. The Edit dialog changes name, description and AI assistant.
 
-### Workflow
-
-1. Add exactly one Windows host with role `DC`. It uses WinRM on port `5986`.
-2. Add at least one Linux host with role `Worker`. They use SSH and need sudo.
-3. Run **Check Connection**. KubeForge verifies WinRM and SSH separately.
-4. Run **Discover**. This is OS-aware: PowerShell on the DC, shell commands on workers. Setup stays disabled until all DC and Worker hosts are connected and inspected.
-5. Select **Start Kerberos Setup**. KubeForge reuses the saved domain details, uploads worker scripts, runs the DC script as a SYSTEM scheduled task and promotes the forest.
-6. If the DC reboots during promotion, the project shows **Awaiting Reboot**. Bring the DC back and run **Start Kerberos Setup** again.
-7. The DC distributes encrypted config and calls `worker-ready`. The backend runs each worker script through the AI repair loop and polls readiness for up to five minutes.
-8. Worker scripts check disk, tools and paths, then report `READY_FOR_BACKEND_EXECUTION`.
+Workflow: add the Windows DC and Linux workers → Check Connection → Discover → Start Kerberos Setup. The DC runs as a SYSTEM scheduled task, calls `GET /api/kerberos/config`, distributes encrypted worker config and calls `POST /api/kerberos/worker-ready`. If the DC reboots, the project shows **Awaiting Reboot**; rerun Start Kerberos Setup after it returns.
 
 ![Kerberos project](/docs/reference/project-kerberos.png)
-
-> Kerberos projects reserve the software catalog for the Kerberos worker flow. Use a Software project for Tomcat, PostgreSQL, NGINX and other general installers.
 
 ---
 
 ## 11. Software projects
 
-A Software project groups hosts that receive one or more installers. Hosts use the plain `Host` role; Linux and Windows machines can be mixed in the project, but one install batch must contain a single OS.
+A Software project groups hosts that receive installers. Hosts are plain `Host` roles. Linux and Windows machines may coexist, but each install batch must contain one OS.
 
-![Software project form](/docs/reference/software-project-form.png)
+Workflow:
 
-### Workflow
+1. Create the project and add hosts with a Vault credential.
+2. Check Connection. Linux needs sudo to read KubeForge state; Windows needs local admin.
+3. Tick hosts, choose a product and fill the generated form.
+4. Select **Install on N host(s)** and watch the streamed output.
+5. Open the host drawer's Overview or Details to see ports, accounts and the AI solution when a repair occurred.
+6. Uninstall from the install card when available.
 
-1. Create the project and add hosts with names such as `web-01` and IPs such as `10.0.2.11`.
-2. Run **Check Connection**. Linux sudo or Windows local admin rights are needed to read install state.
-3. Tick the target hosts, open the **Software** step, and choose a product. Use **All Linux** or **All Windows** when both OS types exist.
-4. Complete the form. Values are validated before any host is changed. Install batch forms support text, password, number, select, textarea, boolean, conditional fields and repeatable instances.
-5. Select **Install on N host(s)**. KubeForge validates, encrypts secrets, prepares each host, runs the installer and streams progress.
-6. Open the host drawer’s **Overview** or **Terminal** tab to see ports, accounts and the KubeForge AI solution when a repair was needed.
+The software catalog is hidden in Kubernetes projects and reserved for the worker flow in Kerberos projects. Windows Docker installs write `C:\ProgramData\KubeForge\docker\config.json` and patch Microsoft's bootstrap task so it works when KubeForge runs as SYSTEM.
 
 ![Software project](/docs/reference/project-software.png)
 
-### Catalog availability
-
-| Software | Platforms and notes |
-| --- | --- |
-| Apache Tomcat | Linux and Windows; one systemd service per instance. |
-| WildFly | Linux; standalone with port offsets per instance. |
-| PostgreSQL | Linux and Windows; versions 14–18. |
-| MySQL | Linux only; rejects MariaDB conflicts. |
-| Docker Engine | Linux; uses the official get.docker.com installer. |
-| NGINX website | Linux and Windows; sites include a `/health` route. |
-| Harbor registry | Linux; needs 2 CPU, 4 GB RAM and 40 GB free disk. |
-| IIS web server | Windows only. |
-| Kerberos worker | Special entry shown only in Kerberos projects. |
-
-Config secrets are encrypted on the host with PBKDF2-backed OpenSSL encryption; the passphrase is derived from the master key, host and software and is never stored. Windows runs a one-shot SYSTEM scheduled task and removes its bootstrap payload immediately.
+![Software project form](/docs/reference/software-project-form.png)
 
 ---
 
 ## 12. Uninstall installed software
 
-Every completed install can be removed when KubeForge has a matching uninstaller for that software and OS. Uninstall runs the recorded script over SSH or WinRM and changes the install state to `uninstalled`.
-
-### How to uninstall
-
-1. Open the **Software** project that performed the install.
-2. Click the host row to open the host drawer.
-3. On **Overview**, find the install card for the software. Use **Terminal** to watch output.
-4. Expand **Details** if you need the stored root path, script audit, history or configuration.
-5. Select **Uninstall** and confirm. The action appears only for a completed install with a matching uninstaller.
-6. Watch the Terminal LogViewer. When the run finishes, the card shows `uninstalled` and its port pills no longer report a listening service.
-7. Verify the service or process on the machine if your change window requires independent confirmation.
-
-### Available removal actions
+Uninstall appears only for an exact completed install with a matching uninstaller for that OS. A failed uninstall keeps the card and changes the action to **Retry uninstall**; it does not hide the record. A successful uninstall removes only that software's scripts, config, history, status and runner state — never the shared KubeForge root or another install.
 
 | Action | When available | What it does |
 | --- | --- | --- |
-| **Uninstall** | Completed install with a matching uninstaller for that OS. | Runs the recorded uninstaller and marks that install uninstalled. |
-| **Uninstall and delete data** | Inside Details on an eligible install card. | Runs the uninstaller and removes the software’s stored data directory. This is irreversible. |
-| **Remove host from project** | Any host row menu. | Removes the KubeForge record only. Nothing is uninstalled on the machine. |
-| **Delete project** | Project actions menu. | Deletes saved KubeForge results only. Nothing is uninstalled on any host. |
+| Uninstall / Retry uninstall | Completed install, or failed uninstall that left software installed. | Runs the matching uninstaller, then cleans that software's KubeForge files. |
+| Uninstall and delete data | Inside Details on an eligible card. | Also removes the stored data directory. Irreversible. |
+| Remove host / Delete project | Row or project menu. | Removes KubeForge records only; nothing is uninstalled remotely. |
 
-> Uninstall is deliberately restricted. If an install is still running, awaiting approval, prepared or failed, or if no uninstaller exists for that OS, the action is hidden. KubeForge does not guess how to remove software.
-
-If **Uninstall** is missing, check that the install is completed, the exact software has an uninstaller for that OS, the record is not marked non-uninstallable, and you are in the Software project that owns the record. Kerberos worker installs are reserved for the Kerberos flow.
+On Linux run `sudo backend/scripts/linux/<Software>Uninstall.sh [config.json] [--purge-data]`. On Windows use elevated `backend/scripts/windows/<Software>Uninstall.ps1 [-PurgeData]`.
 
 ---
 
 ## 13. AI repair and approvals
 
-The diagnosis engine is **KubeForge AI**. It is a local retrieval engine over a bundled knowledge base, not a chatbot and not an agent installed on your hosts. The project form and API normalise the choice to this single name.
+The diagnosis engine is **KubeForge AI**. It is a local retrieval engine with verified cases and an optional local planner — not a chatbot and not an agent installed on your hosts.
 
 ### The repair loop
 
-1. A setup, discovery, or install step fails a verification check.
-2. KubeForge collects fresh evidence over SSH or WinRM: command output, service state, packages, ports, permissions, and logs.
-3. The evidence is matched against the local knowledge base. A match returns a remediation plan; no match returns `manual_review`.
-4. The safety engine classifies the fix. Low-risk fixes are `SAFE`; medium/high-risk actions such as deleting data, wiping etcd, rebooting a host, DNS failures or insufficient resources require approval or manual action.
-5. Safe fixes run automatically with the Vault credential. Risky fixes wait for **Approve & Continue Setup** or **Approve fix**.
-6. Verification runs again. If it passes, the workflow continues; if not, a manual-action message is shown.
+1. A setup, discovery or install step fails a verification check.
+2. KubeForge collects fresh evidence over SSH or WinRM: command output, service state, packages, ports, permissions and logs.
+3. `failureInvestigator.js` normalises the failure and selects OS-specific probes. A Windows port conflict, for example, is matched from `TCP port 80 is already in use by PID 4` and probed with `Get-NetTCPConnection`.
+4. The AI service ranks knowledge entries, verified cases and real outcome history. No match means `manual_review`.
+5. The safety engine classifies the plan. Low and medium-risk fixes with a known match, confidence ≥ 0.62 and an executable command are applied automatically; the exact command is emitted first. High-risk, destructive and manual-only plans wait for a human.
+6. The caller re-runs the failed check. Only a verified fix is promoted into local cases and outcome statistics. Up to three attempts; an identical repeated failure stops early.
 
-### When a fix runs automatically
+### Where to see the solution
 
-An auto-fix must have an executable command, a known matched pattern, confidence of at least 0.62, low risk, and no delete, wipe or reboot action. The project option **Fully automatic — apply higher-risk fixes too, without asking** is off by default.
+Install cards and Details show the failure, matched pattern and confidence, proposed plan and commands, manual action, the exact commands KubeForge ran with exit codes, and the retry result. The same compact record is kept on the VM in `solution.json`. There is no separate Activity tab or audit terminal; the internal execution log exists only for rollback.
 
-### What AI cannot do
+### Safety policy
 
-- It cannot invent credentials or reach hosts you did not add.
-- It cannot bypass the approval gate.
-- It cannot silently change machines outside the current project.
-- It does not browse the internet or install a permanent agent.
+| Plan | Behaviour |
+| --- | --- |
+| Low risk, executable command, known match, confidence ≥ 0.62 | Auto-applied and re-verified; command shown in the log. |
+| Medium risk with the same requirements | Auto-applied and re-verified; command shown in the log. |
+| High risk | Pauses with the exact command; use **Apply fix & re-run** or **Apply & Continue Setup**. |
+| `delete_data`, `wipe_etcd`, `reboot_host`, destructive patterns | Always pause, even if a project enables **Fully automatic**. |
+| No executable command | Becomes a manual-action message; no command is invented. |
 
-Kubernetes shows live command output in an inline Activity Log. Software uses connection and install output panels. There is no separate Activity tab or audit terminal. Rollback uses an internal execution record where an inverse command exists.
+A port conflict is deliberately manual: KubeForge will not kill a process that another service may need. Choose a free port in the install form and re-run.
 
 ---
 
-## 14. Status meanings
+## 14. Local AI engine and harness
+
+Everything runs in your deployment. There is no cloud LLM call.
+
+| Stage | What happens |
+| --- | --- |
+| Normalise | Failure text, OS and command are converted to a canonical problem shape. |
+| Investigate | OS-specific signatures select probes, including Windows PID/port errors and the Docker SID error. |
+| Collect evidence | Fresh read-only commands run over the same SSH/WinRM channel. |
+| Retrieve | 226 loaded KB entries, verified cases and outcome statistics are ranked for the current context. |
+| Plan | Optional Ollama-compatible `qwen2.5:3b-instruct` planner may only select retrieved steps; it never invents commands. |
+| Safety gate | `safetyEngine.js` enforces the policy in the table above. |
+| Apply and verify | The caller re-runs the check before success is recorded. |
+| Feedback | `/feedback` and `/cases` update future ranking with bounded, sanitised data. |
+
+If Ollama is unavailable, times out or returns an unsafe plan, the deterministic retrieval result is used. `LOCAL_MODEL_ENABLED=false` disables the planner; `LOCAL_EMBEDDINGS_ENABLED=true` enables optional semantic reranking after pulling `nomic-embed-text`.
+
+Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /diagnose`, `POST /feedback`, `POST /cases`. Verified cases contain signature, context and commands only — never stdout, credentials or full command output. KubeForge AI never modifies its own source code.
+
+---
+
+## 15. Status meanings
 
 | Status | Meaning | Next action |
 | --- | --- | --- |
-| Draft | Project exists, but no successful workflow state is saved. | Run Check Connection. |
+| Draft | Project exists with no successful workflow state. | Run Check Connection. |
 | Connected | At least one connection result is saved. | Run Discover or install. |
 | Discovered | Kubernetes/Kerberos inspection completed. | Start the relevant setup. |
-| Setting Up / Running | A workflow is running. | Watch the project output. |
-| Awaiting Approval | A risky fix is waiting for review. | Approve after reading the plan. |
-| Awaiting Reboot | Kerberos DC promotion requires a reboot. | Wait for the DC, then rerun Start Kerberos Setup. |
-| Ready | The workflow completed and verified. | Review hosts and install records. |
-| Failed | A step failed. | Read the log, fix the cause, rerun the step. |
-
-Install states: `completed` and `uninstalled` are green; `running` and `uninstalling` are blue; `awaiting_approval` is amber; `prepared` is grey; `failed` is red.
-
-Setup buttons are gated: Discover is disabled until the required hosts are `Connected`; Start Setup is disabled until discovery has succeeded.
+| Setting Up / Running | A workflow is running. | Watch the output. |
+| Awaiting Approval | A high-risk or destructive fix is waiting. | Read the exact command, then approve. |
+| Awaiting Reboot | Kerberos DC promotion requires a reboot. | Wait, then rerun Start Kerberos Setup. |
+| Ready | Workflow completed and verified. | Review hosts, ports and install records. |
+| Failed | A step failed. | Read the log and rerun after fixing the cause. |
 
 ---
 
-## 15. Menus and everyday operations
-
-### Project actions menu
-
-- **Edit project** — change name, description or AI assistant.
-- **Delete project** — remove this project and its saved results.
-
-Check Connection is a page step button, not a project menu item. Its scope depends on the project type and host selection.
-
-### Host three-dot menu
-
-- **Software and Kerberos**: Check connection for one host.
-- **Update host** — change name, IP, credential, role, OS or port.
-- **Delete host** — remove it from this project. Nothing is uninstalled.
-
-### Common operations
+## 16. Menus and everyday operations
 
 | Task | How |
 | --- | --- |
-| Rotate a credential | Add/edit the Vault credential, leave the secret blank to keep it, or enter a new secret to rotate. Then re-check affected hosts. |
-| Fix one unreachable host | In Software or Kerberos, open its row menu and choose Check connection. Read the reason in the host table or connection panel. |
-| Resume setup after approval | Review the proposed fix and select Approve & Continue Setup or Approve fix. |
-| Resume Kerberos after reboot | Wait for the DC to return, then select Start Kerberos Setup again. |
-| Inspect install details | Open the host drawer and use Overview or Terminal. |
-| Uninstall software | Open a completed install card and select Uninstall, or Uninstall and delete data in Details. |
-| Remove a host | Use the host row menu → Delete host. Nothing is uninstalled. |
-| Delete a project | Use the project actions menu → Delete project. Nothing is uninstalled. |
+| Rotate a credential | Add or edit the Vault credential; leave secret blank to keep it, or enter a new one. Re-check affected hosts. |
+| Fix one unreachable host | Software/Kerberos row menu → Check connection. |
+| Resume after approval | Review the command, then select the apply button shown in the card. |
+| Resume after reboot | Wait for the DC, then select Start Kerberos Setup again. |
+| Inspect install details | Open the host drawer and use Overview or Details. |
+| Retry an uninstall | Open the failed install card and select **Retry uninstall**. |
+| Remove a host/project | Use the row or project menu. Machines are not changed remotely. |
 
 ---
 
-## 16. Common recipes
+## 17. Common recipes
 
-### Recipe A — First Kubernetes cluster
+### A — First Kubernetes cluster
 
-1. Add an `ubuntu` SSH credential in Vault.
+1. Add an Ubuntu SSH credential in Vault.
 2. Create a Kubernetes project with RKE2 and Calico.
-3. Add one `Control Plane` and two `Worker` hosts.
-4. Check Connection, then Discover.
-5. Start Kubernetes Setup and approve only after reviewing risky fixes.
-6. Confirm the project shows `Ready`.
+3. Add one Control Plane and two Worker hosts.
+4. Check Connection → Discover.
+5. Start Kubernetes Setup; approve only after reading high-risk commands.
+6. Confirm the project shows Ready.
 
-### Recipe B — First Kerberos domain
+### B — First Kerberos domain
 
-1. Add a Windows WinRM credential with the domain field set.
-2. Add a Linux SSH credential for workers.
-3. Create a Kerberos project with FQDN, NetBIOS name, DSRM password and backend URL.
-4. Add one Windows `DC` and at least one Linux `Worker`.
-5. Check Connection → Discover → Start Kerberos Setup.
-6. If the DC reboots, rerun Start Kerberos Setup after it returns.
+1. Add a Windows WinRM credential and a Linux SSH credential.
+2. Create a Kerberos project with FQDN, NetBIOS name, DSRM password and a reachable backend URL.
+3. Add one Windows DC and at least one Linux worker.
+4. Check Connection → Discover → Start Kerberos Setup.
+5. If the DC reboots, rerun after it returns.
 
-### Recipe C — Install Tomcat on two hosts
+### C — Install Docker on Windows
 
-1. Create a Software project and add two Linux hosts.
-2. Check Connection and confirm both show `Connected`.
-3. Tick both hosts, open Software, choose Tomcat.
-4. Enter version `10.1.34`, Java `17`, port `8081`.
-5. Select **Install on 2 host(s)** and watch the streamed output.
-6. Open each host drawer to confirm ports and accounts.
+1. Create a Software project with the Windows host and a Windows/WinRM credential.
+2. Check Connection and confirm local admin rights.
+3. Choose Docker and fill the form.
+4. Watch the SYSTEM scheduled-task output.
+5. If the Microsoft bootstrap reports SID error `0x80070534`, rerun from KubeForge so the patched script is used.
+6. Open the host drawer to see ports, config path and any AI repair commands.
 
-### Recipe D — Uninstall a completed install
+### D — Recover from a port conflict
 
-1. Open the Software project that installed the software.
-2. Click the host and open the install card’s Details if you need to confirm the stored path.
-3. Select **Uninstall** and confirm. Choose **Uninstall and delete data** only if you also want the data directory removed.
-4. Watch the Terminal output and confirm the card shows `uninstalled`.
-
-### Recipe E — Move a host to a new credential
-
-1. Add the new credential in Vault.
-2. Edit the host and select the new reference.
-3. Check that one host from its row menu.
-4. Run the workflow again if the previous result was `Failed`.
+1. Read the error naming the owning PID (Windows) or process (Linux).
+2. Do not ask KubeForge to kill it; the case is manual by design.
+3. Choose a free port in the install form and re-run.
 
 ---
 
-## 17. Security and data separation
+## 18. Security and data separation
 
-- Vault credentials are encrypted at rest with AES-256-GCM and decrypted in memory only for the connection that needs them.
-- Secrets are not returned to the browser after saving.
-- DSRM passwords are encrypted with the project id; project JSON only exposes `dsrmSaved`.
-- Install account passwords can be revealed only by the explicit **Reveal passwords** action in the host drawer.
-- Connection results are stored per project, never globally.
-- A host can belong to several projects; each project keeps its own snapshot and install visibility.
-- Project lookups are owner-scoped; another user’s project returns `404 Project not found`.
-- Software visibility is filtered by project type: Kerberos and Kubernetes projects never show general software install lists.
-- Opening a page does not contact hosts. Only explicit actions do.
+- Vault credentials are AES-256-GCM encrypted at rest and decrypted only in memory for the connection that needs them.
+- Secrets are not returned after saving. Reveal passwords is an explicit live action and is never cached.
+- DSRM passwords are encrypted with the project id; project JSON exposes only `dsrmSaved`.
+- Project lookups are owner-scoped; another user's project returns `404`.
+- Saved details are cached briefly in the browser and backend, then invalidated after every action.
+- Opening a page never contacts hosts. Check Connection, Reveal and user-triggered workflows do.
+- Software visibility is filtered by project type: Kerberos and Kubernetes projects never show the general catalog.
+- There is no Activity tab or audit collection; an internal execution log supports rollback only.
 
-### What KubeForge never does
-
-- It never configures firewalls.
-- It never installs a permanent AI agent on a host.
-- It never guesses how to uninstall software.
-- It never uninstalls software when you delete a host or project.
-- It does not automatically contact hosts when you open a page.
-
-### What is saved and for how long
-
-Connection snapshots, discovery state, install records and an internal execution log are saved in the project so results survive page reloads. Install scripts also keep history and audit files on the host. In the UI, connection logs keep the last 300 entries, install runs keep the last 600 lines, and Kubernetes activity lines are shortened to 400 characters for display.
+KubeForge never configures firewalls, installs a permanent AI agent, guesses an uninstaller, uninstalls software when you delete records, or sends full command output to the AI service.
 
 ---
 
-## 18. Troubleshooting
+## 19. Reachability and VM callbacks
 
-| Symptom | Likely cause | Fix |
-| --- | --- | --- |
-| Host unreachable | Wrong IP, port, firewall, or credential. | Verify the IP/port, check the Vault credential, then re-check the host. |
-| Connected but install data unavailable | SSH sudo or WinRM admin rights missing. | Grant elevated read rights, then re-run Check Connection. |
-| Discover disabled | Not all hosts are `Connected`. | Check failed hosts first. |
-| Start Setup disabled | Discovery missing or failed. | Run Discover and resolve failed host results. |
-| Kubernetes setup pauses | Risky fix detected. | Read the plan, then select Approve & Continue Setup. |
-| Software install pauses | Risky fix detected during install. | Open the host drawer and select Approve fix. |
-| Kerberos DC shows Awaiting Reboot | Promotion rebooted the DC. | Wait for the host, then run Start Kerberos Setup again. |
-| Kerberos worker never ready | Backend URL unreachable, worker lacks sudo, or five-minute poll expired. | Check URL reachability and sudo access, then rerun setup. |
-| Port conflict | Another process uses the chosen port. | Choose another port in the software form. |
-| Catalog hidden | Mixed Linux and Windows selection. | Use All Linux or All Windows, then install each group separately. |
-| Uninstall missing | Install not completed, or no matching uninstaller for that OS. | Confirm the install state and project type; remove the KubeForge record only if you do not need machine cleanup. |
-| Credential list empty | No Vault credential created yet. | Add one in Vault, then return to the project form. |
-| Docs opened inside app shell | Stale route or reload issue. | Reload `/docs`; it is a full-page route with no workspace sidebar. |
+Backend connects out to hosts over SSH/WinRM. Kerberos DCs and workers call back through `PUBLIC_BASE_URL`; that value must be reachable from the VM, not just from your browser.
 
-### Before asking for help
-
-Collect these details so the problem can be traced quickly:
-
-- Project type and project name.
-- Host name, IP, OS and role.
-- The status shown on the project and the host.
-- The time of the failed action and the relevant output lines.
-- The Vault credential reference, but never the secret itself.
-- Whether Check Connection and Discover succeeded before the failure.
-
----
-
-## 19. Screenshot index
-
-| File | Shows |
+| Purpose | Current address |
 | --- | --- |
-| `workspace.png` | Full-width workspace with projects and quick launch |
-| `project-types.png` | Initial project type chooser |
-| `choose-project-type.png` | Project type chooser after Vault setup |
+| UI | `http://10.83.212.121:5173` |
+| Backend on the LAN | `http://10.83.212.121:5000` |
+| AI service | `http://10.83.212.121:8000` |
+| VM → backend callbacks | `https://0cnp8bv8-5000.inc1.devtunnels.ms` |
+
+To recreate it: start a public/anonymous VS Code Dev Tunnel forwarding port 5000, set `PUBLIC_BASE_URL` to the HTTPS origin without a trailing slash, restart the backend, re-prepare generated scripts, and verify `curl https://<tunnel>/api/health`.
+
+The old dummy Docker callback `http://127.0.0.1:9/kubeforge-unused` was removed. Runners re-sync the vendor script, wrapper and Docker config before each run, so stale generated files self-heal.
+
+---
+
+## 20. Install settings examples
+
+| Software | Example settings |
+| --- | --- |
+| Apache Tomcat | Version `10.1.34`, Java 17, instance `main` on port `8081` |
+| WildFly | Version `35.0.1.Final`, bind `0.0.0.0`, management user `cloudhedge` |
+| PostgreSQL | Version `16`, database `appdb`, instance `main` on port `5433` |
+| MySQL | Series `8.0`, database `sampledb`, port `3306` |
+| Docker | 2048 MB disk check, optional data symlink `/srv/docker-data` |
+| NGINX | Site `site1`, port `8085`, web root `/var/www/site1` |
+| Harbor | `registry.example.com`, HTTP 80, data dir `/data/harbor` |
+| IIS | Site `Default-Web-Site`, port 80, folder `C:\inetpub\wwwroot` |
+
+---
+
+## 21. Screenshot index
+
+Every image below is supplied from the real KubeForge interface and copied byte-for-byte. Open any image in a new tab for the full screen.
+
+| File | Screen |
+| --- | --- |
+| `workspace.png` | Full-width workspace |
+| `project-types.png` | Project type chooser |
+| `choose-project-type.png` | Choose project type |
 | `vault.png` | Vault credential list |
 | `vault-add-credential.png` | Add credential dialog |
-| `new-project.png` | Kubernetes project form with AI Model dropdown |
-| `kubernetes-hosts.png` | Host table with roles, OS, credential, and port |
-| `kerberos-setup.png` | Kerberos domain/setup fields |
-| `software-project-form.png` | Software project host form |
-| `project-kubernetes.png` | Kubernetes workflow with Check Connection, Discover, Setup |
-| `project-kerberos.png` | Kerberos workflow with DC and Worker roles |
-| `project-software.png` | Software project with host selection and Install panel |
-
-![Full-width workspace](/docs/reference/workspace.png)
-
-![Kubernetes project](/docs/reference/project-kubernetes.png)
-
-![Kerberos project](/docs/reference/project-kerberos.png)
-
-![Software project](/docs/reference/project-software.png)
+| `new-project.png` | New project form |
+| `kubernetes-hosts.png` | Kubernetes hosts and roles |
+| `kerberos-setup.png` | Kerberos setup fields |
+| `software-project-form.png` | Software project form |
+| `project-kubernetes.png` | Kubernetes project workflow |
+| `project-kerberos.png` | Kerberos project workflow |
+| `project-software.png` | Software project workflow |
 
 ---
 
-## 20. FAQ
+## 22. What changed in 2.1
+
+| Area | Improvement |
+| --- | --- |
+| AI | One repair harness for Kubernetes, Kerberos and software installs. |
+| AI | Local retrieval, verified cases, optional Ollama planner, deterministic fallback. |
+| Safety | Low/medium auto-apply; high risk shows the exact command; destructive always pauses. |
+| UI | AI solution and exact applied commands visible on install cards and in Details. |
+| Windows | Docker bootstrap patched for SYSTEM so `0x80070534` no longer occurs. |
+| Windows | Docker config written at `C:\ProgramData\KubeForge\docker\config.json`. |
+| Runners | Scripts, wrappers and config re-sync before each run; dummy callback removed. |
+| Hosts | Parallel, cached, project-scoped snapshots with action invalidation. |
+| Uninstall | Failed uninstall is retryable; success cleans only that software's KubeForge files. |
+| Kubernetes | Validated 15 method × CNI combinations with correct health checks. |
+| Network | Dev Tunnel `PUBLIC_BASE_URL` for VM callbacks. |
+| Port conflicts | Manual-only diagnosis; KubeForge never kills another service. |
+
+Validation gaps: PowerShell 7 is unavailable in the Linux development environment so `npm run test:windows` could not run here. A pulled-model smoke test, a full Kubespray cluster run and the final real-VM Docker outcome still need independent confirmation.
+
+---
+
+## 23. Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| Host unreachable | Check IP, port, credential and network reachability from the backend. |
+| Connected but install data unavailable | Grant sudo or local admin read rights, then re-check. |
+| Discover disabled | Re-check failed hosts; Kubernetes discovery must succeed. |
+| Start Setup disabled | Run Discover and resolve failed hosts. |
+| Kubernetes setup pauses | Read the exact high-risk command, then approve if you accept it. |
+| Software install pauses | Open the host drawer and review the command before applying. |
+| Port conflict | Choose a free port; KubeForge will not kill the owning process. |
+| Windows Docker SID `0x80070534` | Re-run from KubeForge to use the patched Microsoft bootstrap task. |
+| Uninstall failed | Fix the host cause and use **Retry uninstall**. |
+| Kerberos DC cannot fetch config | Check `PUBLIC_BASE_URL` and the tunnel from the DC, restart backend, rerun setup. |
+| Credential list empty | Add a Vault credential first. |
+| Docs opened inside the app shell | Reload `/docs`; it is intentionally full-screen. |
+
+---
+
+## 24. FAQ
 
 **Does opening a project contact my hosts?**  
-No. Opening reads saved state. Check Connection and an explicit Reveal passwords action contact a host for display data; setup, discovery and installs contact hosts because you asked them to run.
+No. It reads saved state. Check Connection, Reveal passwords, and workflows you start do the live reads.
 
 **Can two projects use the same host?**  
-Yes. Each project keeps its own connection snapshot, discovery state and install visibility.
+Yes. Each project keeps its own snapshot, discovery state and install visibility.
 
 **Which AI heals the VM?**  
-KubeForge AI. It matches fresh host evidence to a local knowledge base and applies safe low-risk fixes or asks for approval on risky ones.
+KubeForge AI: local retrieval, verified cases and an optional local planner. It applies low/medium fixes with the command shown and asks before high-risk or destructive changes.
 
 **Does KubeForge install an AI agent on my VM?**  
-No. Repairs are SSH or WinRM commands run during a workflow. The diagnosis engine does not browse the internet.
+No. Repairs are SSH or WinRM commands during a workflow. The AI does not browse the internet or modify its own source.
 
 **Where are secrets stored?**  
-Vault credentials are encrypted at rest with AES-256-GCM and decrypted in memory only for the connection that needs them. DSRM passwords are encrypted with the project id.
+Vault credentials are AES-256-GCM encrypted and never returned to the browser. DSRM passwords are encrypted with the project id.
 
 **Can I change Kerberos domain fields after creation?**  
-No. They are captured at creation and reused by Start Kerberos Setup. Edit project changes only name, description and AI assistant.
+No. They are captured at creation and reused by Start Kerberos Setup.
 
 **Can I mix Linux and Windows in one install?**  
-You can keep both in a Software project, but an install batch must contain one OS. Mixed selections show a warning and hide the catalog.
+You can keep both in a project, but an install batch must contain one OS.
 
 **Does deleting a host or project uninstall software?**  
-No. Use the Uninstall action on a completed install card in the host drawer. Deleting records only removes them from KubeForge.
+No. Use the Uninstall action on an eligible install card.
 
 **Is there an activity log?**  
-There is no separate Activity tab. Kubernetes has an inline Activity Log; Software shows connection and install output panels; Kerberos shows step status.
+There is no separate tab. Kubernetes has an inline Activity Log; Software shows connection and install panels; the internal execution log supports rollback only.
 
 **Why is Documentation not in the sidebar?**  
-It is opened from Help & docs in the top bar or Documentation in the account menu, so the sidebar stays focused on projects and Vault.
+It opens from **Help & docs** in the top bar or **Documentation** in the account menu, in a new full-screen tab.
 
 **Can I download this guide?**  
-Yes. Use the Guide button in the docs header, or Print to use the browser’s PDF option.
-
-**Any keyboard shortcuts?**  
-Press `/` or `Ctrl/⌘ + K` to focus docs search, use the left/right arrow keys in the screenshot tour, and use `Esc` to leave the search box.
+Yes. Use the **Guide** button in the docs header, or Print for the browser's PDF option.
 
 ---
 
-## 21. Glossary
+## 25. Glossary
 
 | Term | Short definition |
 | --- | --- |
-| DC | Domain Controller; the Windows host that runs the Kerberos domain setup. |
+| DC | Domain Controller; the Windows host that runs Kerberos setup. |
 | Worker | A Linux host prepared by the Kerberos or Kubernetes workflow. |
-| Control Plane | A Kubernetes node that runs cluster control components. |
+| Control Plane | A Kubernetes node that runs control components. |
 | CNI | Container Network Interface plugin, for example Calico. |
-| CIDR | An IP address range used for pods or services. |
-| DSRM | Directory Services Restore Mode password used during domain controller setup. |
+| CIDR | An IP range used for pods or services. |
+| DSRM | Directory Services Restore Mode password. |
 | NetBIOS name | Short domain name, for example `CORP`. |
 | Snapshot | Saved result of a Check Connection run. |
-| Approval gate | Safety step that pauses medium/high-risk fixes until a human confirms. |
-| Rollback | Removal of a provisioned cluster plus reversal of recorded fixes where an inverse command exists. |
-| Uninstall | Running the matching recorded uninstaller for a completed install. |
+| Approval gate | Pause that shows the exact command before a high-risk or destructive fix. |
+| Rollback | Cluster uninstall plus reversal of recorded fixes where an inverse exists. |
+| Uninstall | Running the matching recorded uninstaller for an exact completed install. |
+| Dev Tunnel | Public HTTPS path that lets VMs call back to the local backend. |

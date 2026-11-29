@@ -87,8 +87,20 @@ function requestedHosts(req) {
 // GET /:id/connection/check/stream — real SSH reachability + auth check, no data gathered yet
 router.get('/:id/connection/check/stream', streamAction(async (project, emit, req) => {
   const names = requestedHosts(req);
+  const cached = req.query.cached === '1' || req.query.fresh === '0';
   const onLog = (entry) => emit({ type: 'log', entry });
-  const results = await checkConnectionForProject(project, onLog, names);
+  let results;
+  if (cached) {
+    // Opt-in fast path: reuse the recent saved snapshot instead of opening SSH/WinRM sessions.
+    const targets = names?.length ? names : (project.vms || []).map((v) => v.name);
+    const saved = project.hostStatus || {};
+    results = Object.fromEntries(targets.filter((name) => saved[name]).map((name) => [name, saved[name].connection || {
+      vmName: name, ip: saved[name].ip, result: saved[name].reachable ? 'Connected' : 'Failed', checkedAt: saved[name].checkedAt,
+    }]));
+    onLog({ time: new Date().toISOString(), host: targets.join(', '), command: 'Cached connection check', output: '[CACHED] Using recent host snapshot', stage: 'connection' });
+  } else {
+    results = await checkConnectionForProject(project, onLog, names);
+  }
   const checked = Object.keys(results);
   if (!checked.length) throw new Error('No matching hosts were found to check');
 
@@ -99,7 +111,7 @@ router.get('/:id/connection/check/stream', streamAction(async (project, emit, re
 
   // This is the only moment we contact hosts for install data. Store it on the project so
   // opening the project later (or switching projects) reads MongoDB instead of every machine.
-  if (project.type !== 'kubernetes') await hostStatus.snapshot(project, { only: names, results });
+  if (project.type !== 'kubernetes') await hostStatus.snapshot(project, { only: names, results, fresh: !cached });
   await project.save();
 }));
 

@@ -67,6 +67,48 @@ class DiagnoseTests(unittest.TestCase):
         self.assertEqual(result["matched_id"], "inst-port-in-use")
         self.assertEqual(result["risk_level"], "high")
 
+    def test_windows_port_conflict_stays_manual_and_never_unblocks_scripts(self):
+        """A port held by another service must ask for a new port, not run a fix."""
+        evidence = [{
+            "command": "NginxInstallation.ps1",
+            "stdout": "ERROR: TCP port 80 is already in use by PID 4.",
+            "stderr": "",
+            "exit_code": 1,
+        }]
+        result = diagnose(
+            "NGINX install script failed with exit code 1",
+            evidence,
+            os="windows",
+            issue_key="inst-port-in-use",
+            signatures=["TCP port 80 is already in use by PID 4."],
+            suggested_issue_key="inst-port-in-use",
+            context={"os": "windows", "software": "nginx", "stage": "install:nginx"},
+        )
+        self.assertEqual(result["matched_id"], "inst-port-in-use")
+        self.assertTrue(result["remediation_plan"])
+        self.assertTrue(all(not step.get("command") for step in result["remediation_plan"]))
+        self.assertIn("port", result["remediation_plan"][0]["description"].lower())
+
+        # Even a dishonest local-model plan may not bolt an executable step from
+        # another playbook onto a manual-only port-conflict match.
+        with patch(
+            "app.diagnose.local_model.plan",
+            return_value={
+                "confidence": 0.9,
+                "steps": [
+                    {"source_id": "inst-port-in-use", "step_index": 0},
+                    {"source_id": "win-script-downloaded-not-executed", "step_index": 0},
+                ],
+            },
+        ):
+            result = diagnose(
+                "NGINX install failed", evidence, os="windows",
+                issue_key="inst-port-in-use", suggested_issue_key="inst-port-in-use",
+                context={"os": "windows", "software": "nginx"},
+            )
+        self.assertEqual(result["matched_id"], "inst-port-in-use")
+        self.assertTrue(all(not step.get("command") for step in result["remediation_plan"]))
+
     def test_verified_failures_demote_a_repeatedly_failing_fix(self):
         before = diagnose("Install failed: WildFly download failed", TRANSIENT_EVIDENCE)
         self.assertEqual(before["matched_id"], "inst-download-failed")

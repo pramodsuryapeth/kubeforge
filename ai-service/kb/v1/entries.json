@@ -733,20 +733,27 @@
     },
     {
       "id": "inst-port-in-use",
+      "os": [
+        "linux",
+        "windows"
+      ],
       "title": "Configured port is already used by another process",
       "keywords": [
         "already in use by another process",
+        "already in use by pid",
+        "tcp port is already in use",
         "port is already in use",
+        "port is in use",
         "address already in use",
         "did not listen on port",
         "failed to become ready on port",
         "bind: address already in use"
       ],
-      "root_cause": "Another process already listens on a port this installation was told to use. Choose a different port in the install form (run `ss -ltnp` on the VM to see who holds it), then re-run.",
+      "root_cause": "Another process already listens on the port this installation was told to use. KubeForge does not kill that process or change ports by itself because another service may depend on it. Choose a free port in the install form (or tell KubeForge which port to use) and re-run. On Linux `ss -ltnp` shows the owner; on Windows `Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq <port>` shows the owning PID.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Pick a free port in the install settings and re-run; `ss -ltnp` on the VM shows the process holding the current one",
+          "description": "The configured port is already in use. Open the install form, change the Listen port to a free one (or tell KubeForge which port you want), then re-run.",
           "command": null,
           "rollback": null
         }

@@ -8,7 +8,13 @@ const { withVm } = require('./remote');
 const store = require('./store');
 const { runnerScript } = require('./wrapper');
 const { withWinVm, psq } = require('./winrm');
+const { shellSingleQuote } = require('../services/shellQuote');
 const { winRunnerScript, uninstallPaths } = require('./winwrapper');
+
+/** State roots are built from the software id; never let an id escape its own directory. */
+function assertSafeId(id) {
+  if (!/^[a-z][a-z0-9-]*$/.test(String(id || ''))) throw new Error(`Unsafe software id: ${id}`);
+}
 const { applyRemediation } = require('../services/remediationEngine');
 const { applyWindowsRemediation } = require('../services/winRemediationEngine');
 
@@ -45,6 +51,15 @@ const linux = {
   writeMeta: (r, id, meta) => store.writeMeta(r, id, meta),
   appendHistory: (r, id, type, message, data) => store.appendHistory(r, id, type, message, data),
   writeSolution: (r, id, record) => store.writeSolution(r, id, record),
+
+  /** Remove every local artifact of THIS software: scripts, JSON status/config, history, logs. */
+  async cleanup(r, id) {
+    assertSafeId(id);
+    const root = store.rootOf(id);
+    const logs = `/var/log/kubeforge-uninstall/${id}-uninstall-*.log`;
+    const x = await r.sh(`rm -rf -- ${shellSingleQuote(root)} && rm -f -- ${shellSingleQuote(logs)}`);
+    if (x.code !== 0) throw new Error(`Could not remove KubeForge state for ${id}: ${x.stderr || x.stdout}`);
+  },
 
   async execute(r, vm, id, entry, built, pass, emit, redact, env) {
     let stdin = `KFKEY:${pass}\n`;
@@ -117,9 +132,12 @@ const windows = {
   runner: (id, entry, built) => winRunnerScript(id, winRoot(id), entry, built.winArgs || entry.winArgs || ['-ConfigPath', '@cfg'], winOptions.exe),
 
   async ensureDirs(r, id) {
+    const up = uninstallPaths(id, winRoot(id));
     const x = await r.ps(`$R=${psq(winRoot(id))}
 foreach($d in 'script','config','logs','audit','status','run'){ [IO.Directory]::CreateDirectory((Join-Path $R $d)) | Out-Null }
-foreach($d in 'config','run'){ $p=Join-Path $R $d; try { icacls $p /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null } catch { } }`);
+foreach($d in 'config','run'){ $p=Join-Path $R $d; try { icacls $p /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null } catch { } }
+$ud=${up.dirExpr}; [IO.Directory]::CreateDirectory($ud) | Out-Null
+try { icacls $ud /grant 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null } catch { }`);
     if (x.code !== 0) throw new Error(`Cannot create ${winRoot(id)} on the Windows VM (is this an Administrator account?): ${x.stdout}`);
   },
   putFile: (r, id, rel, content) => r.writeFile(j(winRoot(id), ...rel.split('/')), content),
@@ -170,13 +188,41 @@ $t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(${psq(Buffer.from
     if (x.code !== 0) throw new Error(`Could not write history: ${x.stdout}`);
   },
 
+  /**
+   * Remove every local artifact of THIS software: install/uninstall scripts, encrypted and
+   * decrypted config, meta/status/history/solution JSON, audit files and the runner's
+   * shared uninstall state. Never touches the common KubeForge directory or other software.
+   */
+  async cleanup(r, id) {
+    assertSafeId(id);
+    const up = uninstallPaths(id, winRoot(id));
+    const baseExpr = `(Split-Path -Parent ${psq(winRoot(id))})`;
+    const logsExpr = `(Join-Path ${baseExpr} ${psq('UninstallLogs')})`;
+    const x = await r.ps(`$ErrorActionPreference='Stop'
+$paths=@(${psq(winRoot(id))},${up.dirExpr})
+try { Unregister-ScheduledTask -TaskName ${psq(`KubeForge-${id}`)} -Confirm:$false -ErrorAction SilentlyContinue } catch { }
+foreach($p in $paths){
+  for($i=0;$i -lt 4;$i++){
+    if(-not (Test-Path -LiteralPath $p)){ break }
+    try { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop; break }
+    catch { if($i -eq 3){ throw }; Start-Sleep -Milliseconds 500 }
+  }
+}
+$ul=${logsExpr}
+if(Test-Path -LiteralPath $ul){ Get-ChildItem -LiteralPath $ul -Filter ${psq(`${id}-uninstall-*.log`)} -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue }
+`);
+    if (x.code !== 0) throw new Error(`Could not remove KubeForge state for ${id}: ${x.stdout}`);
+  },
+
   /** Starts kf-run.ps1 detached (SYSTEM scheduled task) and follows its log until it writes status\runner.json. */
   async execute(r, vm, id, entry, built, pass, emit, redact, env, opts = {}) {
     const R = winRoot(id);
-    // An uninstall removes R before the runner finishes; keep its log/status in a safe temp location.
-    const up = opts.uninstall ? uninstallPaths(id) : null;
-    const logPath = up ? up.logFile : j(R, 'logs', 'kf-run.log');
-    const statusPath = up ? up.statusFile : j(R, 'status', 'runner.json');
+    // An uninstall removes R before the runner finishes; keep its log/status in a shared
+    // sibling directory that both the SYSTEM task and the WinRM poll can read.
+    const up = opts.uninstall ? uninstallPaths(id, R) : null;
+    // Embedded as PowerShell expressions resolved on the guest, not Node-side paths.
+    const logPathExpr = up ? up.logExpr : psq(j(R, 'logs', 'kf-run.log'));
+    const statusPathExpr = up ? up.statusExpr : psq(j(R, 'status', 'runner.json'));
     await r.writeFile(j(R, 'run', 'payload.json'), JSON.stringify({ key: pass, env }));
     const run = j(R, 'kf-run.ps1');
     const start = winOptions.startMode === 'task'
@@ -186,8 +232,9 @@ Register-ScheduledTask -TaskName ${psq(`KubeForge-${id}`)} -Action $a -Principal
 Start-ScheduledTask -TaskName ${psq(`KubeForge-${id}`)}`
       : `Start-Process -FilePath ${psq(winOptions.exe)} -ArgumentList @('-NoProfile','-File',$run) | Out-Null`;
     const st = await r.ps(`$R=${psq(R)};$run=${psq(run)}
-$rj=${psq(statusPath)}; if(Test-Path -LiteralPath $rj){ Remove-Item -LiteralPath $rj -Force }
-[IO.File]::WriteAllText(${psq(logPath)},'')
+$log=${logPathExpr};$ld=Split-Path -Parent $log;if($ld -and -not (Test-Path -LiteralPath $ld)){New-Item -ItemType Directory -Force -Path $ld | Out-Null}
+$rj=${statusPathExpr}; if(Test-Path -LiteralPath $rj){ Remove-Item -LiteralPath $rj -Force }
+[IO.File]::WriteAllText($log,'')
 ${start}`);
     // Return a failed attempt instead of throwing: KubeForge AI must be able to
     // diagnose a task that could not start (stale task, access denied, etc.).
@@ -199,9 +246,9 @@ ${start}`);
     const deadline = Date.now() + winOptions.maxMinutes * 60000;
     const pending = { text: '' };
     const pollScript = () => `$R=${psq(R)};$off=[long]${offset}
-$log=${psq(logPath)};$text='';$new=$off
+$log=${logPathExpr};$text='';$new=$off
 if(Test-Path -LiteralPath $log){ $fs=[IO.File]::Open($log,'Open','Read','ReadWrite'); try{ if($fs.Length -gt $off){ $len=[int][Math]::Min($fs.Length-$off,65536); [void]$fs.Seek($off,'Begin'); $buf=New-Object byte[] $len; $n=$fs.Read($buf,0,$len); $text=[Convert]::ToBase64String($buf,0,$n); $new=$off+$n } } finally { $fs.Close() } }
-$rj=${psq(statusPath)};$done='';if(Test-Path -LiteralPath $rj){ $done=[IO.File]::ReadAllText($rj) }
+$rj=${statusPathExpr};$done='';if(Test-Path -LiteralPath $rj){ $done=[IO.File]::ReadAllText($rj) }
 $ts='';try{ $ts=[string](Get-ScheduledTask -TaskName ${psq(`KubeForge-${id}`)} -ErrorAction Stop).State }catch{}
 [ordered]@{offset=$new;text=$text;done=$done;task=$ts} | ConvertTo-Json -Compress`;
     const take = (o) => {
@@ -227,7 +274,10 @@ $ts='';try{ $ts=[string](Get-ScheduledTask -TaskName ${psq(`KubeForge-${id}`)} -
       }
       if (winOptions.startMode === 'task' && o.task !== 'Running' && o.task !== 'Queued') {
         missing += 1;
-        if (missing >= 5) return { code: 1, tail: [...tail, 'The install task ended without reporting a result'] };
+        if (missing >= 5) {
+          const hint = tail.slice(-3).filter(Boolean).join(' | ');
+          return { code: 1, tail: [...tail, `The install task ended without reporting a result (task state: ${o.task || 'gone'}${hint ? `; last log: ${hint}` : ''})`] };
+        }
       } else {
         missing = 0;
       }

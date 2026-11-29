@@ -13,7 +13,7 @@
  * hidden agent, no background monitoring; it runs only after a real failure.
  */
 const aiClient = require('./aiClient');
-const { evaluateSafety } = require('./safetyEngine');
+const { evaluateSafety, isHardBlocked } = require('./safetyEngine');
 const { collectDynamicEvidence } = require('./evidenceEngine');
 const { investigate, extractSignatures } = require('./failureInvestigator');
 const { selectProbes } = require('./evidenceCatalog');
@@ -271,10 +271,12 @@ async function diagnoseFailure({
   }
 
   const safety = evaluateSafety(diagnosis);
+  const hardBlocked = isHardBlocked(diagnosis);
   const enriched = {
     ...diagnosis,
     safety: safety.classification,
     safetyReason: safety.reason,
+    hardBlocked,
     investigation,
     issue,
   };
@@ -306,11 +308,16 @@ async function prepareFix(options) {
     .map((step) => step && step.command)
     .filter((command) => typeof command === 'string' && command.trim());
 
-  if (diagnosis.safety !== 'SAFE' && !options.autoApproveRisky) {
+  // Destructive actions are never auto-applied, even when a project opts into
+  // automatic high-risk fixes. The approval card still shows the exact command.
+  const hardBlocked = diagnosed.hardBlocked || isHardBlocked(diagnosis);
+  if (hardBlocked || (diagnosis.safety !== 'SAFE' && !options.autoApproveRisky)) {
     return {
       ...diagnosed,
       status: 'awaiting_approval',
-      reason: diagnosis.safetyReason,
+      reason: hardBlocked
+        ? 'Destructive actions always require approval, even in fully automatic projects'
+        : diagnosis.safetyReason,
       commands,
     };
   }

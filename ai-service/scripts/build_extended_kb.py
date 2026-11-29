@@ -312,10 +312,10 @@ for software, (service, port) in SOFTWARE.items():
         ),
         entry(
             f"{software}-port-conflict", f"{software} port is already in use",
-            [software, "address already in use", "port in use", "bind failed"] + ([str(port)] if port else []),
-            f"Another process owns the port required by {software}, so its service cannot bind.",
-            [step("manual_review", "Identify the process holding the port and choose a free port or stop the conflicting service")],
-            "high", software=[software], stage=["install"], evidence=["ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"], priority=0.92,
+            [software, "address already in use", "port in use", "already in use by pid", "tcp port is already in use", "bind failed"] + ([str(port)] if port else []),
+            f"Another process owns the port required by {software}, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
+            [step("manual_review", f"The configured {software} port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.")],
+            "high", os=["linux", "windows"], software=[software], stage=["install"], evidence=["ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"], priority=0.92,
         ),
         entry(
             f"{software}-artifact-download-failed", f"{software} artifact download failed",

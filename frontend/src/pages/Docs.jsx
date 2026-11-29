@@ -24,14 +24,17 @@ const SECTIONS = [
   { id: 'kerberos', label: 'Kerberos projects', icon: Server, keywords: 'domain controller dc linux worker dsrm netbios config package reboot' },
   { id: 'software', label: 'Software projects', icon: Wrench, keywords: 'tomcat wildfly postgres mysql docker nginx harbor iis prepare install' },
   { id: 'uninstall', label: 'Uninstall software', icon: Trash2, keywords: 'uninstall remove software delete data host drawer completed install matching uninstaller' },
-  { id: 'ai-healing', label: 'AI repair', icon: RefreshCw, keywords: 'kubeforge ai heal vm repair diagnosis safe risky approval agent' },
+  { id: 'ai-healing', label: 'AI repair', icon: RefreshCw, keywords: 'kubeforge ai heal vm repair diagnosis low medium risk high approval agent commands solution' },
+  { id: 'ai-harness', label: 'AI harness', icon: Sparkles, keywords: 'local ollama model evidence retrieve feedback verified cases safety gate confidence destructive command' },
   { id: 'status', label: 'Status meanings', icon: CheckCircle2, keywords: 'draft connected discovered setting up awaiting approval awaiting reboot ready failed gated buttons' },
   { id: 'operations', label: 'Menus and operations', icon: Wrench, keywords: 'three dot project menu host menu edit delete host rotate credential resume setup' },
   { id: 'recipes', label: 'Common recipes', icon: Sparkles, keywords: 'first kubernetes cluster first kerberos domain install tomcat move host credential' },
   { id: 'architecture', label: 'Security and data', icon: ShieldCheck, keywords: 'browser api vault project snapshots isolation secrets encryption project scope' },
+  { id: 'remote-access', label: 'Remote callbacks', icon: Server, keywords: 'dev tunnel public base url callback kerberos vm backend reachability https' },
   { id: 'settings', label: 'Install settings', icon: Terminal, keywords: 'tomcat postgres nginx harbor docker iis examples' },
   { id: 'process', label: 'The full process', icon: ListChecks, keywords: 'workflow steps connection discovery setup repair verification images' },
   { id: 'screenshots', label: 'Screenshot index', icon: Monitor, keywords: 'all images reference gallery real ui' },
+  { id: 'whats-new', label: "What's new", icon: Sparkles, keywords: 'recent improvements v2.1 local ai safety docker uninstall tunnel kubernetes matrix' },
   { id: 'troubleshooting', label: 'Troubleshooting', icon: AlertTriangle, keywords: 'unreachable permission port conflict approval errors' },
   { id: 'faq', label: 'FAQ', icon: CircleHelp, keywords: 'questions security shared hosts activity log full screen docs' },
   { id: 'glossary', label: 'Glossary', icon: BookOpen, keywords: 'dc worker control plane cni cidr dsrm netbios snapshot approval rollback definitions' },
@@ -316,16 +319,16 @@ function DocsFooter({ workspace, newProject, publicView }) {
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-mocha-600 text-white"><BookOpen size={18} /></span>
               <div>
                 <p className="text-sm font-semibold text-mocha-900">KubeForge Docs</p>
-                <p className="text-[11px] text-platinum-500">Full product manual · Version 2.0</p>
+                <p className="text-[11px] text-platinum-500">Full product manual · Version 2.1</p>
               </div>
             </div>
             <p className="mt-4 max-w-sm text-sm leading-7 text-platinum-600">Provisioning, repair, verification and software lifecycle in one workspace. This guide is scoped to the documentation page only.</p>
             <div className="mt-4 flex flex-wrap gap-2">
               {[
-                ['24', 'chapters'],
+                ['27', 'chapters'],
                 ['12', 'real screenshots'],
                 ['0', 'generated images'],
-                ['2.0', 'current version'],
+                ['2.1', 'current version'],
               ].map(([value, label]) => (
                 <span key={label} className="rounded-full border border-lavender-200 bg-lavender-50 px-2.5 py-1 text-[11px] text-platinum-600"><b className="text-mocha-800">{value}</b> {label}</span>
               ))}
@@ -343,6 +346,7 @@ function DocsFooter({ workspace, newProject, publicView }) {
             ['Kerberos projects', '#kerberos'],
             ['Software projects', '#software'],
             ['AI repair and approvals', '#ai-healing'],
+            ['Local AI harness', '#ai-harness'],
             ['The complete process', '#process'],
           ]} />
           <FooterGroup icon={Wrench} title="Workflows" links={[
@@ -350,6 +354,8 @@ function DocsFooter({ workspace, newProject, publicView }) {
             ['Menus and operations', '#operations'],
             ['Common recipes', '#recipes'],
             ['Install settings', '#settings'],
+            ['Remote callbacks', '#remote-access'],
+            ["What's new", '#whats-new'],
             ['Screenshot index', '#screenshots'],
           ]} />
           <FooterGroup icon={CircleHelp} title="Help" links={[
@@ -522,7 +528,7 @@ export default function Docs({ publicView = false }) {
           <div className="kf-grid-overlay absolute inset-0 opacity-25" aria-hidden />
           <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-center">
             <div className="max-w-4xl">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium ring-1 ring-inset ring-white/20"><BookOpen size={12} /> Product documentation · v2.0</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium ring-1 ring-inset ring-white/20"><BookOpen size={12} /> Product documentation · v2.1</span>
               <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl">Set up infrastructure with confidence.</h1>
               <p className="mt-3 text-sm leading-7 text-platinum-200 sm:text-base">
                 A complete guide to credentials, hosts, Kubernetes, Kerberos, software installs and AI-assisted repair. Every screenshot below is captured from the real KubeForge interface.
@@ -532,14 +538,14 @@ export default function Docs({ publicView = false }) {
                 <Link to={workspace} className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/15">Go to workspace</Link>
                 <a href="/docs/USER_GUIDE.md" download className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/15"><Download size={14} /> Download guide</a>
               </div>
-              <p className="mt-4 flex items-center gap-1.5 text-xs text-platinum-300"><Clock size={13} /> Updated for KubeForge 2.0 · approximately 20 minutes to read</p>
+              <p className="mt-4 flex items-center gap-1.5 text-xs text-platinum-300"><Clock size={13} /> Updated for KubeForge 2.1 · approximately 20 minutes to read</p>
             </div>
             <div className="hidden rounded-2xl border border-white/15 bg-white/10 p-5 ring-1 ring-inset ring-white/10 backdrop-blur-sm lg:block">
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lavender-200">At a glance</p>
               <div className="mt-4 space-y-3">
                 {[
                   ['3', 'project types with dedicated step flows'],
-                  ['24', 'guided chapters from first login to uninstall'],
+                  ['27', 'guided chapters from first login to uninstall'],
                   ['1', 'encrypted Vault per workspace'],
                   ['0', 'automatic host checks on page open'],
                 ].map(([value, label]) => (
@@ -557,7 +563,7 @@ export default function Docs({ publicView = false }) {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <QuickLink icon={KeyRound} title="Add a credential" body="Register an encrypted SSH or WinRM login in Vault." href="#vault" />
             <QuickLink icon={Server} title="Connect a host" body="Add name, IP, OS, port and credential, then check it." href="#hosts" />
-            <QuickLink icon={RefreshCw} title="Understand AI repair" body="See how diagnosis, safe fixes and approvals work." href="#ai-healing" />
+            <QuickLink icon={RefreshCw} title="Understand AI repair" body="See diagnosis, visible commands, auto-apply and approvals." href="#ai-healing" />
             <QuickLink icon={Trash2} title="Uninstall software" body="Remove a completed install from the host drawer." href="#uninstall" />
             <QuickLink icon={AlertTriangle} title="Fix a problem" body="Unreachable hosts, permissions and port conflicts." href="#troubleshooting" />
           </div>
@@ -686,7 +692,7 @@ export default function Docs({ publicView = false }) {
                   ]}
                 />
                 <Note tone="safe" title="Five rules of KubeForge">
-                  Credentials live in Vault. Connection is a saved snapshot. Discover is read-only. Setup is explicit. Risky fixes wait for you.
+                  Credentials live in Vault. Connection is a saved snapshot. Discover is read-only. Setup is explicit. High-risk and destructive fixes wait for you.
                 </Note>
               </Section>
 
@@ -804,7 +810,7 @@ export default function Docs({ publicView = false }) {
                   <Step number="2" title="Check Connection">Save a project-scoped snapshot of reachable hosts. Opening the project later reads the snapshot, not the machines.</Step>
                   <Step number="3" title="Discover">Collect OS, architecture, installed packages, ports and prerequisites from each host. Discovery is required before setup is enabled.</Step>
                   <Step number="4" title="Start Kubernetes Setup">Provision the cluster using the chosen method. Commands stream into the project page and each result is verified.</Step>
-                  <Step number="5" title="Repair, verify or roll back">Safe failures are repaired automatically. Risky fixes pause for approval. Rollback uninstalls the provisioned cluster and reverses remediation entries that recorded a rollback command.</Step>
+                  <Step number="5" title="Repair, verify or roll back">Low and medium-risk failures are repaired automatically. High-risk and destructive fixes pause for approval. Rollback uninstalls the provisioned cluster and reverses remediation entries that recorded a rollback command.</Step>
                 </ol>
                 <Note tone="safe" title="Kubernetes projects do not show software install lists">
                   Install state differs by project type. A host shared with a software project will not show that project’s Tomcat, PostgreSQL or NGINX installs inside the Kubernetes project.
@@ -815,8 +821,17 @@ export default function Docs({ publicView = false }) {
                 <Disclosure title="What final validation checks">
                   After provisioning, KubeForge verifies that the control plane is reachable, nodes are Ready, CoreDNS is healthy, all pods are healthy and service networking works. Each check is reported with a pass or fail detail in the project page.
                 </Disclosure>
-                <Disclosure title="Provisioning method notes">
-                  RKE2 installs Calico, Cilium and Canal directly; Flannel and Weave apply an explicit manifest with cni: none. kubeadm supports Calico/Canal through the Tigera operator, Cilium CLI, and Flannel/Weave manifests. Kubespray installs Calico, Cilium, Flannel and Canal itself; Weave applies the community manifest after Ansible. Kubespray requires the backend to have KUBESPRAY_PATH and ansible-playbook available.
+                <Disclosure title="Provisioning method and CNI matrix">
+                  All 15 method/CNI combinations are validated before a run and logged as the first line of provisioning. KubeForge never silently swaps a plugin.
+                  <DataTable
+                    headers={['Method', 'Calico', 'Cilium', 'Flannel', 'Weave', 'Canal']}
+                    rows={[
+                      ['RKE2', 'Built-in', 'Built-in', 'cni: none + manifest', 'cni: none + community manifest', 'Built-in'],
+                      ['kubeadm', 'Tigera operator', 'Cilium CLI', 'Manifest', 'Community manifest (legacy)', 'Tigera operator, VXLAN'],
+                      ['Kubespray', 'Built-in', 'Built-in', 'Built-in', 'No plugin + community manifest', 'Built-in'],
+                    ]}
+                  />
+                  kubeadm generates the join command with <Code>kubeadm token create --print-join-command</Code> and writes kubeconfig for the SSH user as well as root. Kubespray generates inventory and <Code>group_vars/k8s_cluster/k8s-cluster.yml</Code>, then runs <Code>-b -v</Code>. Final checks verify the CNI pods in the correct namespace for each plugin.
                 </Disclosure>
               </Section>
 
@@ -833,7 +848,7 @@ export default function Docs({ publicView = false }) {
                       ['Domain FQDN', 'corp.example.com — the full DNS name of the new domain.'],
                       ['NetBIOS name', 'CORP — short name, at most 15 characters.'],
                       ['DSRM password', 'The Directory Services Restore Mode password; encrypted with the project id and never returned to the browser.'],
-                      ['Backend URL', 'http://10.0.0.5:5000 — the address workers use to request their configuration package.'],
+                      ['Backend URL', 'https://0cnp8bv8-5000.inc1.devtunnels.ms — a public address the DC can reach for configuration callbacks.'],
                     ].map(([label, body]) => (
                       <li key={label} className="flex gap-2"><CheckCircle2 size={15} className="mt-1 shrink-0 text-mocha-600" /><span><b className="text-platinum-800">{label}:</b> {body}</span></li>
                     ))}
@@ -864,31 +879,31 @@ export default function Docs({ publicView = false }) {
                   <Step number="3" title="Open the Software step">Tick the target hosts, then choose one of the catalog products. Forms use realistic placeholders such as <Code>10.1.34</Code>, <Code>appdb</Code> and <Code>/var/www/site1</Code>.</Step>
                   <Step number="4" title="Install on N host(s)">One action validates the values, encrypts secrets into the configuration, prepares each host and runs the installer. Progress streams into the project page.</Step>
                   <Step number="5" title="Check the result">The final state is written to that host inside this project. Open the host drawer’s Overview or Terminal tab to see ports, accounts and the KubeForge AI solution when a repair was needed.</Step>
-                  <Step number="6" title="Uninstall when available">Uninstall is shown only when the exact software has a completed installation record and a matching uninstaller exists for that OS.</Step>
+                  <Step number="6" title="Uninstall when available">Uninstall is shown only when the exact software has a completed installation record and a matching uninstaller exists for that OS. A failed uninstall keeps the card so you can use <Code>Retry uninstall</Code>.</Step>
                 </ol>
                 <Note tone="warn" title="One operating system per install batch">
                   If your selection mixes Linux and Windows hosts, KubeForge warns you and hides the catalog. Use the All Linux or All Windows filters, then install each group separately.
                 </Note>
                 <CodeBlock label="Software form examples" code={"Tomcat    10.1.34 · Java 17 · port 8081\nPostgreSQL appdb / appuser · port 5433\nNGINX      site1 · port 8085 · /var/www/site1\nHarbor     registry.example.com · /data/harbor"} />
                 <Disclosure title="Catalog availability and prerequisites">
-                  Tomcat, PostgreSQL and NGINX support Linux and Windows. WildFly, Docker, MySQL and Harbor are Linux-only in this release; IIS is Windows-only. Harbor needs 2 CPU, 4 GB RAM and 40 GB free disk. MySQL rejects MariaDB conflicts. The Kerberos worker entry is special and only appears in Kerberos projects.
+                  Tomcat, PostgreSQL, NGINX and Docker support Linux and Windows. WildFly, MySQL and Harbor are Linux-only in this release; IIS is Windows-only. Windows Docker writes its config to <Code>C:\ProgramData\KubeForge\docker\config.json</Code> and patches the Microsoft bootstrap task for SYSTEM runs. Harbor needs 2 CPU, 4 GB RAM and 40 GB free disk. MySQL rejects MariaDB conflicts. The Kerberos worker entry is special and only appears in Kerberos projects.
                 </Disclosure>
               </Section>
 
               <Section id="uninstall" eyebrow="Software lifecycle" title="Uninstall installed software">
-                <p>Every completed install can be removed from the host when KubeForge has a matching uninstaller for that software and operating system. Uninstall runs the recorded script over SSH or WinRM and updates the install state to <Code>uninstalled</Code>.</p>
+                <p>Every completed install can be removed from the host when KubeForge has a matching uninstaller for that software and operating system. Uninstall runs the recorded script over SSH or WinRM and updates the install state to <Code>uninstalled</Code>. If the script fails, the software is still treated as installed and the action becomes <Code>Retry uninstall</Code>. A successful uninstall removes only that software’s scripts, config, history and runner state — never the shared KubeForge root or another install.</p>
                 <ol className="space-y-5">
                   <Step number="1" title="Open the Software project">Only Software projects show the install catalog and install records. Open the project that installed the software.</Step>
                   <Step number="2" title="Open the host drawer">Click the host row. Use the <Code>Overview</Code> tab to see install cards, or <Code>Terminal</Code> to see the active install and its output.</Step>
                   <Step number="3" title="Find the install card">Each card shows the software, version, instances, status and completed time. Expand <Code>Details</Code> if you need the stored path, script audit, history or configuration.</Step>
-                  <Step number="4" title="Select Uninstall">The <Code>Uninstall</Code> action appears only for a completed install with a matching uninstaller. Confirm the action when prompted.</Step>
+                  <Step number="4" title="Select Uninstall">The <Code>Uninstall</Code> action appears only for a completed install with a matching uninstaller. After a failed attempt the button reads <Code>Retry uninstall</Code>. Confirm the action when prompted.</Step>
                   <Step number="5" title="Watch the result">The Terminal tab streams uninstall output in the LogViewer. When it finishes, the card shows <Code>uninstalled</Code> and its port pills no longer report a listening service.</Step>
                   <Step number="6" title="Verify on the host">Check the service or process on the machine if your change window requires independent confirmation.</Step>
                 </ol>
                 <DataTable
                   headers={['Action', 'When available', 'What it does']}
                   rows={[
-                    ['Uninstall', 'Completed install with a matching uninstaller for that OS.', 'Runs the recorded uninstaller and marks that install uninstalled.'],
+                    ['Uninstall / Retry uninstall', 'Completed install with a matching uninstaller for that OS, including a failed uninstall that left the software installed.', 'Runs the recorded uninstaller, then removes only that software’s KubeForge files after success.'],
                     ['Uninstall and delete data', 'Inside Details on an eligible install card.', 'Runs the uninstaller and removes the software’s stored data directory. This is irreversible.'],
                     ['Remove host from project', 'Any host row menu.', 'Removes the host record from KubeForge only. Nothing is uninstalled on the machine.'],
                     ['Delete project', 'Project actions menu.', 'Deletes saved KubeForge results only. Nothing is uninstalled on any host.'],
@@ -918,7 +933,7 @@ export default function Docs({ publicView = false }) {
                   </div>
                 </div>
                 <Note tone="safe" title="When a fix runs automatically">
-                  An auto-fix must have an executable command, a known matched pattern, confidence of at least 0.62, low or medium risk, and no delete, wipe or reboot action. High-risk fixes show the exact command and wait for approval. Fixes without an executable command become manual actions. The project option Fully automatic (apply high-risk fixes too) is off by default.
+                  An auto-fix must have an executable command, a known matched pattern, confidence of at least 0.62 and low or medium risk. High-risk fixes show the exact command and wait for approval. <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code> and destructive command patterns always wait for approval; the optional <Code>Fully automatic</Code> project setting only bypasses non-destructive high-risk prompts. Fixes without an executable command become manual actions.
                 </Note>
                 <ol className="space-y-5">
                   <Step number="1" title="A step fails">Setup, discovery or install reports a failed verification on a host.</Step>
@@ -932,6 +947,32 @@ export default function Docs({ publicView = false }) {
                 <Note tone="warn" title="No separate activity tab">
                   There is no Activity tab or audit terminal. The Kubernetes project page does show an inline Activity Log with live command output. The internal execution record is used by Rollback, not as a separate user activity stream.
                 </Note>
+              </Section>
+
+              <Section id="ai-harness" eyebrow="AI internals" title="Local engine and repair harness">
+                <p>
+                  KubeForge AI runs entirely in your deployment. It uses strict knowledge-base retrieval, verified local cases and real outcome statistics. An optional Ollama-compatible planner (<Code>qwen2.5:3b-instruct</Code> by default) may only recombine steps that retrieval already returned; it never invents a command, path or package. If Ollama is unavailable, slow or returns an unsafe plan, the deterministic result is used instead.
+                </p>
+                <DataTable
+                  headers={['Stage', 'What happens']}
+                  rows={[
+                    ['Normalise', 'The failure text, OS and command are converted to a canonical problem shape.'],
+                    ['Investigate', 'OS-specific signatures select probes — including Windows PID/port errors and the Docker SID failure.'],
+                    ['Collect evidence', 'Fresh read-only commands run over the same SSH or WinRM channel; evidence is bounded and redacted.'],
+                    ['Retrieve', '226 loaded knowledge entries, verified cases and outcome history are ranked for this exact context.'],
+                    ['Safety gate', 'A known match, confidence ≥ 0.62 and an executable command are required before anything runs.'],
+                    ['Apply and verify', 'Commands run with the Vault credential; the failed check is re-run before success is recorded.'],
+                    ['Feedback', 'Only verified outcomes update future ranking. Up to 3 attempts; an identical repeated failure stops early.'],
+                  ]}
+                />
+                <Note tone="safe" title="Safety gate in plain language">
+                  Low and medium-risk fixes apply automatically and the exact command is shown first. High-risk fixes show the exact command and wait for <Code>Apply fix &amp; re-run</Code> or <Code>Apply &amp; Continue Setup</Code>. The optional project setting <Code>Fully automatic</Code> can auto-apply non-destructive high-risk fixes; <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code> and destructive command patterns always require approval. Manual-only diagnoses never acquire a command from another playbook.
+                </Note>
+                <CodeBlock label="AI service endpoints" code={"GET  /health     loaded entries, local model and case status\nGET  /stats      real outcome track record\nGET  /knowledge  machine-readable known patterns\nGET  /cases      bounded verified cases\nPOST /diagnose   evidence-based diagnosis\nPOST /feedback   verified outcome for a matched entry\nPOST /cases      promote a verified fix (signature + context + commands)"} />
+                <Disclosure title="What the AI never receives">
+                  Verified cases contain a signature, bounded context and commands only. No stdout, credentials, secrets or full command output is sent to the AI service. The AI cannot install an agent, browse the internet, reach hosts outside the project, or change its own source code.
+                </Disclosure>
+                <ImagePanel real src={SHOT('project-kubernetes.png')} alt="Kubernetes project with inline AI repair output" caption="The diagnosis, matched pattern, confidence, applied commands and retry result are visible in the project and host drawer, not only in MongoDB." />
               </Section>
 
               <Section id="status" eyebrow="Reference" title="Status meanings">
@@ -1150,7 +1191,7 @@ export default function Docs({ publicView = false }) {
                 />
                 <ImagePanel real src={SHOT('project-kubernetes.png')} alt="Check Connection step in the full-width project workspace" caption="Connection is checked from the project page; its result is stored with that project only." />
                 <Note tone="info" title="Selection rules">
-                  Software and Kerberos check ticked hosts or all hosts when none are ticked. The three-dot menu on a Software or Kerberos host checks just that host. Unknown host names are ignored. A host with no Vault credential shows Failed with guidance to add one on the Vault page; non-Kubernetes projects also snapshot saved install records into the host status.
+                  Software and Kerberos check ticked hosts or all hosts when none are ticked. The three-dot menu on a Software or Kerberos host checks just that host. Unknown host names are ignored. A host with no Vault credential shows Failed with guidance to add one on the Vault page; non-Kubernetes projects also snapshot saved install records into the host status. Live checks run up to six hosts in parallel and read all installations for one host through a single session. An API caller may pass <Code>cached=1</Code> or <Code>fresh=0</Code> to reuse a snapshot younger than 60 seconds without opening sessions.
                 </Note>
               </Section>
 
@@ -1170,6 +1211,7 @@ export default function Docs({ publicView = false }) {
                     'Install account passwords can be revealed only by the explicit Reveal passwords action in the host drawer.',
                     'Opening a project reads the saved snapshot from MongoDB — no SSH or WinRM session is opened.',
                     'An explicit Check Connection refreshes that project snapshot and nothing else.',
+                    'Saved details are cached briefly in the browser and backend; Reveal passwords is an explicit live read and is never cached.',
                     'A host can belong to several projects; each project keeps its own connection and install visibility.',
                     'Software visibility is filtered by project type, so Kerberos and Kubernetes projects never show software install lists.',
                   ].map((item) => (
@@ -1181,6 +1223,33 @@ export default function Docs({ publicView = false }) {
                 </Note>
                 <Disclosure title="What is saved and for how long">
                   Connection snapshots, discovery state, install records and an internal execution log are saved in the project so results survive page reloads. Install scripts also keep history and audit files on the host. In the UI, connection logs keep the last 300 entries, install runs keep the last 600 lines, and Kubernetes activity lines are shortened to 400 characters for display.
+                </Disclosure>
+              </Section>
+
+              <Section id="remote-access" eyebrow="Deployment" title="Reachability and VM callbacks">
+                <p>
+                  The backend connects out to hosts over SSH or WinRM. Some workflows also need hosts to call back: Kerberos domain controllers fetch their configuration and report worker readiness through <Code>PUBLIC_BASE_URL</Code>. This value must be an address the VM can actually reach — a private LAN address that works from your browser will not work from a VM on another network.
+                </p>
+                <DataTable
+                  headers={['Purpose', 'Current address']}
+                  rows={[
+                    ['UI', 'http://10.83.212.121:5173'],
+                    ['Backend on the LAN', 'http://10.83.212.121:5000'],
+                    ['AI service', 'http://10.83.212.121:8000'],
+                    ['VM → backend callbacks', 'https://0cnp8bv8-5000.inc1.devtunnels.ms'],
+                  ]}
+                />
+                <ol className="space-y-5">
+                  <Step number="1" title="Start a public Dev Tunnel">Forward backend port 5000 from VS Code and keep the tunnel public/anonymous so a VM can reach it without a browser sign-in.</Step>
+                  <Step number="2" title="Set PUBLIC_BASE_URL">Use the HTTPS tunnel origin without a trailing slash in <Code>backend/.env</Code> for a local backend, or in the root <Code>.env</Code> for Docker Compose.</Step>
+                  <Step number="3" title="Restart and re-prepare">Restart the backend so generated scripts embed the new URL. Re-prepare existing installs that were generated with an older callback address.</Step>
+                  <Step number="4" title="Verify the callback path"><Code>curl https://&lt;tunnel&gt;/api/health</Code> must return <Code>{"{\"status\":\"ok\"}"}</Code> before you run Kerberos setup.</Step>
+                </ol>
+                <Note tone="info" title="What changed">
+                  The backend listens on all interfaces via <Code>app.listen(PORT)</Code>, but listening widely is not enough without a routable URL. The old dummy Docker callback <Code>http://127.0.0.1:9/kubeforge-unused</Code> was removed; runners re-sync the vendor script, runner wrapper and manual Docker config before each run, so stale generated files self-heal.
+                </Note>
+                <Disclosure title="If the tunnel URL changes">
+                  Update <Code>PUBLIC_BASE_URL</Code>, restart the backend and re-prepare generated scripts. Kerberos projects store the URL at creation time, so recreate the project or update its stored backend URL before rerunning setup. No credential secret needs to be changed.
                 </Disclosure>
               </Section>
 
@@ -1260,6 +1329,31 @@ export default function Docs({ publicView = false }) {
                 />
               </Section>
 
+              <Section id="whats-new" eyebrow="Release notes" title="What changed in version 2.1">
+                <p>These are the improvements in the current build. They are already active in this deployment; no extra switch is needed except where noted.</p>
+                <DataTable
+                  headers={['Area', 'Improvement', 'What you see']}
+                  rows={[
+                    ['AI', 'One repair harness for Kubernetes, Kerberos and software installs.', 'The same investigate → evidence → diagnose → fix → verify → feedback flow everywhere.'],
+                    ['AI', 'Local retrieval, verified cases and optional Ollama planner.', 'No cloud LLM; deterministic fallback when the local model is unavailable.'],
+                    ['Safety', 'Low and medium risk auto-apply; high risk shows the exact command.', 'Destructive actions always pause, even in fully automatic projects.'],
+                    ['UI', 'AI solution details on install cards and in Details.', 'Diagnosis, confidence, proposed plan, applied commands, exit codes and retry result.'],
+                    ['Windows', 'Docker bootstrap patched for SYSTEM runs.', 'No SID 0x80070534 failure from Microsoft’s AtLogOn scheduled task.'],
+                    ['Windows', 'Config written at the exact expected path.', 'C:\\ProgramData\\KubeForge\\docker\\config.json plus the conventional config file.'],
+                    ['Runners', 'VM scripts re-sync before each run.', 'Stale scripts and the removed dummy callback endpoint cannot survive an upgrade.'],
+                    ['Hosts', 'Parallel, cached project-scoped snapshots.', 'Faster Check Connection without host reads when you only open a page.'],
+                    ['Uninstall', 'Retry after a failed uninstall; precise state cleanup.', 'The card stays actionable and only that software’s KubeForge files are removed.'],
+                    ['Kubernetes', 'Validated 15 method × CNI combinations.', 'Correct plugin, namespace, health check and explicit first log line.'],
+                    ['Network', 'Dev Tunnel callback URL.', 'Kerberos DC and workers can reach the backend from outside the LAN.'],
+                    ['Port conflicts', 'Manual-only diagnosis on Windows and Linux.', 'KubeForge asks you to choose a free port instead of killing another service.'],
+                  ]}
+                />
+                <CodeBlock label="Manual Windows Docker command" code={'powershell.exe -ExecutionPolicy Bypass -File "C:\\ProgramData\\KubeForge\\docker\\script\\DockerInstallation.ps1" -ConfigPath "C:\\ProgramData\\KubeForge\\docker\\config.json" -Base "C:\\ProgramData\\KubeForge\\docker"'} />
+                <Note tone="warn" title="Known validation gaps">
+                  PowerShell 7 is not available in the Linux development environment, so <Code>npm run test:windows</Code> could not run here. A pulled-model smoke test, a full Kubespray cluster run and the final real-VM Docker outcome still need independent confirmation.
+                </Note>
+              </Section>
+
               <Section id="troubleshooting" eyebrow="Help" title="Troubleshooting">
                 <div className="space-y-3">
                   {[
@@ -1271,7 +1365,10 @@ export default function Docs({ publicView = false }) {
                     ['Kerberos DC shows Awaiting Reboot', 'Domain promotion rebooted the DC. Wait for the host to return, then select Start Kerberos Setup again.'],
                     ['Kerberos worker never becomes ready', 'Confirm the backend URL is reachable from the worker, the DC published a config package, and the worker credential has sudo.'],
                     ['Software catalog is hidden', 'Your selection mixes Linux and Windows. Use All Linux or All Windows, then install each group separately.'],
-                    ['Port conflict during install', 'Choose another port in the software form. Tomcat, PostgreSQL and NGINX examples already use non-default ports.'],
+                    ['Port conflict during install', 'KubeForge will not kill the process holding the port. Choose another port in the software form and re-run. On Windows the message names the owning PID.'],
+                    ['Windows Docker reports SID 0x80070534', 'Re-run from KubeForge. The current installer patches the Microsoft bootstrap task to use AtStartup with an explicit SYSTEM principal.'],
+                    ['Uninstall failed', 'Keep the install card and use Retry uninstall after fixing the host cause. A success then removes only that software’s KubeForge files.'],
+                    ['Kerberos DC cannot fetch config', 'Check PUBLIC_BASE_URL and the Dev Tunnel from the DC, restart the backend if the URL changed, then rerun setup.'],
                     ['Credential selection is empty', 'Add a credential in Vault first, then return to the project or host form.'],
                     ['Documentation opened inside the app shell', 'Reload /docs. Documentation is a full-page route; the workspace sidebar is intentionally not rendered there.'],
                   ].map(([issue, fix]) => (
@@ -1288,7 +1385,7 @@ export default function Docs({ publicView = false }) {
                   {[
                     ['Does opening a project contact my hosts?', 'No. Opening a project reads the saved result. Check Connection and an explicit Reveal passwords action contact a host for display data; setup, discovery and installs contact hosts because you asked them to run.'],
                     ['Can two projects use the same host?', 'Yes. Each project has its own connection snapshot, discovery state and install visibility.'],
-                    ['Which AI heals the VM?', 'KubeForge AI. It is the only diagnosis engine wired into the backend. It analyses fresh evidence from the host, proposes a fix, and either applies a safe low-risk fix or asks for approval on a risky one.'],
+                    ['Which AI heals the VM?', 'KubeForge AI. It uses local retrieval, verified cases and an optional local planner. It analyses fresh evidence, proposes a fix, applies low and medium-risk fixes with the command shown, and asks for approval on high-risk or destructive actions.'],
                     ['Does KubeForge install an AI agent on my VM?', 'No. Repairs are performed by SSH or WinRM commands during a workflow. There is no permanent healing agent and no internet browsing by the diagnosis engine.'],
                     ['Where are secrets stored?', 'Vault credentials are encrypted at rest with AES-256-GCM and decrypted in memory only when a workflow connects. They are not returned to the browser. Install account passwords can be revealed only by the explicit Reveal passwords action in the host drawer.'],
                     ['Can I change Kerberos domain fields after creation?', 'No. Domain FQDN, NetBIOS name, DSRM password and backend URL are captured at creation and reused by Start Kerberos Setup. The visible Edit project dialog changes name, description and AI assistant only.'],
@@ -1327,7 +1424,7 @@ export default function Docs({ publicView = false }) {
                     ['DSRM', 'Directory Services Restore Mode password used during domain controller setup.'],
                     ['NetBIOS name', 'Short domain name, for example CORP.'],
                     ['Snapshot', 'Saved result of a Check Connection run.'],
-                    ['Approval gate', 'Safety step that pauses medium/high-risk fixes until a human confirms.'],
+                    ['Approval gate', 'Safety step that pauses high-risk and destructive fixes until a human confirms the exact command.'],
                     ['Rollback', 'Removal of a provisioned cluster plus reversal of recorded fixes where an inverse command exists.'],
                   ]}
                 />
@@ -1357,7 +1454,10 @@ export default function Docs({ publicView = false }) {
                     {[
                       ['See the real UI', '#tour'],
                       ['Add a credential', '#vault'],
+                      ["What's new in 2.1", '#whats-new'],
                       ['How AI repairs a VM', '#ai-healing'],
+                      ['Local AI harness', '#ai-harness'],
+                      ['Remote callbacks', '#remote-access'],
                       ['Kubernetes flow', '#kubernetes'],
                       ['Uninstall software', '#uninstall'],
                       ['Check Connection', '#hosts'],

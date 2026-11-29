@@ -57,6 +57,21 @@ function SolutionPanel({ solution }) {
   );
 }
 
+/** Exact commands KubeForge AI executed, from the VM solution record or the fix history. */
+function aiCommandsFor(details) {
+  const fromSolution = (details?.solution?.fix?.commands || [])
+    .map((c) => ({ command: c.command || c.note || null, exitCode: c.exitCode, success: c.success }))
+    .filter((c) => c.command);
+  if (fromSolution.length) return fromSolution;
+  return (details?.history || [])
+    .filter((h) => h.type === 'fix_applied')
+    .flatMap((h) => (h.commands || []).map((c) => ({
+      command: typeof c === 'string' ? c : (c?.command || c?.note || null),
+      exitCode: null, success: null,
+    })))
+    .filter((c) => c.command);
+}
+
 /** Bounded per-VM record written by repairHarness after verification succeeds. */
 function RepairHistory({ entries }) {
   if (!entries?.length) return null;
@@ -104,13 +119,20 @@ function CopyLine({ text }) {
 function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigure, onUninstall }) {
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(null);
+  const [detailError, setDetailError] = useState('');
   const [reveal, setReveal] = useState(false);
   const [decrypted, setDecrypted] = useState(false);
   const state = inst.meta.state;
-  // Only a completed install of this exact script can be uninstalled; the backend re-checks before running.
-  const canUninstall = state === 'completed' && inst.uninstallable !== false;
+  // A failed uninstall leaves the software installed, so keep the action available as a retry.
+  // The backend re-checks that this exact script is installed before running again.
+  const uninstallFailed = inst.meta.uninstallFailed === true;
+  const canUninstall = (state === 'completed' || uninstallFailed) && inst.uninstallable !== false;
 
-  const load = useCallback(async (r) => { try { setDetails(await api.installDetails(projectId, vm, inst.software, r)); } catch { /* shown empty */ } }, [projectId, vm, inst.software]);
+  const load = useCallback(async (r) => {
+    setDetailError('');
+    try { setDetails(await api.installDetails(projectId, vm, inst.software, r)); }
+    catch (err) { setDetails(null); setDetailError(err.message || 'Could not read the saved detail record'); }
+  }, [projectId, vm, inst.software]);
   useEffect(() => { if (open || reveal) load(reveal); }, [open, reveal, state, load]);
 
   return (
@@ -151,7 +173,7 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigur
         </div>
       )}
 
-      {inst.meta.lastError && state !== 'completed' && <p className="px-4 pb-3 text-xs text-red-700">Last error: {inst.meta.lastError}</p>}
+      {inst.meta.lastError && (state !== 'completed' || uninstallFailed) && <p className="px-4 pb-3 text-xs text-red-700">{uninstallFailed ? 'Last uninstall failed' : 'Last error'}: {inst.meta.lastError}</p>}
       {inst.solution && state !== 'completed' && <div className="px-4 pb-3"><SolutionPanel solution={inst.solution} /></div>}
       {state === 'awaiting_approval' && inst.meta.pendingFix && (
         <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -179,14 +201,19 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigur
             className="kf-btn-primary py-1.5"
           ><Play size={14} /> {state === 'prepared' ? 'Run' : 'Re-run'}</button>
         )}
-        {canUninstall && <button onClick={() => onUninstall(inst.software, inst.meta.label || inst.software, false)} disabled={busy} className="kf-btn-ghost py-1.5 text-red-700 hover:bg-red-50"><Trash2 size={14} /> Uninstall</button>}
+        {canUninstall && <button onClick={() => onUninstall(inst.software, inst.meta.label || inst.software, false)} disabled={busy} className="kf-btn-ghost py-1.5 text-red-700 hover:bg-red-50"><Trash2 size={14} /> {uninstallFailed ? 'Retry uninstall' : 'Uninstall'}</button>}
         {inst.software !== 'kerberos' && <button onClick={() => onReconfigure(details?.values)} className="kf-btn-ghost py-1.5">Reconfigure</button>}
         <button onClick={() => setOpen(!open)} className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-platinum-600 hover:text-mocha-700">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Details</button>
       </div>
 
       {open && (
         <div className="space-y-4 border-t border-platinum-100 px-4 py-4 text-sm">
-          {!details ? <Spinner /> : (
+          {!details ? (detailError ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <b>Saved detail is missing.</b><br />{detailError}
+              <button onClick={() => load(reveal)} className="kf-btn-ghost mt-2 py-1.5">Retry</button>
+            </div>
+          ) : <Spinner />) : (
             <>
               <Section title="Stored on the host"><code className="text-xs text-platinum-700">{details.root}</code></Section>
               <Section title="Steps from the script">
@@ -197,7 +224,32 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigur
                 )}
               </Section>
               <Section title="History">
-                <ol className="space-y-1">{details.history.map((h, i) => <li key={i} className="text-xs"><span className="text-platinum-500">{new Date(h.time).toLocaleTimeString()}</span> <b className="text-mocha-900">{h.type.replace(/_/g, ' ')}</b> <span className="text-platinum-600">{h.message}</span></li>)}</ol>
+                <ol className="space-y-2">{details.history.map((h, i) => (
+                  <li key={i} className="text-xs">
+                    <div><span className="text-platinum-500">{new Date(h.time).toLocaleTimeString()}</span> <b className="text-mocha-900">{h.type.replace(/_/g, ' ')}</b> <span className="text-platinum-600">{h.message}</span></div>
+                    {h.commands?.length > 0 && (
+                      <ul className="mt-1 space-y-1 pl-2">
+                        {h.commands.map((c, j) => (
+                          <li key={j} className="rounded bg-mocha-900 px-2 py-1">
+                            <code className="block break-all font-mono-log text-platinum-100">{typeof c === 'string' ? c : (c?.command || c?.note || 'no command')}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}</ol>
+              </Section>
+              <Section title="Commands KubeForge AI ran">
+                {aiCommandsFor(details).length ? (
+                  <ol className="space-y-1">
+                    {aiCommandsFor(details).map((c, i) => (
+                      <li key={i} className="rounded bg-mocha-900 px-2 py-1.5">
+                        <code className="block break-all font-mono-log text-xs text-platinum-100">{c.command}</code>
+                        {c.exitCode !== null && c.exitCode !== undefined && <span className="text-[10px] text-platinum-400">exit {c.exitCode} · {c.success ? 'ok' : 'failed'}</span>}
+                      </li>
+                    ))}
+                  </ol>
+                ) : <p className="text-xs text-platinum-500">No automatic fix command was run for this installation.</p>}
               </Section>
               <Section title="Config">
                 <button onClick={() => setDecrypted(!decrypted)} className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-mocha-700">{decrypted ? <Lock size={12} /> : <Unlock size={12} />} {decrypted ? 'Show encrypted' : 'Show decrypted'}</button>
@@ -208,9 +260,9 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onReconfigur
               <Section title="Latest log"><LogViewer lines={details.logTail} title="Host log" height="h-48" empty="No log file yet" /></Section>
               {canUninstall && (
                 <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-                  <p className="font-medium">Uninstall this installation</p>
+                  <p className="font-medium">{uninstallFailed ? 'Retry this uninstall' : 'Uninstall this installation'}</p>
                   <p className="mt-1">Only the uninstaller that matches this script is offered. Data is kept unless you choose to delete it.</p>
-                  <button onClick={() => onUninstall(inst.software, inst.meta.label || inst.software, true)} disabled={busy} className="kf-btn-ghost mt-2 py-1.5 text-red-700 hover:bg-red-100"><Trash2 size={13} /> Uninstall and delete data</button>
+                  <button onClick={() => onUninstall(inst.software, inst.meta.label || inst.software, true)} disabled={busy} className="kf-btn-ghost mt-2 py-1.5 text-red-700 hover:bg-red-100"><Trash2 size={13} /> {uninstallFailed ? 'Retry uninstall and delete data' : 'Uninstall and delete data'}</button>
                 </div>
               )}
             </>

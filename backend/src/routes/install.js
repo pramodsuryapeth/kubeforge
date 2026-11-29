@@ -55,11 +55,16 @@ function softwareAllowed(project, id) {
 const softwareError = (project, id) => {
   const e = new Error(`"${id}" is not available in a ${project.type} project`); e.status = 400; return e;
 };
-/** Reflect an action in the saved snapshot without contacting the host again. */
-function rememberResult(project, vm, software, result) {
+/** One short live read after an action, so the snapshot has the real detail record the UI renders. */
+async function freshDetails(project, vm, software) {
+  try { return await installer.details(project, vm, software); } catch { return null; }
+}
+
+/** Reflect an action in the saved snapshot without making the UI reconnect to the host. */
+function rememberResult(project, vm, software, result, details = null) {
   const patch = { state: result.state, lastError: ['completed', 'uninstalled'].includes(result.state) ? null : result.message };
-  if (result.state === 'completed') patch.completedAt = new Date().toISOString();
-  return hostStatus.update(project, vm, software, { meta: patch });
+  if (result.state === 'completed') { patch.completedAt = new Date().toISOString(); patch.uninstallFailed = false; }
+  return hostStatus.update(project, vm, software, { meta: patch, details });
 }
 
 /* ---------- catalog ---------- */
@@ -83,10 +88,20 @@ router.get('/projects/:id/vms/:vm/installations', wrap(async (project, req, res)
 
 router.get('/projects/:id/vms/:vm/installations/:software', wrap(async (project, req, res) => {
   if (!softwareAllowed(project, req.params.software)) { res.status(400).json({ error: softwareError(project, req.params.software).message }); return undefined; }
-  // Saved data is enough for the UI. Only an explicit "reveal passwords" click reconnects to the host.
-  const info = req.query.reveal === '1'
-    ? await installer.details(project, req.params.vm, req.params.software, { reveal: true })
-    : hostStatus.details(project, req.params.vm, req.params.software);
+  // Saved data is enough for the UI. A legacy snapshot may have the installation card but no detail
+  // record; read it once and heal the snapshot instead of leaving the drawer loading forever.
+  let info;
+  if (req.query.reveal === '1') {
+    info = await installer.details(project, req.params.vm, req.params.software, { reveal: true });
+  } else {
+    info = hostStatus.details(project, req.params.vm, req.params.software);
+    if (!info) {
+      try {
+        info = await installer.details(project, req.params.vm, req.params.software);
+        if (info) { hostStatus.update(project, req.params.vm, req.params.software, { details: info }); await project.save(); }
+      } catch { info = null; }
+    }
+  }
   if (!info) return res.status(404).json({ error: 'No saved host data for this software. Run Check Connection first.' });
   return res.json(info);
 }));
@@ -95,7 +110,8 @@ router.get('/projects/:id/vms/:vm/installations/:software', wrap(async (project,
 router.post('/projects/:id/vms/:vm/installations/:software', wrap(async (project, req, res) => {
   if (!softwareAllowed(project, req.params.software)) { res.status(400).json({ error: softwareError(project, req.params.software).message }); return undefined; }
   const meta = await installer.prepare(project, req.params.vm, req.params.software, req.body.values || {});
-  await hostStatus.update(project, req.params.vm, req.params.software, { meta });
+  const details = await freshDetails(project, req.params.vm, req.params.software);
+  await hostStatus.update(project, req.params.vm, req.params.software, { meta, details });
   await project.save();
   res.status(201).json(meta);
 }));
@@ -103,7 +119,7 @@ router.post('/projects/:id/vms/:vm/installations/:software', wrap(async (project
 router.get('/projects/:id/vms/:vm/installations/:software/run', stream(async (project, req, emit) => {
   if (!softwareAllowed(project, req.params.software)) throw softwareError(project, req.params.software);
   const result = await installer.run(project, req.params.vm, req.params.software, emit, { restart: req.query.restart === '1' });
-  await rememberResult(project, req.params.vm, req.params.software, result);
+  await rememberResult(project, req.params.vm, req.params.software, result, await freshDetails(project, req.params.vm, req.params.software));
   await project.save();
   return result;
 }));
@@ -111,7 +127,7 @@ router.get('/projects/:id/vms/:vm/installations/:software/run', stream(async (pr
 router.get('/projects/:id/vms/:vm/installations/:software/approve', stream(async (project, req, emit) => {
   if (!softwareAllowed(project, req.params.software)) throw softwareError(project, req.params.software);
   const result = await installer.run(project, req.params.vm, req.params.software, emit, { approve: true });
-  await rememberResult(project, req.params.vm, req.params.software, result);
+  await rememberResult(project, req.params.vm, req.params.software, result, await freshDetails(project, req.params.vm, req.params.software));
   await project.save();
   return result;
 }));
@@ -120,8 +136,17 @@ router.get('/projects/:id/vms/:vm/installations/:software/approve', stream(async
 router.get('/projects/:id/vms/:vm/installations/:software/uninstall', stream(async (project, req, emit) => {
   if (!softwareAllowed(project, req.params.software)) throw softwareError(project, req.params.software);
   const result = await installer.uninstall(project, req.params.vm, req.params.software, emit, { purgeData: req.query.purgeData === '1' });
-  if (result.state === 'uninstalled') await hostStatus.update(project, req.params.vm, req.params.software, { remove: true });
-  else await rememberResult(project, req.params.vm, req.params.software, result);
+  if (result.state === 'uninstalled') {
+    await hostStatus.update(project, req.params.vm, req.params.software, { remove: true });
+  } else {
+    // The uninstall failed, so the software is still installed. Do not flip the card to
+    // "failed" (which hid the Uninstall button): keep it completed and mark the retry,
+    // so the user can fix the host problem and press "Retry uninstall".
+    await hostStatus.update(project, req.params.vm, req.params.software, {
+      meta: { state: 'completed', uninstallFailed: true, lastError: result.message },
+      details: await freshDetails(project, req.params.vm, req.params.software),
+    });
+  }
   await project.save();
   return result;
 }));

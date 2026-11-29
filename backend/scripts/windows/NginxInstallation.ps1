@@ -42,7 +42,7 @@ function Test-PortAvailable([int]$Port,[string]$InstanceName) {
       $pidText=(Get-Content $pidFile -Raw).Trim()
       if ($pidText -match '^\d+$' -and [int]$pidText -eq $listener.OwningProcess) { return }
     }
-    throw "TCP port $Port is already in use by PID $($listener.OwningProcess)."
+    throw "TCP port $Port is already in use by PID $($listener.OwningProcess). Change the Listen port for '$InstanceName' in the KubeForge install form to a free port, then re-run."
   }
 }
 function Deploy-Website([string]$Source,[string]$Destination,[bool]$Overwrite) {

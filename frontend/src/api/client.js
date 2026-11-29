@@ -82,6 +82,24 @@ export function streamInstall(path, { onLog, onStep, onStatus, onDone, onError }
   return es;
 }
 
+// Saved host details rarely change between two clicks. Keep them briefly in the browser so the
+// drawer's terminal and overview panels do not ask the backend for the same snapshot twice.
+const DETAIL_TTL_MS = 10000;
+const detailMemo = new Map();
+const detailPending = new Map();
+
+function cachedDetail(key, load) {
+  const hit = detailMemo.get(key);
+  if (hit && hit.expires > Date.now()) return hit.promise;
+  if (detailPending.has(key)) return detailPending.get(key);
+  const promise = load()
+    .then((value) => { detailMemo.set(key, { expires: Date.now() + DETAIL_TTL_MS, promise }); return value; })
+    .catch((err) => { detailMemo.delete(key); throw err; })
+    .finally(() => detailPending.delete(key));
+  detailPending.set(key, promise);
+  return promise;
+}
+
 export const api = {
   authConfig: () => request('/auth/config'),
   me: () => request('/auth/me'),
@@ -102,7 +120,15 @@ export const api = {
 
   installCatalog: () => request('/install/catalog'),
   installOverview: (id) => request(`/projects/${id}/installations`),
-  installDetails: (id, vm, sw, reveal = false) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}${reveal ? '?reveal=1' : ''}`),
+  installDetails: (id, vm, sw, reveal = false) => {
+    const path = `/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}${reveal ? '?reveal=1' : ''}`;
+    // Reveal is an explicit live read with passwords; never keep it in the browser cache.
+    return reveal ? request(path) : cachedDetail(`detail:${id}:${vm}:${sw}`, () => request(path));
+  },
+  clearInstallCache: (id, vm = null) => {
+    const prefix = `detail:${id}:${vm === null ? '' : `${vm}:`}`;
+    for (const key of detailMemo.keys()) if (key.startsWith(prefix)) detailMemo.delete(key);
+  },
   prepareInstall: (id, vm, sw, values) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}`, { method: 'POST', body: JSON.stringify({ values }) }),
   startKerberos: (id, payload) => request(`/projects/${id}/kerberos`, { method: 'POST', body: JSON.stringify(payload) }),
   getKerberos: (id) => request(`/projects/${id}/kerberos`),

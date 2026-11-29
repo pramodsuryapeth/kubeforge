@@ -25,6 +25,18 @@ const DESTRUCTIVE_COMMAND_PATTERNS = [
   /\bRemove-Item\s+.+\s+-Recurse\s+.+\\\s*$/i,
 ];
 
+/** Destructive actions never qualify for auto-apply, even with an opt-in project flag. */
+function isHardBlocked(diagnosis) {
+  const plan = Array.isArray(diagnosis && diagnosis.remediation_plan) ? diagnosis.remediation_plan : [];
+  if (plan.some((step) => step && ALWAYS_RISKY_ACTIONS.has(step.action))) return true;
+  return plan.some((step) => (
+    step
+    && typeof step.command === 'string'
+    && step.command.trim()
+    && DESTRUCTIVE_COMMAND_PATTERNS.some((pattern) => pattern.test(step.command))
+  ));
+}
+
 function evaluateSafety(diagnosis) {
   const plan = Array.isArray(diagnosis && diagnosis.remediation_plan) ? diagnosis.remediation_plan : [];
   const executable = plan.filter((step) => step && typeof step.command === 'string' && step.command.trim());
@@ -71,4 +83,4 @@ function evaluateSafety(diagnosis) {
   };
 }
 
-module.exports = { evaluateSafety, ALWAYS_RISKY_ACTIONS, MIN_AUTO_CONFIDENCE, DESTRUCTIVE_COMMAND_PATTERNS };
+module.exports = { evaluateSafety, isHardBlocked, ALWAYS_RISKY_ACTIONS, MIN_AUTO_CONFIDENCE, DESTRUCTIVE_COMMAND_PATTERNS };

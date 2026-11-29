@@ -135,11 +135,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert(execSync('ls /opt/kubeforge/docker /opt/kubeforge/docker/config').toString().includes('worker-config.json.enc'));
   console.log('ok: Docker prepared; encrypted config on the host');
 
+  // The detail record is saved immediately after prepare — no Check Connection needed.
+  const preparedDetail = await (await fetch(`${base}/projects/p1/vms/w1/installations/docker`)).json();
+  assert(preparedDetail.config && preparedDetail.config.docker.install === true, JSON.stringify(preparedDetail));
+  console.log('ok: prepare saves the host detail record immediately');
+
+  // Projects saved by an older code version can have the card but no detail record.
+  delete project.hostStatus.w1.details.docker;
+  const healed = await (await fetch(`${base}/projects/p1/vms/w1/installations/docker`)).json();
+  assert(healed.config && healed.config.docker.install === true, JSON.stringify(healed));
+  assert(project.hostStatus.w1.details.docker, 'legacy snapshot should be healed');
+  console.log('ok: a legacy snapshot heals its missing detail on first open');
+
   // Check Connection is the only trigger that reads the host; it saves the snapshot on the project.
   const cev1 = await sse(`${base}/projects/p1/connection/check/stream?hosts=w1`);
   assert(cev1.at(-1).type === 'done' && cev1.at(-1).project.hostStatus.w1.installations.some((i) => i.software === 'docker'), JSON.stringify(cev1));
   assert.strictEqual(cev1.at(-1).project.hostStatus.w1.reachable, true);
   console.log('ok: Check Connection saved the host snapshot on the project');
+
+  // Cached check is an opt-in fast path: no host session, same saved snapshot.
+  const cevCached = await sse(`${base}/projects/p1/connection/check/stream?hosts=w1&cached=1`);
+  assert(cevCached.at(-1).type === 'done' && cevCached.at(-1).project.hostStatus.w1.installations.some((i) => i.software === 'docker'), JSON.stringify(cevCached));
+  assert(cevCached.some((e) => e.type === 'log' && /CACHED/.test(e.entry.output)), JSON.stringify(cevCached));
+  console.log('ok: cached Check Connection reuses the saved snapshot');
 
   // details now come from the saved snapshot, not from a fresh host call
   const det = await (await fetch(`${base}/projects/p1/vms/w1/installations/docker`)).json();
@@ -167,17 +185,38 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert(uev.some((e) => e.type === 'error' && /completed/.test(e.message)), JSON.stringify(uev));
   console.log('ok: uninstall refused for a prepared (not completed) install');
 
-  // A completed Docker install can be uninstalled with its matching script, even though
-  // the uninstaller deletes its own state directory while the runner is still active.
+  // A failed uninstall must leave the card in place with a retry action, not hide it.
   const metaPath = '/opt/kubeforge/docker/meta.json';
   const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
   fs.writeFileSync(metaPath, JSON.stringify({ ...meta, state: 'completed' }, null, 2));
+  fs.writeFileSync('/tmp/kf-route-uninstall-fail-once', '1');
+  uev = await sse(`${base}/projects/p1/vms/w1/installations/docker/uninstall`);
+  assert(uev.at(-1).type === 'done' && uev.at(-1).result.state === 'failed', JSON.stringify(uev));
+  assert(/Uninstall failed/.test(uev.at(-1).result.message), JSON.stringify(uev.at(-1)));
+  const afterFail = await (await fetch(`${base}/projects/p1/vms/w1/installations`)).json();
+  const retryCard = afterFail.installations.find((i) => i.software === 'docker');
+  assert(retryCard && retryCard.meta.state === 'completed' && retryCard.meta.uninstallFailed === true, JSON.stringify(retryCard));
+  assert(fs.existsSync(metaPath), 'failed uninstall kept the install record on the host');
+  console.log('ok: failed uninstall keeps the card and marks it for retry');
+
+  // A completed Docker install can be uninstalled with its matching script, even though
+  // the uninstaller deletes its own state directory while the runner is still active.
   fs.rmSync('/tmp/kf-route-uninstall-marker', { force: true });
+  // Leave the state in place from the script's point of view: the backend must delete
+  // only this software's scripts and JSON state after a successful uninstall.
+  fs.writeFileSync('/tmp/kf-route-uninstall-keep-state', '1');
   uev = await sse(`${base}/projects/p1/vms/w1/installations/docker/uninstall`);
   assert(uev.at(-1).type === 'done' && uev.at(-1).result.state === 'uninstalled', JSON.stringify(uev));
   assert(fs.readFileSync('/tmp/kf-route-uninstall-marker', 'utf8').includes('uninstall config:'));
-  assert(!fs.existsSync(metaPath));
-  console.log('ok: matching uninstaller ran for a completed install');
+  assert(!fs.existsSync(metaPath), 'meta.json removed');
+  assert(!fs.existsSync('/opt/kubeforge/docker/script/DockerInstallation.sh'), 'install script removed');
+  assert(!fs.existsSync('/opt/kubeforge/docker/script/DockerUninstall.sh'), 'uninstall script removed');
+  assert(!fs.existsSync('/opt/kubeforge/docker/config'), 'config JSON removed');
+  assert(!fs.existsSync('/opt/kubeforge/docker'), 'software state root removed');
+  fs.rmSync('/tmp/kf-route-uninstall-keep-state', { force: true });
+  const afterSuccess = await (await fetch(`${base}/projects/p1/vms/w1/installations`)).json();
+  assert(!afterSuccess.installations.some((i) => i.software === 'docker'), 'successful retry removes the card');
+  console.log('ok: second uninstall removes the card and all of that software\'s scripts/JSON state');
 
   // ---- Kerberos
   // Role selection must drive the DC dropdown: a Worker host cannot be the DC.
@@ -216,6 +255,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     state = (row.installations.find((x) => x.software === 'kerberos') || {}).meta?.state || '';
   }
   assert.strictEqual(state, 'completed');
+  // The DC-triggered run saved a real detail record, not just a state patch.
+  const wdSaved = await (await fetch(`${base}/projects/p1/vms/w1/installations/kerberos`)).json();
+  assert(wdSaved.status && wdSaved.history.some((h) => h.type === 'completed'), JSON.stringify(wdSaved));
+  console.log('ok: worker run saved the detail record in the snapshot');
   // reveal=1 is the explicit live read; ordinary details stay on the saved snapshot.
   const wd = await (await fetch(`${base}/projects/p1/vms/w1/installations/kerberos?reveal=1`)).json();
   assert(wd.status && wd.status.status === 'READY_FOR_BACKEND_EXECUTION' && wd.history.some((h) => h.type === 'completed'));

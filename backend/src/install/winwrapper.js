@@ -6,15 +6,29 @@
  *   4. deletes the temp config, writes status\runner.json {exit_code,...}, and unregisters its own task.
  * Needs .NET Framework 4.7.2+ (Windows Server 2019+), which Rfc2898DeriveBytes with SHA-256 requires.
  */
-const os = require('os');
-const path = require('path');
 const { psq } = require('./winrm');
 
-/** Uninstallers delete their own state root, so their runner keeps status/log outside it. */
-const uninstallPaths = (id) => ({
-  logFile: path.join(os.tmpdir(), `kf-${id}-uninstall.log`),
-  statusFile: path.join(os.tmpdir(), `kf-${id}-uninstall-runner.json`),
-});
+/**
+ * Uninstallers delete their own state root, so their runner keeps status/log outside it.
+ *
+ * These are PowerShell EXPRESSIONS resolved on the Windows host, not Node-side paths.
+ * Do NOT use $env:TEMP here: the SYSTEM scheduled task and the WinRM user have different
+ * TEMP folders, so the poll would watch a file the runner never writes ("task ended
+ * without reporting a result"). Use a fixed sibling of the state root, created and ACL'd
+ * for both SYSTEM and Administrators by drivers.ensureDirs().
+ */
+const uninstallPaths = (id, root) => {
+  // Every nested Join-Path MUST be parenthesised. Without them PowerShell sees
+  // `Join-Path Join-Path (...) 'name'` and errors with "positional parameter cannot
+  // be found that accepts argument ...".
+  const parentExpr = root ? `(Split-Path -Parent ${psq(root)})` : `(Join-Path $env:ProgramData ${psq('KubeForge')})`;
+  const dirExpr = `(Join-Path ${parentExpr} ${psq(`kf-${id}-runner`)})`;
+  return {
+    dirExpr,
+    logExpr: `(Join-Path ${dirExpr} ${psq(`kf-${id}-uninstall.log`)})`,
+    statusExpr: `(Join-Path ${dirExpr} ${psq(`kf-${id}-uninstall-runner.json`)})`,
+  };
+};
 
 const DECRYPT = `
   $encFile = Join-Path (Join-Path $ROOT 'config') 'worker-config.json.enc'
@@ -34,11 +48,13 @@ const DECRYPT = `
 /** args: array of strings; '@cfg' becomes the decrypted config path, '@env:NAME' becomes $env:NAME (keeps secrets off the command line). */
 function winRunnerScript(id, root, entry, args, exe = 'powershell.exe') {
   const argv = args.map((a) => (a === '@cfg' ? '$cfg' : /^@env:[A-Za-z_][A-Za-z0-9_]*$/.test(a) ? `$env:${a.slice(5)}` : psq(a))).join(', ');
-  const up = entry.uninstall ? uninstallPaths(id) : null;
+  const up = entry.uninstall ? uninstallPaths(id, root) : null;
   return `$ErrorActionPreference = 'Stop'
 $ROOT = ${psq(root)}
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$logFile = ${up ? psq(up.logFile) : "Join-Path (Join-Path $ROOT 'logs') 'kf-run.log'"}
+$logFile = ${up ? up.logExpr : "Join-Path (Join-Path $ROOT 'logs') 'kf-run.log'"}
+$logDir = Split-Path -Parent $logFile
+if($logDir -and -not (Test-Path -LiteralPath $logDir)){ [IO.Directory]::CreateDirectory($logDir) | Out-Null }
 function Log([string]$m) { [IO.File]::AppendAllText($logFile, $m + [Environment]::NewLine, $utf8) }
 $started = (Get-Date).ToUniversalTime().ToString('o')
 $rc = 1
@@ -64,7 +80,7 @@ ${entry.noDecrypt ? '' : DECRYPT}
 } finally {
   if ($cfg) { Remove-Item -LiteralPath $cfg -Force -ErrorAction SilentlyContinue }
   $runner = '{"exit_code":' + $rc + ',"started_at":"' + $started + '","finished_at":"' + (Get-Date).ToUniversalTime().ToString('o') + '","script":' + (ConvertTo-Json ${psq(entry.script)}) + '}'
-  [IO.File]::WriteAllText(${up ? psq(up.statusFile) : "(Join-Path (Join-Path $ROOT 'status') 'runner.json')"}, $runner, $utf8)
+  [IO.File]::WriteAllText(${up ? up.statusExpr : "(Join-Path (Join-Path $ROOT 'status') 'runner.json')"}, $runner, $utf8)
   try { Unregister-ScheduledTask -TaskName ${psq(`KubeForge-${id}`)} -Confirm:$false -ErrorAction Stop } catch { }
 }
 exit $rc

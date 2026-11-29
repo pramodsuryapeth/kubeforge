@@ -185,13 +185,17 @@ function workerReady(project, ip) {
   setImmediate(() => {
     installer.run(project, w.name, 'kerberos', () => {})
       .then(async (result) => {
-        // The DC triggered this run; save its outcome in the same project-scoped snapshot the UI reads.
-        hostStatus.update(project, w.name, 'kerberos', {
+        // The DC triggered this run; save its outcome and the fresh detail record in the
+        // same project-scoped snapshot the UI reads.
+        let details = null;
+        try { details = await installer.details(project, w.name, 'kerberos'); } catch { /* keep the state */ }
+        await hostStatus.update(project, w.name, 'kerberos', {
           meta: {
             state: result.state,
             lastError: result.state === 'completed' ? null : result.message,
             ...(result.state === 'completed' ? { completedAt: new Date().toISOString() } : {}),
           },
+          details,
         });
         await project.save();
       })

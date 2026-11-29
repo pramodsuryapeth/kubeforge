@@ -291,6 +291,15 @@ def diagnose(
     # The optional local model may only recombine retrieved steps. If it is
     # unavailable or returns anything unsafe, the deterministic result above
     # is returned unchanged.
+    #
+    # A manual-only deterministic match must STAY manual. Otherwise the model
+    # can bolt an executable step from a lower-ranked playbook onto it — e.g.
+    # "unblock script" for a port that is genuinely held by another service.
+    # Port conflicts, certificate expiries and similar cases are deliberately
+    # manual: acting on them automatically can break a dependent service.
+    if not any(step.get("command") for step in result["remediation_plan"] if isinstance(step, dict)):
+        return result
+
     raw_plan = local_model.plan({
         "os": os,
         "issue_key": preferred_id,
