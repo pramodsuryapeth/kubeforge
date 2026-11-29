@@ -31,7 +31,7 @@ This is the product manual for **version 2.2**. A hosted, searchable copy is liv
 19. [Reachability and VM callbacks](#19-reachability-and-vm-callbacks)
 20. [Install settings examples](#20-install-settings-examples)
 21. [Screenshot index](#21-screenshot-index)
-22. [What changed in 2.2](#22-what-changed-in-22)
+22. [Platform capabilities](#22-platform-capabilities)
 23. [Troubleshooting](#23-troubleshooting)
 24. [FAQ](#24-faq)
 25. [Glossary](#25-glossary)
@@ -344,7 +344,7 @@ Install cards and Details show the failure, matched pattern and confidence, prop
 | `delete_data`, `wipe_etcd`, `reboot_host`, destructive patterns | Always pause, even if a project enables **Fully automatic**. |
 | Manual-review note with a deterministic backend playbook | Safe, allow-listed commands auto-apply at sufficient confidence; destructive playbooks show the exact commands and apply after one explicit approval. |
 | External-only case (VM size, credentials, CIDRs, firewalls, console changes) | Shows a no-command confirmation card. Confirming re-runs backend verification; the browser never supplies a command. |
-| NGINX already installed | Terminal stop: no AI loop, no port prompt, no takeover. |
+| Already installed software | KubeForge reports the existing installation and makes no changes. |
 | Port conflict on a free port | Two explicit choices only (see below); nothing is killed or changed automatically. |
 
 A port conflict is deliberately a user decision. When the target software is not installed but its port is in use, the drawer shows the exact PID, process name and command line. Choose a different free port (KubeForge patches the encrypted config and re-runs the install), or explicitly confirm that KubeForge should stop that process and keep the port. KubeForge re-checks the holder immediately before stopping it, refuses protected system/remote-access processes, and records every command it ran.
@@ -431,7 +431,7 @@ Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /d
 
 ### D — Recover from a port conflict
 
-1. Open the install card. KubeForge AI reports `inst-port-in-use` and shows the inspected PID, process name and command line.
+1. Open the install card. KubeForge reports that the selected port is in use and shows the inspected owner.
 2. Pick **Change port** and enter a free port. KubeForge updates the encrypted config, re-prepares the artifacts and re-runs the install — or pick **Use the same port** and explicitly confirm that KubeForge should stop the process.
 3. On takeover, KubeForge re-inspects the port first and aborts if the holder changed. Protected system, remote-access and KubeForge processes are refused.
 4. Confirm only when you accept the exact commands shown. KubeForge never picks a port or kills a process on its own.
@@ -507,28 +507,20 @@ Every image below is supplied from the real KubeForge interface and copied byte-
 
 ---
 
-## 22. What changed in 2.2
+## 22. Platform capabilities
 
-| Area | Improvement |
+| Area | Capability |
 | --- | --- |
-| AI | One repair harness for Kubernetes, Kerberos and software installs. |
-| AI | Local retrieval, verified cases, optional Ollama planner, deterministic fallback. |
-| Safety | Low/medium auto-apply; high risk shows the exact command; destructive always pauses. |
-| UI | AI solution and exact applied commands visible on install cards and in Details. |
-| Windows | Docker bootstrap patched for SYSTEM so `0x80070534` no longer occurs. |
-| Windows | Docker config written at `C:\ProgramData\KubeForge\docker\config.json`. |
-| Runners | Scripts, wrappers and config re-sync before each run; dummy callback removed. |
-| Hosts | Parallel, cached, project-scoped snapshots with action invalidation. |
-| Uninstall | Failed uninstall is retryable; success cleans only that software's KubeForge files. |
-| Kubernetes | Validated 15 method × CNI combinations with correct health checks. |
-| Network | Dev Tunnel `PUBLIC_BASE_URL` for VM callbacks. |
-| Port conflicts | Two explicit choices: change the port, or confirm stopping the exact inspected PID after a fresh re-check. No autonomous kill or port change. |
-| Manual cases | Fixed backend playbooks (MariaDB, services, CNI, disk cleanup and more) replace untrusted AI "manual" notes; destructive ones need one approval. |
-| External cases | No-command confirmation cards re-run verification after you make a VM/Vault/network change yourself. |
-| Install detail | Exact commands KubeForge ran, with exit codes and retry result, visible in the drawer and in `solution.json`. |
-| Already installed | NGINX stops terminally instead of being treated as a port conflict. |
-
-Validation gaps: PowerShell 7 is unavailable in the Linux development environment so `npm run test:windows` could not run here. A pulled-model smoke test, a full Kubespray cluster run and the final real-VM Docker outcome still need independent confirmation.
+| Projects | Kubernetes, Kerberos and Software workspaces with role-based hosts. |
+| Kubernetes | RKE2, kubeadm and Kubespray with five CNI options and post-setup verification. |
+| Kerberos | Windows domain controller promotion and Linux worker preparation with callbacks through `PUBLIC_BASE_URL`. |
+| Software | Install, inspect and uninstall a catalog of server products on Linux or Windows. |
+| Vault | Encrypted credentials referenced by hosts; secrets are never shown after saving. |
+| Connection | Bounded-parallel live checks saved as a project snapshot; page loads read the snapshot. |
+| AI | Local retrieval, verified outcomes and an optional local planner with deterministic fallback. |
+| Safety | Automatic low/medium fixes; approval for high-risk, destructive and port decisions. |
+| Details | Diagnosis, matched pattern, executed commands and results shown in the host drawer and kept on the host. |
+| Lifecycle | Retryable uninstall, cleanup scoped to one product, and rollback where an inverse is recorded. |
 
 ---
 

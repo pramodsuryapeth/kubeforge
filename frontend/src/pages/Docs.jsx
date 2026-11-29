@@ -887,7 +887,7 @@ export default function Docs({ publicView = false }) {
                 </Note>
                 <CodeBlock label="Software form examples" code={"Tomcat    10.1.34 · Java 17 · port 8081\nPostgreSQL appdb / appuser · port 5433\nNGINX      site1 · port 8085 · /var/www/site1\nHarbor     registry.example.com · /data/harbor"} />
                 <Disclosure title="Catalog availability and prerequisites">
-                  Tomcat, PostgreSQL, NGINX and Docker support Linux and Windows. WildFly, MySQL and Harbor are Linux-only in this release; IIS is Windows-only. Windows Docker writes its config to <Code>C:\ProgramData\KubeForge\docker\config.json</Code> and patches the Microsoft bootstrap task for SYSTEM runs. Harbor needs 2 CPU, 4 GB RAM and 40 GB free disk. MySQL rejects MariaDB conflicts. NGINX stops immediately when it is already installed or present on the VM: KubeForge reports the existing installation and makes no changes instead of treating it as a port conflict. If nothing is installed but the chosen port is already in use, KubeForge AI shows the exact PID/process using it and asks you to choose: enter a different free port, or keep the current port and explicitly confirm that KubeForge should stop that process and continue. It re-checks the PID immediately before stopping it, refuses protected system/remote-access processes, and records every command it ran. KubeForge never kills a process or changes a port without your choice. For other failures where KubeForge AI returns a manual-review note, a deterministic KubeForge playbook runs the safe inspection/fix commands on the host after one explicit approval; cases outside the host (VM size, Vault credentials, CIDRs, firewalls) are verified again after you confirm the external change. The browser never asks you to copy or run a shell command. The Kerberos worker entry is special and only appears in Kerberos projects.
+                  Tomcat, PostgreSQL, NGINX and Docker support Linux and Windows. WildFly, MySQL and Harbor are Linux-only; IIS is Windows-only. Harbor needs 2 CPU, 4 GB RAM and 40 GB free disk. Installs use the elevated rights of the selected Vault credential. When a chosen port is already in use, KubeForge presents the decision to you instead of acting automatically. Manual-review diagnoses are handled by fixed backend playbooks, and changes outside the host are confirmed then re-verified. The browser never asks you to copy or run a shell command. The Kerberos worker entry is special and only appears in Kerberos projects.
                 </Disclosure>
               </Section>
 
@@ -1331,33 +1331,22 @@ export default function Docs({ publicView = false }) {
                 />
               </Section>
 
-              <Section id="whats-new" eyebrow="Release notes" title="What changed in version 2.2">
-                <p>These are the improvements in the current build. They are already active in this deployment; no extra switch is needed except where noted.</p>
+              <Section id="whats-new" eyebrow="Overview" title="Platform capabilities">
+                <p>These are the capabilities available across all project types.</p>
                 <DataTable
-                  headers={['Area', 'Improvement', 'What you see']}
+                  headers={['Area', 'Capability', 'What you see']}
                   rows={[
-                    ['AI', 'One repair harness for Kubernetes, Kerberos and software installs.', 'The same investigate → evidence → diagnose → fix → verify → feedback flow everywhere.'],
-                    ['AI', 'Local retrieval, verified cases and optional Ollama planner.', 'No cloud LLM; deterministic fallback when the local model is unavailable.'],
-                    ['Safety', 'Low and medium risk auto-apply; high risk shows the exact command.', 'Destructive actions always pause, even in fully automatic projects.'],
-                    ['UI', 'AI solution details on install cards and in Details.', 'Diagnosis, confidence, proposed plan, applied commands, exit codes and retry result.'],
-                    ['Windows', 'Docker bootstrap patched for SYSTEM runs.', 'No SID 0x80070534 failure from Microsoft’s AtLogOn scheduled task.'],
-                    ['Windows', 'Config written at the exact expected path.', 'C:\\ProgramData\\KubeForge\\docker\\config.json plus the conventional config file.'],
-                    ['Runners', 'VM scripts re-sync before each run.', 'Stale scripts and the removed dummy callback endpoint cannot survive an upgrade.'],
-                    ['Hosts', 'Parallel, cached project-scoped snapshots.', 'Faster Check Connection without host reads when you only open a page.'],
-                    ['Uninstall', 'Retry after a failed uninstall; precise state cleanup.', 'The card stays actionable and only that software’s KubeForge files are removed.'],
-                    ['Kubernetes', 'Validated 15 method × CNI combinations.', 'Correct plugin, namespace, health check and explicit first log line.'],
-                    ['Network', 'Dev Tunnel callback URL.', 'Kerberos DC and workers can reach the backend from outside the LAN.'],
-                    ['Port conflicts', 'Two explicit choices on Windows and Linux.', 'Change port (encrypted config is patched and the install re-runs), or confirm stopping the exact inspected PID after a fresh re-check.'],
-                    ['Manual cases', 'Deterministic backend playbooks for AI manual-review notes.', 'Safe playbooks auto-apply; destructive playbooks show exact commands and wait for one approval.'],
-                    ['External cases', 'No-command confirmation for changes outside the host.', 'VM size, credentials, CIDRs and console changes are re-verified after you confirm them.'],
-                    ['Already installed', 'NGINX already-installed is a terminal stop.', 'No AI loop, no port prompt and no takeover for an existing installation.'],
-                    ['Install detail', 'Exact executed commands with exit codes.', 'Shown in the drawer and kept on the VM in solution.json.'],
+                    ['Projects', 'Kubernetes, Kerberos and Software workspaces.', 'Role-based hosts, project-scoped records and dedicated workflow pages.'],
+                    ['Kubernetes', 'RKE2, kubeadm and Kubespray with five CNI options.', 'Validated method/CNI pair, streamed output and post-setup checks.'],
+                    ['Kerberos', 'Windows DC promotion and Linux worker preparation.', 'Creation-time domain settings, callbacks and Awaiting Reboot state.'],
+                    ['Software', 'Install, inspect and uninstall a catalog of products.', 'Host drawer with ports, accounts, status and install history.'],
+                    ['Vault', 'Encrypted credentials referenced by hosts.', 'Reference names and usernames only; secrets are never shown after saving.'],
+                    ['Connection', 'Bounded-parallel live checks saved as a snapshot.', 'Page loads read saved state instead of contacting hosts.'],
+                    ['AI', 'Local retrieval with verified outcomes and an optional planner.', 'Diagnosis, matched pattern and confidence shown on install cards.'],
+                    ['Safety', 'Automatic low/medium fixes; approval for high-risk changes.', 'Exact commands displayed before execution and kept on the host.'],
+                    ['Lifecycle', 'Retryable uninstall and scoped cleanup.', "Only the affected product's KubeForge files are removed."],
                   ]}
                 />
-                <CodeBlock label="Manual Windows Docker command" code={'powershell.exe -ExecutionPolicy Bypass -File "C:\\ProgramData\\KubeForge\\docker\\script\\DockerInstallation.ps1" -ConfigPath "C:\\ProgramData\\KubeForge\\docker\\config.json" -Base "C:\\ProgramData\\KubeForge\\docker"'} />
-                <Note tone="warn" title="Known validation gaps">
-                  PowerShell 7 is not available in the Linux development environment, so <Code>npm run test:windows</Code> could not run here. A pulled-model smoke test, a full Kubespray cluster run and the final real-VM Docker outcome still need independent confirmation.
-                </Note>
               </Section>
 
               <Section id="troubleshooting" eyebrow="Help" title="Troubleshooting">
