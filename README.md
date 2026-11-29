@@ -90,7 +90,7 @@ The browser only sends decisions. All commands are executed by the backend using
 - Linux hosts: SSH reachable from the backend, with sudo for key-based users.
 - Windows hosts: WinRM HTTPS on 5986 and a local administrator account.
 - Network access from the backend to host SSH/WinRM ports. KubeForge does not change firewall rules.
-- Optional: a writable Kubespray checkout if you select the Kubespray provisioning method.
+- Kubespray is downloaded automatically by the Compose `kubespray-init` service; no local checkout is needed. For a local (non-Compose) backend, clone Kubespray yourself and point `KUBESPRAY_PATH` at it.
 
 ### Docker Compose
 
@@ -101,6 +101,8 @@ openssl rand -hex 32
 docker compose up -d --build
 # Open http://localhost:8080
 ```
+
+On first start the one-shot `kubespray-init` container clones a pinned Kubespray release into the `kubespray-data` volume and mounts it at `/kubespray` in the backend. `KUBESPRAY_PATH=/kubespray` is already set in `.env.example`, so Kubespray provisioning works straight after a clone. Pin a different release with `KUBESPRAY_VERSION` (default `v2.26.0`).
 
 ### Local development
 
@@ -152,7 +154,7 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY` and, for Kerberos, `PUBLIC_BASE_U
 | `LOCAL_EMBEDDINGS_ENABLED`, `LOCAL_EMBEDDINGS_MODEL` | Optional semantic reranking. |
 | `CASES_ENABLED`, `MAX_CASES` | Verified-outcome learning and its cap. |
 | `AI_TIMEOUT_MS` | Backend timeout for the AI service. |
-| `KUBESPRAY_PATH` | Absolute path to a Kubespray checkout when using that method. |
+| `KUBESPRAY_PATH` | Path to the Kubespray checkout used by that method. Defaults to `/kubespray` (the Compose-mounted volume). |
 | `KF_HOST_SNAPSHOT_TTL_MS`, `KF_HOST_SNAPSHOT_PARALLEL` | Snapshot freshness window and parallel host reads. |
 
 ---
