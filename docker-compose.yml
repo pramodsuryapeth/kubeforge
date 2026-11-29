@@ -83,7 +83,7 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     # Run as one list element: Compose truncates string commands that contain ';'.
     command:
-      - 'set -eu; apk add --no-cache git >/dev/null; if [ ! -f /kubespray/cluster.yml ]; then echo "Downloading Kubespray $${KUBESPRAY_VERSION} ..."; git clone --depth 1 --branch "$${KUBESPRAY_VERSION}" https://github.com/kubernetes-sigs/kubespray.git /kubespray; else echo "Kubespray already present in the volume; skipping clone"; fi; if [ ! -f /kubespray/_deps/.kf-ready ]; then echo "Installing Kubespray Python requirements ..."; pip install --no-cache-dir --target /kubespray/_deps -r /kubespray/requirements.txt; touch /kubespray/_deps/.kf-ready; else echo "Kubespray Python requirements already installed"; fi; echo "Kubespray ready at /kubespray"'
+      - 'set -eu; apk add --no-cache git >/dev/null; if [ ! -f /kubespray/cluster.yml ]; then echo "Downloading Kubespray $${KUBESPRAY_VERSION} ..."; git clone --depth 1 --branch "$${KUBESPRAY_VERSION}" https://github.com/kubernetes-sigs/kubespray.git /kubespray; else echo "Kubespray already present in the volume; skipping clone"; fi; if [ ! -f /kubespray/_deps/.kf-ready ]; then echo "Installing Kubespray Python requirements ..."; if pip install --no-cache-dir --timeout 120 --retries 5 --target /kubespray/_deps -r /kubespray/requirements.txt; then touch /kubespray/_deps/.kf-ready; else echo "WARNING: PyPI install timed out; using the packages baked into the backend image"; rm -rf /kubespray/_deps; fi; else echo "Kubespray Python requirements already installed"; fi; echo "Kubespray ready at /kubespray"'
 
   backend:
     build: ./backend
