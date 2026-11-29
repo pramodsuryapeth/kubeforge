@@ -1,7 +1,12 @@
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 10000);
 
+const flag = (name, fallback) => String(process.env[name] ?? fallback).trim().toLowerCase() === 'true';
+const DYNAMIC_INVESTIGATION_ENABLED = flag('DYNAMIC_INVESTIGATION_ENABLED', 'true');
+const DYNAMIC_APPLY_ENABLED = flag('DYNAMIC_APPLY_ENABLED', 'true');
+
 const asText = (value, limit = 2000) => String(value === undefined || value === null ? '' : value).slice(0, limit);
+const { validProbeCommands } = require('./dynamicAiGuard');
 
 function cleanEvidence(evidence) {
   if (!Array.isArray(evidence)) return [];
@@ -20,12 +25,40 @@ function cleanPlan(plan) {
     description: asText(s.description, 500),
     command: s.command ? asText(s.command, 4000) : null,
     rollback: s.rollback ? asText(s.rollback, 4000) : null,
+    dynamic: s.dynamic === true,
   }));
 }
 
 const cleanList = (value, limit = 10) => (
   Array.isArray(value) ? value.slice(0, limit).map((v) => asText(v, 200)) : []
 );
+
+function cleanReasoning(value) {
+  if (!value || typeof value !== 'object') return null;
+  const adjustment = Number(value.confidence_adjustment);
+  return {
+    mode: asText(value.mode, 40) || 'bounded-high-level',
+    selected: value.selected ? asText(value.selected, 200) : null,
+    hypotheses: Array.isArray(value.hypotheses) ? value.hypotheses.slice(0, 4).map((item) => ({
+      id: asText(item && item.id, 200),
+      title: asText(item && item.title, 200),
+      score: Number.isFinite(Number(item && item.score)) ? Number(item.score) : 0,
+      risk_level: ['low', 'medium', 'high'].includes(item && item.risk_level) ? item.risk_level : 'medium',
+      status: asText(item && item.status, 40) || 'alternative',
+      support: cleanList(item && item.support, 3),
+    })) : [],
+    evidence_gaps: cleanList(value.evidence_gaps, 5),
+    checks: cleanList(value.checks, 6),
+    trace: asText(value.trace, 1200),
+    needs_more_evidence: Boolean(value.needs_more_evidence),
+    confidence_adjustment: Number.isFinite(adjustment) ? Math.max(-0.15, Math.min(0.05, adjustment)) : 0,
+    model_review: value.model_review && typeof value.model_review === 'object' ? {
+      preferred: value.model_review.preferred ? asText(value.model_review.preferred, 200) : null,
+      notes: asText(value.model_review.notes, 500),
+      accepted: Boolean(value.model_review.accepted),
+    } : null,
+  };
+}
 
 /**
  * Sends issue metadata + fresh evidence to KubeForge AI and returns the
@@ -76,6 +109,7 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
         failure_signatures: cleanList(signatures, 8),
         evidence: cleanEvidence(evidence),
         context,
+        dynamic_apply: DYNAMIC_APPLY_ENABLED,
       }),
     });
 
@@ -90,8 +124,9 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
     if (!data || typeof data !== 'object') throw new Error('AI service returned an invalid response');
 
     const confidence = Number(data.confidence);
+    // Explicit allow-list: unknown fields from the AI service never reach the
+    // repair harness, and the host OS is carried for context-bound validation.
     return {
-      ...data,
       root_cause: asText(data.root_cause, 1000),
       explanation: asText(data.explanation, 2000),
       remediation_plan: cleanPlan(data.remediation_plan),
@@ -106,6 +141,8 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
       planner_note: asText(data.planner_note, 300),
       abstained: Boolean(data.abstained),
       case_matches: cleanList(data.case_matches, 10),
+      os: context.os,
+      ...(Object.prototype.hasOwnProperty.call(data, 'reasoning') ? { reasoning: cleanReasoning(data.reasoning) } : {}),
     };
   } catch (err) {
     if (err.name === 'AbortError') {
@@ -115,6 +152,57 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
       err.status = 502;
     }
     throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Asks the optional local SLM for read-only follow-up probes when the first
+ * diagnosis is weak. Best-effort and strictly bounded: a disabled model, a
+ * timeout, or an unsafe proposal falls back to the deterministic catalogue.
+ */
+async function suggestProbes({
+  vmName, os = 'linux', issue, evidence, signatures = [],
+  suggestedIssueKey = null, context = {}, stage = null,
+}) {
+  if (!DYNAMIC_INVESTIGATION_ENABLED) return [];
+  const timeout = Number.isFinite(AI_TIMEOUT_MS) && AI_TIMEOUT_MS > 0 ? AI_TIMEOUT_MS : 10000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(`${AI_SERVICE_URL}/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        vm_name: asText(vmName, 200),
+        os: os === 'windows' ? 'windows' : 'linux',
+        failure_info: asText(
+          [issue && issue.key, issue && issue.label, issue && issue.description].filter(Boolean).join(' — '),
+          2000,
+        ) || 'Unknown failure',
+        issue_key: issue && issue.key ? asText(issue.key, 200) : null,
+        issue_label: issue && issue.label ? asText(issue.label, 200) : null,
+        suggested_issue_key: suggestedIssueKey ? asText(suggestedIssueKey, 200) : null,
+        failure_signatures: cleanList(signatures, 8),
+        evidence: cleanEvidence(evidence),
+        context: {
+          os: os === 'windows' ? 'windows' : 'linux',
+          distro: asText(context.distro, 80),
+          cni: asText(context.cni, 60),
+          method: asText(context.method, 60),
+          stage: asText(stage || context.stage, 60),
+          software: asText(context.software, 80),
+        },
+      }),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return validProbeCommands(data && data.commands, os === 'windows' ? 'windows' : 'linux', 2);
+  } catch (err) {
+    // A probe is an enhancement, never a reason to fail a repair.
+    return [];
   } finally {
     clearTimeout(timer);
   }
@@ -178,4 +266,7 @@ async function reportOutcome({ matchedId, success, case: verifiedCase = null }) 
   return recorded;
 }
 
-module.exports = { diagnose, reportOutcome, AI_SERVICE_URL, AI_TIMEOUT_MS };
+module.exports = {
+  diagnose, suggestProbes, reportOutcome, AI_SERVICE_URL, AI_TIMEOUT_MS,
+  DYNAMIC_INVESTIGATION_ENABLED, DYNAMIC_APPLY_ENABLED,
+};

@@ -1,0 +1,214 @@
+/**
+ * Guard rails for the optional free-form local-SLM path.
+ *
+ * The local model is allowed to WRITE probe and fix commands in this mode, but
+ * its output is untrusted. Nothing here executes anything: this module only
+ * decides whether a proposed command may be handed to the collector (probes)
+ * or to the existing Safety Engine (fixes). A command rejected here always
+ * falls back to the deterministic catalogue/playbook path.
+ *
+ * Validation is allow-list based, not blocked-word based. A command is accepted
+ * only when the whole string matches a known shape, every argument is validated
+ * against a bounded set or path rule, and the command matches the host OS.
+ * Unknown commands wait for a human who sees the exact command.
+ */
+const MAX_PROBE_LENGTH = 240;
+const MAX_FIX_LENGTH = 400;
+
+const UNSAFE_CHARS = /[;&|`><$\\\n\r'"]/;
+const SECRET_MATERIAL = /(-----BEGIN [A-Z ]*PRIVATE KEY-----)|((password|passwd|token|api[_-]?key|secret|access[_-]?key)\s*[=:]\s*['"]?[^\s'"]{6,})/i;
+const SENSITIVE_PATH = /(credential|secret|password|token|\.env\b|\.aws\/|\.kube\/config|shadow|id_rsa|private[_-]?key|admin\.conf|\.key\b|\.pem\b|\.p12\b|\.pfx\b)/i;
+
+const EXPECTED_FIELDS = {
+  plan: new Set(['root_cause', 'explanation', 'steps', 'confidence', 'manual_review']),
+  probe: new Set(['commands', 'confidence']),
+  freeform: new Set(['root_cause', 'explanation', 'steps', 'confidence', 'manual_review']),
+  review: new Set(['preferred_hypothesis_id', 'confidence_delta', 'notes', 'evidence_gaps']),
+};
+
+const ALLOWED_LINUX_SERVICES = new Set([
+  'kubelet', 'containerd', 'docker', 'crio', 'rke2-server', 'rke2-agent',
+  'k3s-server', 'k3s-agent', 'sshd', 'ssh', 'nginx', 'apache2', 'httpd',
+  'chronyd', 'systemd-timesyncd', 'firewalld',
+]);
+const ALLOWED_WINDOWS_SERVICES = new Set([
+  'w3svc', 'iisadmin', 'dns', 'netlogon', 'w32time', 'adws', 'rke2-server', 'nginx',
+]);
+const ALLOWED_LINUX_PACKAGES = new Set([
+  'curl', 'wget', 'jq', 'git', 'socat', 'conntrack', 'ipset', 'ebtables',
+  'ethtool', 'ca-certificates', 'apt-transport-https', 'gnupg', 'python3',
+  'containerd.io', 'docker-ce', 'kubelet', 'kubeadm', 'kubectl',
+]);
+const ALLOWED_WINDOWS_FEATURES = new Set(['ad-domain-services', 'dns', 'rsat-ad-tools', 'iis-webserver']);
+const ALLOWED_MODULES = new Set(['br_netfilter', 'overlay', 'ip_vs', 'nf_conntrack']);
+const ALLOWED_SYSCTLS = new Set([
+  'net.ipv4.ip_forward', 'net.bridge.bridge-nf-call-iptables',
+  'net.bridge.bridge-nf-call-ip6tables', 'vm.swappiness',
+]);
+const ALLOWED_PATH_PREFIXES = [
+  '/etc/kubernetes/', '/etc/cni/', '/var/lib/kubelet/', '/opt/kubeforge/', '/tmp/kubeforge/',
+];
+
+const PATH = '/[A-Za-z0-9_./-]+';
+const K8S_NAME = '[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?';
+const NAMESPACE = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
+const READ_ONLY_LINUX = [
+  /^(?:uname|date|id|uptime|whoami)(?:\s+-[a-z]+)?$/i,
+  /^(?:df|free)\s+-h$/i,
+  /^ip\s+(?:addr|route|link)$/i,
+  /^ss\s+-ltnp$/i,
+  /^netstat\s+-tulpen$/i,
+  new RegExp(`^(?:cat|stat)\\s+${PATH}$`, 'i'),
+  new RegExp(`^head\\s+-n\\s+\\d{1,3}\\s+${PATH}$`, 'i'),
+  new RegExp(`^tail\\s+-n\\s+\\d{1,3}\\s+${PATH}$`, 'i'),
+  new RegExp(`^ls\\s+-la(?:\\s+${PATH})?$`, 'i'),
+  /^ps\s+aux$/i,
+  /^lsof\s+-i\s+:\d{1,5}$/i,
+  /^(?:mount|lsblk)$/i,
+  /^fdisk\s+-l$/i,
+  /^systemctl\s+--failed$/i,
+  /^systemctl\s+(?:status|is-active|is-enabled)\s+[a-z0-9@_.-]+$/i,
+  /^journalctl\s+-u\s+[a-z0-9@_.-]+(?:\s+-n\s+\d{1,3})?$/i,
+  new RegExp(`^kubectl\\s+get\\s+(?:pods|nodes|services|events)(?:\\s+-A|\\s+-n\\s+${NAMESPACE})?(?:\\s+-o\\s+(?:wide|json|yaml))?$`, 'i'),
+  new RegExp(`^kubectl\\s+describe\\s+(?:pod|node|service)\\s+${K8S_NAME}(?:\\s+-n\\s+${NAMESPACE})?$`, 'i'),
+  new RegExp(`^kubectl\\s+logs\\s+${K8S_NAME}(?:\\s+-n\\s+${NAMESPACE})?(?:\\s+--tail=\\d{1,4})?$`, 'i'),
+  /^(?:crictl|docker)\s+(?:ps|images|info)$/i,
+  /^dpkg\s+-l(?:\s+[a-z0-9+._-]+)?$/i,
+  /^rpm\s+-q\s+[a-z0-9+._-]+$/i,
+  /^apt-cache\s+policy\s+[a-z0-9+._-]+$/i,
+  /^(?:timedatectl|chronyc\s+tracking)$/i,
+  /^sysctl\s+[a-z0-9._-]+$/i,
+  new RegExp(`^openssl\\s+x509\\s+-in\\s+${PATH}\\s+-noout\\s+-(?:dates|subject|issuer)$`, 'i'),
+];
+
+const READ_ONLY_WINDOWS = [
+  /^Get-(?:NetTCPConnection|Process|Service|ComputerInfo|Date|ExecutionPolicy)(?:\s+-[A-Za-z]+\s+[A-Za-z0-9_.:-]+)*$/i,
+  /^Test-(?:NetConnection|Path|NetworkConnection|NetworkPath)(?:\s+-[A-Za-z]+\s+[A-Za-z0-9_.:\\/-]+)*$/i,
+  /^(?:whoami|\$PSVersionTable)$/i,
+];
+
+function asCommand(value, limit) {
+  const text = String(value === undefined || value === null ? '' : value).trim();
+  return text && text.length <= limit ? text : '';
+}
+
+function containsSecretMaterial(command) {
+  return SECRET_MATERIAL.test(String(command || ''));
+}
+
+function commonChecks(text, limit) {
+  return Boolean(
+    text
+    && text.length <= limit
+    && !UNSAFE_CHARS.test(text)
+    && !SECRET_MATERIAL.test(text)
+    && !SENSITIVE_PATH.test(text)
+    && !/\.\.\/|~\//.test(text),
+  );
+}
+
+function allowedPath(path) {
+  const text = String(path || '');
+  return (
+    text.length <= 200
+    && !text.includes('..')
+    && new RegExp(`^${PATH}$`).test(text)
+    && ALLOWED_PATH_PREFIXES.some((prefix) => text.startsWith(prefix))
+  );
+}
+
+/** Rejects model JSON with fields outside the published contract. */
+function validateModelShape(value, kind) {
+  const expected = EXPECTED_FIELDS[kind];
+  if (!expected || !value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.keys(value).every((key) => expected.has(key));
+}
+
+/** Only read-only, bounded, non-chained commands may be collected as probes. */
+function isReadOnlyCommand(command, os = 'linux') {
+  const text = asCommand(command, MAX_PROBE_LENGTH);
+  if (!commonChecks(text, MAX_PROBE_LENGTH)) return false;
+  const windows = String(os).toLowerCase() === 'windows';
+  const patterns = windows ? READ_ONLY_WINDOWS : READ_ONLY_LINUX;
+  if (!patterns.some((pattern) => pattern.test(text))) return false;
+  if (!windows) {
+    for (const match of text.matchAll(/\/[A-Za-z0-9_./-]+/g)) {
+      if (!allowedPath(match[0])) return false;
+    }
+  }
+  return true;
+}
+
+/** Validates a SLM probe list and caps it to the harness budget. */
+function validProbeCommands(value, os = 'linux', limit = 2) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const chosen = [];
+  for (const candidate of value) {
+    const command = asCommand(candidate, MAX_PROBE_LENGTH);
+    if (!command || seen.has(command) || !isReadOnlyCommand(command, os)) continue; // eslint-disable-line no-continue
+    seen.add(command);
+    chosen.push(command);
+    if (chosen.length >= limit) break;
+  }
+  return chosen;
+}
+
+/** Free-form fix commands must fully match a reversible, context-bound shape. */
+function isAllowlistedDynamicCommand(command, os = 'linux') {
+  const text = asCommand(command, MAX_FIX_LENGTH);
+  if (!commonChecks(text, MAX_FIX_LENGTH)) return false;
+  const [exe, ...args] = text.split(/\s+/);
+  const windows = String(os).toLowerCase() === 'windows';
+
+  if (windows) {
+    if (['start-service', 'restart-service'].includes(exe.toLowerCase())) {
+      return args.length === 1 && ALLOWED_WINDOWS_SERVICES.has(args[0]);
+    }
+    if (exe.toLowerCase() === 'install-windowsfeature') {
+      return args.length === 1 && ALLOWED_WINDOWS_FEATURES.has(args[0].toLowerCase());
+    }
+    return false;
+  }
+
+  if (exe === 'systemctl') {
+    return args.length === 2
+      && ['restart', 'try-restart', 'reload', 'start', 'enable'].includes(args[0])
+      && ALLOWED_LINUX_SERVICES.has(args[1]);
+  }
+  if (exe === 'swapoff' || exe === 'swapon') return args.length === 1 && args[0] === '-a';
+  if (exe === 'modprobe') return args.length === 1 && ALLOWED_MODULES.has(args[0]);
+  if (['apt-get', 'apt', 'dnf', 'yum'].includes(exe)) {
+    return args.length >= 3 && args[0] === 'install' && args[1] === '-y'
+      && args.slice(2).every((pkg) => ALLOWED_LINUX_PACKAGES.has(pkg));
+  }
+  if (exe === 'apk') {
+    return args.length >= 2 && args[0] === 'add'
+      && args.slice(1).every((pkg) => ALLOWED_LINUX_PACKAGES.has(pkg));
+  }
+  if (exe === 'sysctl') {
+    if (args.length !== 2 || args[0] !== '-w' || !args[1].includes('=')) return false;
+    const [key, value] = args[1].split('=');
+    return ALLOWED_SYSCTLS.has(key) && /^\d{1,8}$/.test(value);
+  }
+  if (exe === 'mkdir') return args.length === 2 && args[0] === '-p' && allowedPath(args[1]);
+  if (exe === 'touch') return args.length === 1 && allowedPath(args[0]);
+  if (exe === 'chmod') {
+    return args.length === 2 && /^[0-7]{3,4}$/.test(args[0]) && allowedPath(args[1]);
+  }
+  if (exe === 'crictl' || exe === 'docker') {
+    return args.length === 2 && args[0] === 'pull'
+      && /^[a-z0-9./_-]+(?::[a-z0-9._-]+)?$/.test(args[1]);
+  }
+  return false;
+}
+
+module.exports = {
+  MAX_PROBE_LENGTH,
+  MAX_FIX_LENGTH,
+  containsSecretMaterial,
+  validateModelShape,
+  isReadOnlyCommand,
+  validProbeCommands,
+  isAllowlistedDynamicCommand,
+};

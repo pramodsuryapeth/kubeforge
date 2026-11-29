@@ -8,8 +8,11 @@ Also exposes /feedback so verified outcomes can improve future ranking.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import cases
-from app.schemas import DiagnoseRequest, DiagnoseResponse, FeedbackRequest, VerifiedCaseRequest
+from app import cases, local_model, reasoning
+from app.schemas import (
+    DiagnoseRequest, DiagnoseResponse, FeedbackRequest, ProbeRequest, ProbeResponse,
+    VerifiedCaseRequest,
+)
 from app.diagnose import diagnose as run_diagnosis
 from app.knowledge_base import KNOWLEDGE_BASE
 from app.kb_loader import KB_VERSION
@@ -22,7 +25,7 @@ app = FastAPI(
         "Evidence-based diagnosis and remediation planning for Kubernetes node "
         "readiness, software installation and Kerberos setup failures."
     ),
-    version="1.1.0",
+    version="1.2.0",
 )
 
 app.add_middleware(
@@ -51,6 +54,7 @@ def health():
         "knowledge_entries": len(KNOWLEDGE_BASE),
         "knowledge_version": KB_VERSION,
         "local_model": local_model_status(),
+        "reasoning": reasoning.status(),
         "cases": cases.status(),
     }
 
@@ -70,8 +74,33 @@ def diagnose_endpoint(req: DiagnoseRequest) -> DiagnoseResponse:
         signatures=req.failure_signatures,
         suggested_issue_key=req.suggested_issue_key,
         context=req.context,
+        dynamic_apply=req.dynamic_apply,
     )
     return DiagnoseResponse(**result)
+
+
+@app.post("/probe", response_model=ProbeResponse)
+def probe_endpoint(req: ProbeRequest) -> ProbeResponse:
+    """Dynamic investigation: local-SLM-written, validated read-only probes.
+
+    The backend re-validates the commands and falls back to the deterministic
+    catalog if the model is disabled, unavailable or proposes anything unsafe.
+    """
+    if not local_model.DYNAMIC_INVESTIGATION_ENABLED:
+        return ProbeResponse(commands=[], planner="disabled")
+    suggested = req.suggested_issue_key or req.issue_key
+    result = local_model.probe({
+        "os": req.os,
+        "issue_key": suggested,
+        "issue_label": req.issue_label,
+        "failure_info": req.failure_info,
+        "signatures": req.failure_signatures,
+        "evidence": [e.model_dump() for e in req.evidence][:12],
+    })
+    return ProbeResponse(
+        commands=(result or {}).get("commands", []),
+        planner="local-model",
+    )
 
 
 @app.post("/feedback")
