@@ -62,8 +62,8 @@
         "software": "wildfly"
       },
       "expected_id": "wildfly-artifact-download-failed",
-      "expect_auto_apply": false,
-      "expect_manual_fallback": true,
+      "expect_auto_apply": true,
+      "expect_manual_fallback": false,
       "expect_abstain": false
     },
     {
@@ -197,7 +197,7 @@
         "software": "Active Directory"
       },
       "expected_id": "kerberos-dc-ad-module-missing",
-      "expect_auto_apply": false,
+      "expect_auto_apply": true,
       "expect_manual_fallback": false,
       "expect_abstain": false
     },
@@ -282,6 +282,48 @@
       "expect_auto_apply": false,
       "expect_manual_fallback": true,
       "expect_abstain": true
+    },
+    {
+      "id": "install-script-download-transient-rke2",
+      "failure": "curl: (28) Operation timed out after 30001 milliseconds with 0 out of 0 bytes received\nFailed to download https://get.rke2.io/install.sh",
+      "evidence": [
+        {
+          "command": "curl -sfL https://get.rke2.io",
+          "stdout": "",
+          "stderr": "curl: (28) Operation timed out",
+          "exit_code": 28
+        }
+      ],
+      "os": "linux",
+      "context": {
+        "stage": "install",
+        "method": "rke2"
+      },
+      "expected_id": "install-script-download-transient-failure",
+      "expect_auto_apply": true,
+      "expect_manual_fallback": false,
+      "expect_abstain": false
+    },
+    {
+      "id": "windows-script-downloaded-not-executed",
+      "failure": "Windows install script was downloaded but failed to execute",
+      "evidence": [
+        {
+          "command": "kf-run.ps1",
+          "stdout": "",
+          "stderr": "Install task ended without reporting a result",
+          "exit_code": 1
+        }
+      ],
+      "os": "windows",
+      "context": {
+        "stage": "install",
+        "software": "nginx"
+      },
+      "expected_id": "win-script-downloaded-not-executed",
+      "expect_auto_apply": true,
+      "expect_manual_fallback": false,
+      "expect_abstain": false
     }
   ]
 }

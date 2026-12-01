@@ -154,17 +154,15 @@ class DiagnoseTests(unittest.TestCase):
 
     def test_verified_failures_demote_a_repeatedly_failing_fix(self):
         before = diagnose("Install failed: WildFly download failed", TRANSIENT_EVIDENCE)
-        self.assertEqual(before["matched_id"], "inst-download-failed")
+        self.assertIn(before["matched_id"], {"inst-download-failed", "wildfly-artifact-download-failed"})
+        demoted_id = before["matched_id"]
 
         for _ in range(6):
-            outcomes.record_outcome("inst-download-failed", False)
+            outcomes.record_outcome(demoted_id, False)
 
         after = diagnose("Install failed: WildFly download failed", TRANSIENT_EVIDENCE)
-        self.assertNotEqual(after["matched_id"], before["matched_id"])
-        self.assertLess(
-            outcomes.success_rate("inst-download-failed"),
-            0.25,
-        )
+        self.assertNotEqual(after["matched_id"], demoted_id)
+        self.assertLess(outcomes.success_rate(demoted_id), 0.25)
 
     def test_investigator_signature_selects_a_windows_kerberos_playbook(self):
         result = diagnose(

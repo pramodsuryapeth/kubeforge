@@ -402,25 +402,46 @@
       "id": "install-script-download-transient-failure",
       "title": "Install script download failed (transient network blip)",
       "keywords": [
+        "connection timed out",
+        "could not resolve host",
+        "curl -sfL",
+        "curl -sfl",
         "curl:",
+        "curl: (28)",
+        "curl: (35)",
+        "curl: (56)",
+        "curl: (6)",
+        "curl: (7)",
+        "download failed",
         "failed to connect",
+        "failed to download",
         "get.rke2.io",
         "install script",
-        "curl -sfl",
-        "could not resolve host",
+        "install.sh",
         "operation timed out",
-        "connection timed out"
+        "temporary failure in name resolution",
+        "tls handshake timeout"
       ],
       "root_cause": "The curl-based install script (RKE2's get.rke2.io, or a similar one-shot installer) failed to download — almost always a brief network blip or DNS hiccup rather than a real configuration problem. Distinct from an SSH-level connection refusal: this is curl failing to reach a package/script host, not sshd rejecting the connection.",
       "remediation": [
         {
           "action": "retry_after_delay",
           "description": "Wait a few seconds for the network hiccup to clear, then let the setup retry the same step",
-          "command": "sleep 3",
+          "command": "sleep 10",
           "rollback": null
         }
       ],
-      "risk_level": "low"
+      "risk_level": "low",
+      "os": "linux",
+      "stage": [
+        "install"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "date -u",
+        "getent hosts get.rke2.io github.com raw.githubusercontent.com 2>&1 | tail -20 || true",
+        "curl -I -sS --max-time 15 https://get.rke2.io 2>&1 | tail -20 || true"
+      ]
     },
     {
       "id": "package-manager-transient-failure",
@@ -878,17 +899,25 @@
       "os": "windows",
       "title": "Windows install script was downloaded but failed to execute",
       "keywords": [
-        "script downloaded but failed to execute",
-        "downloaded but not executed",
-        "failed to execute install script",
-        "install script was not found",
+        "access is denied",
         "cannot find path",
         "cannot find the file specified",
-        "the system cannot find the file",
-        "not recognized as the name of a cmdlet",
+        "downloaded but not executed",
+        "failed to execute install script",
+        "file cannot be loaded",
+        "install script was not found",
         "install task ended without reporting a result",
         "kf-run.ps1",
-        "powershell.exe"
+        "kf-run.ps1 cannot be loaded",
+        "not recognized as the name of a cmdlet",
+        "operation did not complete successfully because the file contains a virus",
+        "powershell.exe",
+        "runner.json",
+        "script downloaded but failed to execute",
+        "script is not digitally signed",
+        "the system cannot find the file",
+        "the system cannot find the path specified",
+        "zone.identifier"
       ],
       "root_cause": "The installer script was uploaded/downloaded but PowerShell could not start it: the file is still marked as downloaded from the internet (Zone.Identifier), its path is wrong, or the detached SYSTEM task exited before writing runner.json. Unblocking the KubeForge script directory and verifying the file clears this in most cases.",
       "remediation": [
@@ -905,7 +934,12 @@
           "rollback": null
         }
       ],
-      "risk_level": "low"
+      "risk_level": "low",
+      "evidence_commands": [
+        "Get-ChildItem '{{ROOT}}\\script' -ErrorAction SilentlyContinue | Select-Object Name,Length,LastWriteTime | Format-Table -AutoSize | Out-String",
+        "Get-ChildItem '{{ROOT}}\\script\\*.ps1' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Item $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue | Out-Null; Write-Output ('ZONE:'+ $_.Name) } catch {} }",
+        "Get-Command powershell.exe -ErrorAction SilentlyContinue | Select-Object Source | Format-Table -AutoSize | Out-String"
+      ]
     },
     {
       "id": "win-execution-policy-blocked",
@@ -1229,24 +1263,45 @@
     },
     {
       "id": "rke2-service-not-running",
-      "title": "RKE2 server or agent service failed to start",
+      "title": "RKE2 server or agent service is not running",
       "keywords": [
-        "rke2-server.service",
-        "rke2-agent.service",
-        "systemctl status rke2",
+        "active: failed",
+        "failed to start rke2",
+        "failed to start rke2-agent",
+        "failed to start rke2-server",
+        "journalctl -u rke2-agent",
+        "journalctl -u rke2-server",
         "rke2 service",
-        "failed to start rke2"
+        "rke2 service failed to start",
+        "rke2-agent failed",
+        "rke2-agent.service",
+        "rke2-server failed",
+        "rke2-server.service",
+        "systemctl status rke2"
       ],
-      "root_cause": "The rke2-server or rke2-agent systemd unit exited during startup. The cause is usually a bad config, a port conflict, or a failed container image pull.",
+      "root_cause": "The rke2-server or rke2-agent systemd unit exited or is inactive. Common causes are a bad config, port conflict, image pull failure, or a transient startup issue. Restarting the service is a safe first recovery; if it fails again, inspect journalctl for the underlying cause.",
       "remediation": [
         {
           "action": "manual_review",
-          "description": "Read `journalctl -u rke2-server -n 100 --no-pager` (or rke2-agent) on the host, fix the reported cause, then re-run Setup",
+          "description": "Read `journalctl -u rke2-server -n 100 --no-pager` (or rke2-agent) on the host, fix the reported cause, then re-run Setup. If the failure is transient, restarting rke2-server/rke2-agent may help after review.",
           "command": null,
           "rollback": null
         }
       ],
-      "risk_level": "high"
+      "risk_level": "high",
+      "os": "linux",
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "method": [
+        "rke2"
+      ],
+      "evidence_commands": [
+        "systemctl is-active rke2-server rke2-agent 2>/dev/null || true",
+        "systemctl status rke2-server rke2-agent --no-pager 2>&1 | tail -60 || true",
+        "journalctl -u rke2-server -u rke2-agent -n 80 --no-pager 2>&1 | tail -80 || true"
+      ]
     },
     {
       "id": "rke2-cni-conflict",

@@ -92,9 +92,12 @@ const HOST_PLAYBOOKS = {
   },
   'rke2-service-not-running': {
     title: 'Restart the failed RKE2 service',
-    reason: 'The RKE2 service failed. KubeForge will restart the RKE2 units and then re-run the check.',
+    reason: 'The RKE2 service failed. KubeForge will restart the RKE2 units and then re-run the check. If it fails again, use the collected journal logs to identify the underlying config, port, certificate, or image-pull cause.',
     steps: [step('restart_service', 'Restart rke2-server and rke2-agent', 'systemctl restart rke2-server rke2-agent')],
-    inspection: ['systemctl status rke2-server rke2-agent --no-pager 2>&1 | head -60 || true'],
+    inspection: [
+      'systemctl status rke2-server rke2-agent --no-pager 2>&1 | head -60 || true',
+      'journalctl -u rke2-server -u rke2-agent -n 80 --no-pager 2>&1 | tail -80 || true',
+    ],
   },
   'cluster-service-not-running': {
     title: 'Restart the Kubernetes node services',

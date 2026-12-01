@@ -3355,22 +3355,39 @@
       "id": "wildfly-artifact-download-failed",
       "title": "wildfly artifact download failed",
       "keywords": [
-        "wildfly",
-        "download failed",
+        "archive is empty",
+        "artifact",
         "checksum mismatch",
         "connection timed out",
-        "artifact"
+        "curl: (28)",
+        "curl: (6)",
+        "curl: (7)",
+        "download failed",
+        "github.com/wildfly/wildfly/releases",
+        "sha256",
+        "sha512",
+        "unexpected end of archive",
+        "wildfly",
+        "wildfly download failed",
+        "wildfly zip download failed",
+        "wildfly.tar.gz"
       ],
-      "root_cause": "The wildfly installer could not fetch or verify its artifact, usually because the mirror is unreachable or the checksum changed.",
+      "root_cause": "The WildFly installer could not download or verify its artifact from the configured mirror/release URL. Common causes are transient network/DNS/TLS failures, an unreachable mirror, or a corrupted/incomplete archive. Recheck connectivity and retry; if the URL/checksum changed, update the installer source.",
       "remediation": [
         {
-          "action": "manual_review",
-          "description": "Verify the artifact URL and checksum, then retry the installation when the mirror is reachable",
+          "action": "retry_after_delay",
+          "description": "Wait briefly for transient network or mirror issues, then re-run the WildFly install",
+          "command": "sleep 15",
+          "rollback": null
+        },
+        {
+          "action": "manual_review_if_persistent",
+          "description": "If download still fails, verify the WildFly artifact URL/checksum and host outbound DNS/HTTPS access before retrying",
           "command": null,
           "rollback": null
         }
       ],
-      "risk_level": "high",
+      "risk_level": "medium",
       "os": "linux",
       "distro": [],
       "cni": [],
@@ -3383,7 +3400,9 @@
       ],
       "evidence_commands": [
         "date -u",
-        "df -h"
+        "df -h /tmp /var/tmp 2>&1 | tail -20 || true",
+        "getent hosts github.com api.github.com 2>&1 | tail -20 || true",
+        "curl -I -sS --max-time 15 https://github.com 2>&1 | tail -20 || true"
       ],
       "priority": 0.92
     },

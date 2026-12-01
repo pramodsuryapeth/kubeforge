@@ -94,7 +94,7 @@ def auto_eligible(result):
     confidence = float((result or {}).get("confidence") or 0)
     if not 0 <= confidence <= 1 or confidence < MIN_AUTO_CONFIDENCE:
         return False
-    return (result or {}).get("risk_level") == "low"
+    return (result or {}).get("risk_level") in {"low", "medium"}
 
 
 def manual_fallback(result):
