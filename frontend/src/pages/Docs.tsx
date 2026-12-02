@@ -146,12 +146,11 @@ function ScreenshotImage({ src, alt, className = '' }: any) {
   return <img src={src} alt={alt} className={className} loading="lazy" onError={() => setFailed(true)} />;
 }
 
-function ImagePanel({ src, alt, caption, real = false }: any) {
+function ImagePanel({ src, alt, caption }: any) {
   return (
     <figure className="kf-card overflow-hidden">
       <div className="relative bg-white">
         <ScreenshotImage src={src} alt={alt} className="block max-h-[30rem] w-full bg-white object-contain" />
-        {real && <span className="absolute left-3 top-3 rounded-full bg-platinum-900/80 px-2 py-1 text-[10px] font-medium text-white backdrop-blur-sm">Real screenshot</span>}
       </div>
       <figcaption className="flex items-start justify-between gap-3 border-t border-platinum-100 bg-white px-4 py-2.5 text-xs text-platinum-500">
         <span>{caption}</span>
@@ -934,7 +933,7 @@ export default function Docs({ publicView = false }) {
                   </div>
                 </div>
                 <Note tone="safe" title="When a fix runs automatically">
-                  An auto-fix must have an executable command, a known matched pattern, confidence of at least 0.62 and low or medium risk. High-risk fixes show the exact command and wait for approval. <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code> and destructive command patterns always wait for approval; the optional <Code>Fully automatic</Code> project setting only bypasses non-destructive high-risk prompts. Fixes without an executable command become manual actions.
+                  An auto-fix must have an executable command, a known matched pattern, confidence of at least 0.62 and low or medium risk. High-risk fixes show the exact command and wait for approval. <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code>, destructive command patterns, <Code>destructive: true</Code>, unsafe dynamic commands and credential-like material always wait for approval; the optional <Code>Fully automatic</Code> project setting only bypasses non-destructive high-risk prompts. Fixes without an executable command become manual actions.
                 </Note>
                 <ol className="space-y-5">
                   <Step number="1" title="A step fails">Setup, discovery or install reports a failed verification on a host.</Step>
@@ -958,22 +957,22 @@ export default function Docs({ publicView = false }) {
                   headers={['Stage', 'What happens']}
                   rows={[
                     ['Normalise', 'The failure text, OS and command are converted to a canonical problem shape.'],
-                    ['Investigate', 'OS-specific signatures select probes. With DYNAMIC_INVESTIGATION_ENABLED, the local model may propose extra read-only probes; unsafe ones are discarded.'],
+                    ['Investigate', 'OS-specific signatures select probes. With DYNAMIC_INVESTIGATION_ENABLED, the local model may propose extra read-only probes; unsafe ones are discarded. Probe collection or refined retrieval failure keeps the initial diagnosis.'],
                     ['Collect evidence', 'Fresh read-only commands run over the same SSH or WinRM channel; evidence is bounded and redacted.'],
                     ['Retrieve', '227 loaded knowledge entries, verified cases and outcome history are ranked for this exact context.'],
                     ['Reason', 'Advisory layer compares retrieved hypotheses, exposes gaps and checks, and recommends one extra probe for close matches. It never generates a command.'],
                     ['Plan dynamically', 'The local SLM may write the exact command. Only single reversible commands can auto-apply; unknown or destructive ones wait for approval.'],
                     ['Safety gate', 'A known match, confidence ≥ 0.62 and an executable command are required before anything runs.'],
                     ['Apply and verify', 'Commands run with the Vault credential; the failed check is re-run before success is recorded.'],
-                    ['Feedback', 'Only verified outcomes update future ranking. Up to 3 attempts; an identical repeated failure stops early.'],
+                    ['Feedback', 'Only verified outcomes update future ranking. Up to 3 attempts; an identical repeated failure stops early. A command counts only when it exits 0; success flags cannot override a nonzero exit code.'],
                   ]}
                 />
                 <Note tone="safe" title="Safety gate in plain language">
-                  Low and medium-risk fixes apply automatically and the exact command is shown first. High-risk fixes show the exact command and wait for <Code>Apply fix &amp; re-run</Code> or <Code>Apply &amp; Continue Setup</Code>. The optional project setting <Code>Fully automatic</Code> can auto-apply non-destructive high-risk fixes; <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code> and destructive command patterns always require approval. Manual-only notes are resolved by fixed backend playbooks, not by trusting an AI-written command; destructive ones wait for one explicit approval. External-only changes show a no-command confirmation card that re-runs verification.
+                  Low and medium-risk fixes apply automatically and the exact command is shown first. High-risk fixes show the exact command and wait for <Code>Apply fix &amp; re-run</Code> or <Code>Apply &amp; Continue Setup</Code>. The optional project setting <Code>Fully automatic</Code> can auto-apply non-destructive high-risk fixes; <Code>delete_data</Code>, <Code>wipe_etcd</Code>, <Code>reboot_host</Code>, destructive command patterns, <Code>destructive: true</Code>, unsafe dynamic commands and credential-like material always require approval. Manual-only notes are resolved by fixed backend playbooks, not by trusting an AI-written command; destructive ones wait for one explicit approval, and the combined final plan is rechecked. External-only changes show a no-command confirmation card that re-runs verification.
                 </Note>
                 <CodeBlock label="AI service endpoints" code={"GET  /health     loaded entries, local model and case status\nGET  /stats      real outcome track record\nGET  /knowledge  machine-readable known patterns\nGET  /cases      bounded verified cases\nPOST /diagnose   evidence-based diagnosis\nPOST /probe      validated read-only probe proposals\nPOST /feedback   verified outcome for a matched entry\nPOST /cases      promote a verified fix (signature + context + commands)"} />
                 <Disclosure title="What the AI never receives">
-                  Verified cases contain a signature, bounded context and commands only. No stdout, credentials, secrets or full command output is sent to the AI service. The AI cannot install an agent, browse the internet, reach hosts outside the project, or change its own source code.
+                  Verified cases contain a signature, bounded context and commands only. No stdout, credentials, secrets or full command output is sent to the AI service. Credential-like material in verified commands is filtered, commands are bounded, and up to four successful commands are retained. The AI cannot install an agent, browse the internet, reach hosts outside the project, or change its own source code.
                 </Disclosure>
                 <ImagePanel real src={SHOT('project-kubernetes.png')} alt="Kubernetes project with inline AI repair output" caption="The diagnosis, matched pattern, confidence, applied commands and retry result are visible in the project and host drawer, not only in MongoDB." />
               </Section>

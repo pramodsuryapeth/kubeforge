@@ -4,6 +4,7 @@ import mod_49 from './evidenceEngine.ts';
 import mod_50 from './failureInvestigator.ts';
 import mod_51 from './evidenceCatalog.ts';
 import manualPlaybooks from './manualPlaybooks.ts';
+import { containsSecretMaterial } from './dynamicAiGuard.ts';
 const { evaluateSafety, isHardBlocked, MIN_AUTO_CONFIDENCE } = mod_48;
 const { collectDynamicEvidence } = mod_49;
 const { investigate, extractSignatures } = mod_50;
@@ -37,7 +38,9 @@ function normalizeEntries(entries: any) {
     const raw = entry || {};
     const exitCode = raw.exitCode !== undefined ? raw.exitCode : raw.exit_code;
     const exitOk = exitCode === undefined || exitCode === null || Number(exitCode) === 0;
-    return { ...raw, success: raw.success !== false && exitOk };
+    const reportedOk = raw.success === undefined || raw.success === null
+      || raw.success === true || raw.success === 'true';
+    return { ...raw, success: reportedOk && exitOk };
   });
 }
 
@@ -98,7 +101,17 @@ function caseContext(project: any, vmName: any, stage: any, issue = {}, currentS
 
 function verifiedCommands(entries: any) {
   return (entries || [])
-    .filter((entry: any) => entry && entry.command && entry.success !== false && (entry.exitCode === undefined || entry.exitCode === 0 || entry.exit_code === 0))
+    .filter((entry: any) => {
+      if (!entry || !entry.command) return false;
+      const raw = entry;
+      const reportedOk = raw.success === undefined || raw.success === null
+        || raw.success === true || raw.success === 'true';
+      const code = raw.exitCode !== undefined ? raw.exitCode : raw.exit_code;
+      const exitOk = code === undefined || code === null || Number(code) === 0;
+      // Verified learning never stores credential-like material, even when the
+      // original command ran successfully.
+      return reportedOk && exitOk && !containsSecretMaterial(String(raw.command));
+    })
     .map((entry: any) => ({
       command: clipHistory(entry.command, MAX_HISTORY_COMMAND_LENGTH),
       exitCode: Number.isFinite(Number(entry.exitCode ?? entry.exit_code)) ? Number(entry.exitCode ?? entry.exit_code) : 0,
@@ -388,6 +401,7 @@ async function prepareFix(options: any) {
         description: s.description,
         command: s.command,
         rollback: s.rollback || null,
+        destructive: s.destructive === true,
       }));
       const enrichedDiagnosis = {
         ...diagnosis,
@@ -399,9 +413,14 @@ async function prepareFix(options: any) {
         playbookId: playbook.id || null,
       };
       const commands = steps.map((s: any) => s.command);
+      // Re-check the combined diagnosis after appending playbook steps. A
+      // deterministic-looking playbook must never append a hard-blocked step
+      // that escapes the safety gate.
+      const hardBlocked = diagnosed.hardBlocked || isHardBlocked(enrichedDiagnosis);
+      enrichedDiagnosis.hardBlocked = hardBlocked;
       const auto = !playbook.destructive
-        && Number(diagnosis.confidence || 0) >= MIN_AUTO_CONFIDENCE
-        && !diagnosed.hardBlocked;
+        && !hardBlocked
+        && Number(diagnosis.confidence || 0) >= MIN_AUTO_CONFIDENCE;
       if (!auto || !options.applyFix) {
         emitStep(emit, `[${stage}] Deterministic KubeForge playbook ${playbook.id || ''} is waiting for approval: ${commands.join(' | ').slice(0, 400)}`);
         return {

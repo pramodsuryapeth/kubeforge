@@ -18,6 +18,7 @@ const DESTRUCTIVE_COMMAND_PATTERNS = [
 function isHardBlocked(diagnosis: any) {
   const os = (diagnosis && diagnosis.os) === 'windows' ? 'windows' : 'linux';
   const plan = Array.isArray(diagnosis && diagnosis.remediation_plan) ? diagnosis.remediation_plan : [];
+  if (plan.some((step: any) => step && step.destructive === true)) return true;
   if (plan.some((step: any) => step && ALWAYS_RISKY_ACTIONS.has(step.action))) return true;
   if (plan.some((step: any) => step && step.dynamic === true && (
     !isAllowlistedDynamicCommand(step.command, os) || containsSecretMaterial(step.command)
@@ -38,7 +39,9 @@ function evaluateSafety(diagnosis: any) {
     return { classification: 'RISKY', reason: 'No executable command was supplied — manual action is required' };
   }
 
-  const hasHardRiskyAction = plan.some((step: any) => step && ALWAYS_RISKY_ACTIONS.has(step.action));
+  const hasHardRiskyAction = plan.some((step: any) => step && (
+    step.destructive === true || ALWAYS_RISKY_ACTIONS.has(step.action)
+  ));
   if (hasHardRiskyAction) {
     return { classification: 'RISKY', reason: 'Plan includes a destructive/irreversible action' };
   }

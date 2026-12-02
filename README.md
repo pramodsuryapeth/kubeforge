@@ -170,12 +170,12 @@ Every failure follows the same loop: normalise the error → collect read-only e
 | Situation | Behaviour |
 | --- | --- |
 | Known low/medium-risk fix | Applied automatically; the command is shown before it runs. |
-| High-risk or destructive fix | Paused for explicit approval with the exact command displayed. |
-| Manual-review diagnosis | Resolved by fixed backend playbooks; destructive ones require one approval. |
+| High-risk or destructive fix | Paused for explicit approval with the exact command displayed. Hard-blocked actions, `destructive: true`, unsafe dynamic commands and credential-like material always require approval. |
+| Manual-review diagnosis | Resolved by fixed backend playbooks; destructive ones require one approval; the combined final plan is rechecked before auto-apply. |
 | Change outside the host (VM size, credentials, network configuration) | Confirmed in the UI, then verified again by the backend. |
 | Port already in use | Presented as a decision to the user; KubeForge never changes a port or stops a process without explicit confirmation. |
 
-With `DYNAMIC_APPLY_ENABLED=true`, the local SLM may write the exact command from live evidence (port, PID, service, path). It still goes through the same gate: only commands on a reversible allow-list can auto-apply; unknown, chained, secret-bearing or destructive commands always wait for approval. `DYNAMIC_INVESTIGATION_ENABLED=true` lets it propose extra read-only probes when the first diagnosis is weak; the fixed probe catalogue is the fallback.
+With `DYNAMIC_APPLY_ENABLED=true`, the local SLM may write the exact command from live evidence (port, PID, service, path). It still goes through the same gate: only commands on a reversible allow-list can auto-apply; unknown, chained, secret-bearing or destructive commands always wait for approval. `DYNAMIC_INVESTIGATION_ENABLED=true` lets it propose extra read-only probes when the first diagnosis is weak; the fixed probe catalogue is the fallback. A failed probe or refined retrieval keeps the initial diagnosis.
 
 Nothing is executed from the browser, and the user is never asked to copy or run a command.
 
@@ -197,7 +197,7 @@ Rejected ideas stay rejected even if the same failure is seen again. No model-ge
 
 - Credentials are encrypted at rest and decrypted only in memory for the connection that needs them.
 - Project data and install visibility are scoped per user and per project.
-- Verified learning data contains signatures, bounded context and commands — not stdout, secrets or full logs.
+- Verified learning data contains signatures, bounded context and commands — not stdout, secrets or full logs. Commands must exit `0`, credential-like material is filtered, commands are bounded, and up to four successful commands are retained.
 - Opening a page does not contact hosts; only explicit checks and workflows do.
 - KubeForge does not install an agent, modify firewalls, uninstall software when records are deleted, or let the AI change its own source code.
 
