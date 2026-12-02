@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 // flow, especially the claim that a post-install validation failure enters the
 // shared repair harness instead of ending as an opaque "Failed".
 function stub(moduleName, exports) {
-  const file = require.resolve(`../src/services/${moduleName}`);
+  const file = require.resolve(`../src/services/${moduleName}.ts`);
   require.cache[file] = { id: file, filename: file, loaded: true, exports };
 }
 

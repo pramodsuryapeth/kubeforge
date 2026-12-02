@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 // only AI retrieval and live evidence collection are replaced.
 let diagnoseImpl = async () => ({});
 const outcomeCalls = [];
-const aiClientPath = require.resolve('../src/services/aiClient');
+const aiClientPath = require.resolve('../src/services/aiClient.ts');
 require.cache[aiClientPath] = {
   id: aiClientPath,
   filename: aiClientPath,
@@ -15,7 +15,7 @@ require.cache[aiClientPath] = {
     reportOutcome: async (payload) => { outcomeCalls.push(payload); return true; },
   },
 };
-const evidencePath = require.resolve('../src/services/evidenceEngine');
+const evidencePath = require.resolve('../src/services/evidenceEngine.ts');
 require.cache[evidencePath] = {
   id: evidencePath,
   filename: evidencePath,

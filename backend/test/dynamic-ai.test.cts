@@ -64,7 +64,7 @@ let diagnoseImpl = async () => ({});
 let probeImpl = async () => [];
 let probeCalls = [];
 let collectedCommands = [];
-const aiClientPath = require.resolve('../src/services/aiClient');
+const aiClientPath = require.resolve('../src/services/aiClient.ts');
 require.cache[aiClientPath] = {
   id: aiClientPath,
   filename: aiClientPath,
@@ -75,7 +75,7 @@ require.cache[aiClientPath] = {
     reportOutcome: async () => true,
   },
 };
-const evidencePath = require.resolve('../src/services/evidenceEngine');
+const evidencePath = require.resolve('../src/services/evidenceEngine.ts');
 require.cache[evidencePath] = {
   id: evidencePath,
   filename: evidencePath,

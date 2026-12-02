@@ -19,8 +19,8 @@ async function startApp(): Promise<{ db: unknown; server: Server; base: string }
   process.env.CREDENTIAL_ENCRYPTION_KEY = process.env.CREDENTIAL_ENCRYPTION_KEY || require('crypto').randomBytes(32).toString('hex');
   process.env.JWT_SECRET = process.env.JWT_SECRET || require('crypto').randomBytes(32).toString('hex');
   const db = install();
-  delete require.cache[require.resolve('../src/services/authService')];
-  stub('../src/services/cryptoVault', {
+  delete require.cache[require.resolve('../src/services/authService.ts')];
+  stub('../src/services/cryptoVault.ts', {
     getCredential: async (ref) => ({ ref, username: 'tester', authType: 'password', secret: 'secret' }),
     storeCredential: async (ref, data) => ({ ref, ...data }),
     listCredentialRefs: async () => ['lab'],
@@ -34,17 +34,17 @@ async function startApp(): Promise<{ db: unknown; server: Server; base: string }
     getKey: () => Buffer.alloc(32),
   });
 
-  delete require.cache[require.resolve('../src/routes/auth')];
-  delete require.cache[require.resolve('../src/routes/projects')];
-  delete require.cache[require.resolve('../src/routes/credentials')];
-  delete require.cache[require.resolve('../src/routes/install')];
-  delete require.cache[require.resolve('../src/middleware/auth')];
+  delete require.cache[require.resolve('../src/routes/auth.ts')];
+  delete require.cache[require.resolve('../src/routes/projects.ts')];
+  delete require.cache[require.resolve('../src/routes/credentials.ts')];
+  delete require.cache[require.resolve('../src/routes/install.ts')];
+  delete require.cache[require.resolve('../src/middleware/auth.ts')];
 
-  const { requireAuth } = require('../src/middleware/auth.ts');
-  const authRouter = require('../src/routes/auth.ts');
-  const projectsRouter = require('../src/routes/projects.ts');
-  const credentialsRouter = require('../src/routes/credentials.ts');
-  const installRouter = require('../src/routes/install.ts');
+  const requireAuth = require('../src/middleware/auth.ts').requireAuth;
+  const authRouter = require('../src/routes/auth.ts').default;
+  const projectsRouter = require('../src/routes/projects.ts').default;
+  const credentialsRouter = require('../src/routes/credentials.ts').default;
+  const installRouter = require('../src/routes/install.ts').default;
 
   const app = express();
   app.use(express.json());

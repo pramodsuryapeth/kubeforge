@@ -18,17 +18,17 @@ const DIR_FLOORS = {
 
 // Specific safety-critical modules.
 const FILE_FLOORS = {
-  'src/services/remediationEngine.js': { lines: 18, branches: 45 },
-  'src/services/evidenceEngine.js': { lines: 45, funcs: 45, branches: 45 },
-  'src/services/safetyEngine.js': { lines: 70, funcs: 70, branches: 55 },
-  'src/install/installer.js': { lines: 10 },
+  'src/services/remediationEngine.ts': { lines: 18, branches: 45 },
+  'src/services/evidenceEngine.ts': { lines: 45, funcs: 45, branches: 45 },
+  'src/services/safetyEngine.ts': { lines: 70, funcs: 70, branches: 55 },
+  'src/install/installer.ts': { lines: 10 },
 };
 
-const KEY = ['src/services/remediationEngine.js', 'src/services/evidenceEngine.js', 'src/services/safetyEngine.js'];
+const KEY = ['src/services/remediationEngine.ts', 'src/services/evidenceEngine.ts', 'src/services/safetyEngine.ts'];
 
 function testFiles() {
   return readdirSync('test')
-    .filter((name) => name.endsWith('.test.cts'))
+    .filter((name) => name.endsWith('.test.cts') || name.endsWith('.test.mts'))
     .map((name) => `test/${name}`)
     .sort();
 }
@@ -43,7 +43,7 @@ function run() {
     '--reporter=json-summary',
     `--report-dir=${REPORT_DIR}`,
     '--include=src/**',
-    process.execPath, '--experimental-strip-types', '--test', ...testFiles(),
+    process.execPath, '--experimental-strip-types', '--experimental-test-module-mocks', '--test', ...testFiles(),
   ], { cwd, encoding: 'utf8', shell: false, maxBuffer: 64 * 1024 * 1024 });
   const out = `${res.stdout || ''}\n${res.stderr || ''}`;
   process.stdout.write(out);

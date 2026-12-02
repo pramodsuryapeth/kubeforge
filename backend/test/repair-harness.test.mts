@@ -1,30 +1,36 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 
-// Stub the two I/O edges before loading the harness. The investigation,
-// confidence/safety logic and loop control under test are all real.
+// Stub the two I/O edges before loading the harness. ESM `.ts` app modules
+// require node:test module mocking; `require.cache` cannot replace them.
 let diagnoseImpl = async () => ({});
 let outcomeCalls = [];
-const aiClientPath = require.resolve('../src/services/aiClient');
-require.cache[aiClientPath] = {
-  id: aiClientPath,
-  filename: aiClientPath,
-  loaded: true,
-  exports: {
+const aiClientPath = new URL('../src/services/aiClient.ts', import.meta.url).href;
+const evidencePath = new URL('../src/services/evidenceEngine.ts', import.meta.url).href;
+
+mock.module(aiClientPath, {
+  defaultExport: {
     diagnose: async (...args) => diagnoseImpl(...args),
     reportOutcome: async (payload) => { outcomeCalls.push(payload); return true; },
+    suggestProbes: async () => [],
   },
-};
-const evidencePath = require.resolve('../src/services/evidenceEngine');
-require.cache[evidencePath] = {
-  id: evidencePath,
-  filename: evidencePath,
-  loaded: true,
-  exports: { collectDynamicEvidence: async () => [] },
-};
+  namedExports: {
+    diagnose: async (...args) => diagnoseImpl(...args),
+    reportOutcome: async (payload) => { outcomeCalls.push(payload); return true; },
+    suggestProbes: async () => [],
+  },
+});
+mock.module(evidencePath, {
+  namedExports: {
+    collectDynamicEvidence: async () => [],
+    collectEvidence: async () => [],
+  },
+  defaultExport: { collectDynamicEvidence: async () => [], collectEvidence: async () => [] },
+});
 
-const harness = require('../src/services/repairHarness.ts');
-const { investigate } = require('../src/services/failureInvestigator.ts');
+const harness = await import('../src/services/repairHarness.ts');
+const { investigate } = await import('../src/services/failureInvestigator.ts');
 
 const project = { vms: [{ name: 'vm1', os: 'linux' }], discovery: {}, autoApproveRisky: false };
 

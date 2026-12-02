@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 
-const Project = require('../src/models/Project.ts');
+const Project = require('../src/models/Project.ts').default;
 const { rememberVerifiedFix } = require('../src/services/repairHarness.ts');
 
 test('verified repair history survives a real Mongoose save and toJSON without command output', async () => {

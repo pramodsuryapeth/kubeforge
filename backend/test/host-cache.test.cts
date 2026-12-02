@@ -6,7 +6,7 @@ process.env.KF_HOST_SNAPSHOT_PARALLEL = '2';
 const assert = require('assert');
 
 const detailCache = require('../src/install/detailCache.ts');
-const installerPath = require.resolve('../src/install/installer');
+const installerPath = require.resolve('../src/install/installer.ts');
 let snapshotCalls = 0;
 let active = 0;
 let maxActive = 0;

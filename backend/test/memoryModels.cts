@@ -25,9 +25,9 @@ function install() {
   creds.findOneAndUpdate = async (q, data) => { const ex = creds.docs.find((d) => d.ref === q.ref); if (ex) Object.assign(ex, data); else await creds.create(data); };
   const sorted = creds.find; creds.find = (q) => sorted(q);
 
-  stub('../src/models/User', users);
-  stub('../src/models/Project', projects);
-  stub('../src/models/Credential', creds);
+  stub('../src/models/User.ts', users);
+  stub('../src/models/Project.ts', projects);
+  stub('../src/models/Credential.ts', creds);
   return { users, projects, creds };
 }
 
