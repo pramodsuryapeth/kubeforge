@@ -1,5 +1,5 @@
 # KubeForge: UI + API + AI service + MongoDB.
-#   cp .env.example .env     # then fill in CREDENTIAL_ENCRYPTION_KEY (see the comment in that file)
+#   cp .env.example .env     # then fill in CREDENTIAL_ENCRYPTION_KEY + separate JWT_SECRET
 #   docker compose up -d --build
 #   open http://localhost:${KUBEFORGE_PORT:-8080}  and create your account
 # Only the web port is published. MongoDB, the backend and the AI service stay on the private compose network.
@@ -114,7 +114,7 @@ services:
       KNOWLEDGE_ADMIN_EMAILS: ${KNOWLEDGE_ADMIN_EMAILS:-}
       # 64 hex characters. Encrypts vault credentials, install configs and (by default) signs login sessions.
       CREDENTIAL_ENCRYPTION_KEY: "${CREDENTIAL_ENCRYPTION_KEY:?Set CREDENTIAL_ENCRYPTION_KEY in .env (run: openssl rand -hex 32)}"
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env (separate random value, e.g. openssl rand -base64 48)}"
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}      # set true when you serve the UI over HTTPS
       SESSION_HOURS: ${SESSION_HOURS:-12}

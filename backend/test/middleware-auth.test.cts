@@ -29,7 +29,7 @@ test('requireAuth accepts a valid session and attaches req.user', () => {
     const token = auth.signSession({ id: 'u1', name: 'Alice', email: 'alice@example.com' });
     const calls = invoke({ headers: { cookie: `${auth.COOKIE}=${encodeURIComponent(token)}` } });
     assert.equal(calls.status, null); assert.equal(calls.next, 1);
-    assert.deepEqual(calls.user, { id: 'u1', name: 'Alice', email: 'alice@example.com' });
+    assert.deepEqual(calls.user, { id: 'u1', name: 'Alice', email: 'alice@example.com', role: 'viewer' });
   } finally {
     if (previous === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previous;
   }

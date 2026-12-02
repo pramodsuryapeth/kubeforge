@@ -35,20 +35,17 @@ test('a generated JWT secret signs and verifies a session cookie', () => {
   withJwtSecret(generated, () => {
     const token = auth.signSession({ id: 'u1', name: 'Test', email: 'test@example.com' });
     const req = { headers: { cookie: `${auth.COOKIE}=${encodeURIComponent(token)}` } };
-    assert.deepEqual(auth.readSession(req), { id: 'u1', name: 'Test', email: 'test@example.com' });
+    assert.deepEqual(auth.readSession(req), { id: 'u1', name: 'Test', email: 'test@example.com', role: 'viewer' });
   });
 });
 
-test('an empty JWT_SECRET derives a stable key from the master key', () => {
+test('an empty JWT_SECRET cannot fall back to the master key', () => {
   const previousMaster = process.env.CREDENTIAL_ENCRYPTION_KEY;
   process.env.CREDENTIAL_ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
   try {
     withJwtSecret(null, () => {
-      const first = auth.signSession({ id: 'u1' });
-      const second = auth.signSession({ id: 'u1' });
-      assert.equal(first.slice(0, first.lastIndexOf('.')), second.slice(0, second.lastIndexOf('.')));
-      const req = { headers: { cookie: `${auth.COOKIE}=${encodeURIComponent(first)}` } };
-      assert.equal(auth.readSession(req).id, 'u1');
+      // S4: one master key must not sign both sessions and encrypt credentials.
+      assert.throws(() => auth.signSession({ id: 'u1' }), /Set a separate JWT_SECRET/);
     });
   } finally {
     if (previousMaster === undefined) delete process.env.CREDENTIAL_ENCRYPTION_KEY;

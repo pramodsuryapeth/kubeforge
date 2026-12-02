@@ -125,6 +125,24 @@ def _evidence_corroborates(signals, evidence) -> bool:
     return any(phrase in corpus for phrase in phrases)
 
 
+def _remediation_plan(entry: dict) -> list:
+    """Copy remediation and mark approved dynamic-KB steps as dynamic.
+
+    The backend safety engine re-validates every `dynamic` step against the
+    reversible allow-list and destructive patterns before execution.
+    """
+    dynamic = bool(entry.get("dynamic_entry") or entry.get("verified_case"))
+    plan = []
+    for step in entry.get("remediation") or []:
+        if not isinstance(step, dict):
+            continue
+        item = dict(step)
+        if dynamic and item.get("command"):
+            item["dynamic"] = True
+        plan.append(item)
+    return plan
+
+
 def _manual_diagnosis(results: list, query: str) -> dict:
     closest = ""
     if results:
@@ -212,7 +230,11 @@ def _apply_model_plan(raw: dict, results: list, base: dict, query: str) -> dict 
             return None
         if index < 0 or index >= len(remediation) or not isinstance(remediation[index], dict):
             return None
-        combined.append(dict(remediation[index]))
+        item = dict(remediation[index])
+        if entry.get("dynamic_entry") or entry.get("verified_case"):
+            if item.get("command"):
+                item["dynamic"] = True
+        combined.append(item)
         if source not in sources:
             sources.append(source)
         if entry.get("verified_case") and source not in case_sources:
@@ -421,7 +443,7 @@ def diagnose(
     result = {
         "root_cause": best.entry.get("root_cause", ""),
         "explanation": explanation,
-        "remediation_plan": best.entry.get("remediation", []),
+        "remediation_plan": _remediation_plan(best.entry),
         "confidence": confidence,
         "risk_level": risk_level,
         "matched_knowledge": [h.entry.get("title", "") for h in results],

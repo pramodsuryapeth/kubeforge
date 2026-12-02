@@ -126,7 +126,7 @@ npm install
 npm run dev                # http://localhost:5173
 ```
 
-Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY` and, for Kerberos, `PUBLIC_BASE_URL` (an address reachable from the Windows DC). See `.env.example` for all options.
+Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY`, a separate `JWT_SECRET` and, for Kerberos, `PUBLIC_BASE_URL` (an address reachable from the Windows DC). See `.env.example` for all options.
 
 ### First workflow
 
@@ -144,7 +144,7 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY` and, for Kerberos, `PUBLIC_BASE_U
 | Variable | Purpose |
 | --- | --- |
 | `CREDENTIAL_ENCRYPTION_KEY` | Required 64-hex-character key for credentials and install configs. Back it up; losing it makes stored secrets undecryptable. |
-| `JWT_SECRET` | Long random value used to sign sessions. Placeholder values are rejected. |
+| `JWT_SECRET` | Required long random value used to sign sessions. Separate from `CREDENTIAL_ENCRYPTION_KEY`. Placeholder values are rejected. |
 | `MONGODB_URI` | MongoDB connection string (Compose supplies its own). |
 | `PUBLIC_BASE_URL` | HTTPS origin reachable from hosts for Kerberos callbacks. No trailing slash. |
 | `KUBEFORGE_PORT` | Published web port for Compose (default `8080`). |

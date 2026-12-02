@@ -87,6 +87,29 @@ function requestedHosts(req: any) {
   return names.length ? names : null;
 }
 
+// POST /:id/vms/:name/ssh-host-key/trust — explicit re-trust after an SSH host-key mismatch.
+// SECURITY: clearing a pinned key should be a deliberate, audited action. We keep it simple here;
+// operators can also re-pin a known SHA256 fingerprint with { fingerprint }.
+router.post('/:id/vms/:name/ssh-host-key/trust', async (req: any, res: any, next: any) => {
+  try {
+    const project = await findOwned(req.params.id, req.user.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const name = decodeURIComponent(req.params.name);
+    const vm = (project.vms || []).find((v: any) => v.name === name);
+    if (!vm) return res.status(404).json({ error: 'Host not found' });
+    const fingerprint = String((req.body && req.body.fingerprint) || '').trim();
+    if (fingerprint) {
+      vm.sshHostKeyFingerprint = fingerprint;
+      vm.sshHostKeyTrustedAt = new Date().toISOString();
+    } else {
+      vm.sshHostKeyFingerprint = '';
+      vm.sshHostKeyTrustedAt = '';
+    }
+    await project.save();
+    return res.json({ ok: true, vmName: vm.name, sshHostKeyFingerprint: vm.sshHostKeyFingerprint, sshHostKeyTrustedAt: vm.sshHostKeyTrustedAt });
+  } catch (err) { return next(err); }
+});
+
 // GET /:id/connection/check/stream — real SSH reachability + auth check, no data gathered yet
 router.get('/:id/connection/check/stream', streamAction(async (project: any, emit: any, req: any) => {
   const names = requestedHosts(req);

@@ -11,7 +11,21 @@ const VMSchema = new mongoose.Schema({
   os: { type: String, enum: ['linux', 'windows'], default: 'linux' },
   // Windows VMs are driven over WinRM (port = WinRM port, 5986 for HTTPS / 5985 for HTTP)
   winrmHttps: { type: Boolean, default: true },
-  winrmVerifyTls: { type: Boolean, default: false },
+  // Secure default. Set false explicitly only for self-signed labs; prefer
+  // winrmCaPath or winrmCertFingerprint instead.
+  winrmVerifyTls: { type: Boolean, default: true },
+  // Optional custom CA PEM path readable by the backend process.
+  winrmCaPath: { type: String, default: '' },
+  // Optional certificate pinning. SHA-256 fingerprint, hex with or without colons.
+  winrmCertFingerprint: { type: String, default: '' },
+  winrmTlsServerName: { type: String, default: '' },
+
+  // SSH host-key trust. SHA-256 fingerprint in OpenSSH form (SHA256:...) or raw hex.
+  // Mismatch blocks. Empty + policy tofu trusts once and stores; policy strict refuses unknown.
+  sshHostKeyFingerprint: { type: String, default: '' },
+  sshHostKeyAlgorithm: { type: String, default: '' },
+  sshHostKeyTrustedAt: { type: String, default: '' },
+  sshHostKeyPolicy: { type: String, enum: ['tofu', 'strict'], default: 'tofu' },
   // Compact, bounded record of verified AI repairs shown in the host drawer.
   // Never stores stdout, secrets or full command output — see repairHarness.js.
   repairHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },

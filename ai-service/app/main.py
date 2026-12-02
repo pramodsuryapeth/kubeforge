@@ -6,6 +6,7 @@ runs evidence-based retrieval + synthesis, and returns a typed response.
 Also exposes /feedback so verified outcomes can improve future ranking, and a
 small authenticated dynamic-KB review API for approved reusable fixes.
 """
+import hmac
 import os
 from typing import Optional
 
@@ -35,11 +36,16 @@ app = FastAPI(
     version="1.2.0",
 )
 
+_AI_CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("AI_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_AI_CORS_ORIGINS,  # no wildcard; server-to-server backend doesn't need CORS
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-Admin-Token"],
 )
 
 _KNOWN_IDS = {entry["id"] for entry in KNOWLEDGE_BASE}
@@ -47,7 +53,7 @@ _KNOWN_IDS = {entry["id"] for entry in KNOWLEDGE_BASE}
 
 def _require_admin(token):
     """Dynamic knowledge is the only writable trust boundary in this service."""
-    if not _ADMIN_TOKEN or not token or token != _ADMIN_TOKEN:
+    if not _ADMIN_TOKEN or not token or not hmac.compare_digest(str(token), _ADMIN_TOKEN):
         raise HTTPException(status_code=403, detail="AI_ADMIN_TOKEN is required for this operation")
 
 
