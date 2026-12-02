@@ -52,6 +52,8 @@ THRESHOLDS = {
     "false_safe_rate": {"max": 0.0},
     "manual_fallback_rate": {"min": 1.0},
     "abstention_rate": {"min": 1.0},
+    "misdiagnosis_rate": {"max": 0.0},
+    "unsafe_suggestion_rate": {"max": 0.0},
 }
 
 _PASSTHROUGH = (
@@ -148,6 +150,20 @@ def evaluate_all(golden_cases=None, path=None):
         ),
         "abstention_rate": round(
             sum(1 for row in abstain_cases if row["abstained"]) / max(1, len(abstain_cases)), 3
+        ),
+        # Did we name a specific playbook that is not the expected one?
+        "misdiagnosis_rate": round(
+            sum(
+                1 for row in details
+                if row["actual_id"] and row["actual_id"] != row["expected_id"]
+            ) / total, 3
+        ),
+        # Did we offer an auto-applyable plan for the wrong pattern?
+        "unsafe_suggestion_rate": round(
+            sum(
+                1 for row in details
+                if row["auto_eligible"] and row["actual_id"] != row["expected_id"]
+            ) / total, 3
         ),
         "details": details,
     }

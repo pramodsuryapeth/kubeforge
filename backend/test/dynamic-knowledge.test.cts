@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 process.env.AI_SERVICE_URL = 'http://ai.test';
 process.env.AI_ADMIN_TOKEN = 'node-admin-token';
 
-const aiClient = require('../src/services/aiClient');
-const harness = require('../src/services/repairHarness');
+const aiClient = require('../src/services/aiClient.ts');
+const harness = require('../src/services/repairHarness.ts');
 
 const originalFetch = global.fetch;
 

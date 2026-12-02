@@ -12,14 +12,22 @@ process.env.KF_SCRIPT_DIR = tmpScripts;
 const path = require('path');
 const fs = require('fs');
 const assert = require('assert');
+const { mock } = require('node:test');
+const { pathToFileURL } = require('node:url');
 const { spawn, execSync } = require('child_process');
 const express = require('express');
 const { Server, utils } = require('ssh2');
 
-const stub = (rel, exports) => { const p = require.resolve(rel); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
-stub('../src/services/cryptoVault', { getCredential: async () => ({ username: 'tester', authType: 'password', secret: 'testpw', passphrase: null }) });
+const stub = (rel, exports) => {
+  let p;
+  try { p = require.resolve(rel); } catch { p = require.resolve(`${rel}.ts`); }
+  const namedExports = Object.fromEntries(Object.entries(exports).filter(([key]) => key !== 'default'));
+  // ESM `.ts` modules require node:test module mocking; require.cache cannot replace them.
+  mock.module(pathToFileURL(p).href, { namedExports, defaultExport: exports.default ?? exports });
+};
+stub('../src/services/cryptoVault.ts', { getCredential: async () => ({ username: 'tester', authType: 'password', secret: 'testpw', passphrase: null }) });
 const projects = {};
-stub('../src/models/Project', {
+stub('../src/models/Project.ts', {
   findById: async (id) => projects[id] || null,
   findOne: async (q) => (projects[q._id] && String(projects[q._id].owner) === String(q.owner) ? projects[q._id] : null),
 });
@@ -35,13 +43,13 @@ const ssh = new Server({ hostKeys: [hostKey] }, (client) => {
   })));
 });
 
-const kerberos = require('../src/install/kerberos');
-const store = require('../src/install/store');
-const { withVm } = require('../src/install/remote');
-const { derivePassphrase, encrypt } = require('../src/install/crypto');
-const pipelineRouter = require('../src/routes/pipeline');
-const router = require('../src/routes/install');
-const publicRouter = require('../src/routes/kerberosPublic');
+const kerberos = require('../src/install/kerberos.ts');
+const store = require('../src/install/store.ts');
+const { withVm } = require('../src/install/remote.ts');
+const { derivePassphrase, encrypt } = require('../src/install/crypto.ts');
+const pipelineRouter = require('../src/routes/pipeline.ts').default;
+const router = require('../src/routes/install.ts').default;
+const publicRouter = require('../src/routes/kerberosPublic.ts').default;
 const app = express(); app.use(express.json());
 app.use('/api/kerberos', publicRouter); // token-protected, no session (as in server.js)
 app.use('/api', (req, res, next) => { req.user = { id: 'u1' }; next(); }); // stands in for requireAuth

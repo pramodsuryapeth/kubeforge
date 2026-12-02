@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const playbooks = require('../src/services/manualPlaybooks');
+const playbooks = require('../src/services/manualPlaybooks.ts');
 
 test('already-installed stays terminal and never offers a repair command', () => {
   const p = playbooks.resolve({ matched_id: 'inst-software-already-installed', remediation_plan: [{ description: 'Use existing install' }] });

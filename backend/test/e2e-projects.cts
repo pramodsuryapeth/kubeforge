@@ -6,9 +6,17 @@ process.env.CREDENTIAL_ENCRYPTION_KEY = require('crypto').randomBytes(32).toStri
 
 const assert = require('assert');
 const express = require('express');
-const { derivePassphrase, decrypt } = require('../src/install/crypto');
+const { mock } = require('node:test');
+const { pathToFileURL } = require('node:url');
+const { derivePassphrase, decrypt } = require('../src/install/crypto.ts');
 
-const stub = (rel, exports) => { const p = require.resolve(rel); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
+const stub = (rel, exports) => {
+  let p;
+  try { p = require.resolve(rel); } catch { p = require.resolve(`${rel}.ts`); }
+  const namedExports = Object.fromEntries(Object.entries(exports).filter(([key]) => key !== 'default'));
+  // ESM `.ts` modules require node:test module mocking; require.cache cannot replace them.
+  mock.module(pathToFileURL(p).href, { namedExports, defaultExport: exports.default ?? exports });
+};
 const userId = 'a'.repeat(24); // matches the 24-hex prefix stripped from credential refs in JSON
 stub('../src/services/cryptoVault', {
   internalRef: (id, ref) => `${id}:${ref}`,
@@ -47,7 +55,7 @@ stub('../src/models/Project', {
   deleteOne: async (q) => { delete projects[String(q._id)]; },
 });
 
-const router = require('../src/routes/projects');
+const router = require('../src/routes/projects.ts').default;
 const app = express();
 app.use(express.json());
 app.use('/api', (req, res, next) => { req.user = { id: userId }; next(); });

@@ -7,11 +7,11 @@ const express = require('express');
 const { install } = require('./memoryModels.cts');
 
 const db = install();
-const authRouter = require('../src/routes/auth');
-const { requireAuth } = require('../src/middleware/auth');
-const projectsRouter = require('../src/routes/projects');
-const credentialsRouter = require('../src/routes/credentials');
-const { publicRef, internalRef, getCredential } = require('../src/services/cryptoVault');
+const authRouter = require('../src/routes/auth.ts').default;
+const { requireAuth } = require('../src/middleware/auth.ts');
+const projectsRouter = require('../src/routes/projects.ts').default;
+const credentialsRouter = require('../src/routes/credentials.ts').default;
+const { publicRef, internalRef, getCredential } = require('../src/services/cryptoVault.ts');
 
 const app = express();
 app.use(express.json());

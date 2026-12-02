@@ -30,7 +30,7 @@ const ssh = new Server({ hostKeys: [hostKey] }, (client) => {
   })));
 });
 
-const catalog = require('../src/install/catalog');
+const catalog = require('../src/install/catalog.ts');
 catalog.CATALOG.testsoft = {
   label: 'Demo software', description: 'A harmless stand-in installer used for the UI sandbox.', script: 'TestInstall.sh', configArg: 'positional',
   fields: [{ key: 'mode', label: 'Mode', type: 'select', required: true, default: 'ok', options: ['ok', 'transient', 'manual'] }, { key: 'password', label: 'Password', type: 'password', required: true, secret: true }],
@@ -38,16 +38,16 @@ catalog.CATALOG.testsoft = {
   build: (v) => ({ config: { testsoft: { mode: v.mode, password_env: 'KF_TEST_PASSWORD' } }, secrets: { KF_TEST_PASSWORD: v.password }, env: {}, ports: [{ port: 8085, label: 'Demo' }], accounts: [{ label: 'Demo account', username: 'svc', secretEnv: 'KF_TEST_PASSWORD' }], files: [], args: [], version: '1.0', instances: ['main'] }),
 };
 
-const { requireAuth } = require('../src/middleware/auth');
+const { requireAuth } = require('../src/middleware/auth.ts');
 const app = express();
 app.use(express.json());
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
-app.use('/api/auth', require('../src/routes/auth'));
-app.use('/api/kerberos', require('../src/routes/kerberosPublic'));
+app.use('/api/auth', require('../src/routes/auth.ts'));
+app.use('/api/kerberos', require('../src/routes/kerberosPublic.ts'));
 app.use('/api', requireAuth);
-app.use('/api/projects', require('../src/routes/projects'));
-app.use('/api', require('../src/routes/install'));
-app.use('/api/vault/credentials', require('../src/routes/credentials'));
+app.use('/api/projects', require('../src/routes/projects.ts'));
+app.use('/api', require('../src/routes/install.ts'));
+app.use('/api/vault/credentials', require('../src/routes/credentials.ts'));
 app.use('/api', (req, res) => res.status(404).json({ error: 'No such route' }));
 app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message, details: err.details })); // eslint-disable-line no-unused-vars
 const dist = path.join(__dirname, '..', '..', 'frontend', 'dist');

@@ -1,28 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { mock } = require('node:test');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 let diagnoseImpl = async () => ({});
 let probeImpl = async () => [];
-const aiClientPath = require.resolve('../src/services/aiClient');
-require.cache[aiClientPath] = {
-  id: aiClientPath,
-  filename: aiClientPath,
-  loaded: true,
-  exports: {
-    diagnose: async (...args) => diagnoseImpl(...args),
-    suggestProbes: async (...args) => probeImpl(...args),
-    reportOutcome: async () => true,
-  },
-};
-const evidencePath = require.resolve('../src/services/evidenceEngine');
-require.cache[evidencePath] = {
-  id: evidencePath,
-  filename: evidencePath,
-  loaded: true,
-  exports: { collectDynamicEvidence: async () => [] },
-};
+let harness;
 
-const harness = require('../src/services/repairHarness');
+const aiClientPath = pathToFileURL(path.resolve(__dirname, '../src/services/aiClient.ts')).href;
+const evidencePath = pathToFileURL(path.resolve(__dirname, '../src/services/evidenceEngine.ts')).href;
+const harnessPath = pathToFileURL(path.resolve(__dirname, '../src/services/repairHarness.ts')).href;
 
 const project = { vms: [{ name: 'vm1', os: 'linux' }], discovery: {}, desiredState: {} };
 const strong = {
@@ -38,6 +26,28 @@ function reset(diagnose = async () => strong, probes = async () => []) {
   diagnoseImpl = diagnose;
   probeImpl = probes;
 }
+
+// ESM `.ts` app modules cannot be replaced through require.cache. Register once.
+mock.module(aiClientPath, {
+  defaultExport: {
+    diagnose: async (...args) => diagnoseImpl(...args),
+    suggestProbes: async (...args) => probeImpl(...args),
+    reportOutcome: async () => true,
+  },
+  namedExports: {
+    diagnose: async (...args) => diagnoseImpl(...args),
+    suggestProbes: async (...args) => probeImpl(...args),
+    reportOutcome: async () => true,
+  },
+});
+mock.module(evidencePath, {
+  namedExports: { collectDynamicEvidence: async () => [] },
+  defaultExport: { collectDynamicEvidence: async () => [], collectEvidence: async () => [] },
+});
+
+test.before(async () => {
+  harness = await import(harnessPath);
+});
 
 test('failed exit_code cannot be normalised as success', async () => {
   reset();
@@ -82,12 +92,13 @@ test('verified cases omit commands containing credential-like material', () => {
 });
 
 test('explicitly destructive playbook steps cannot auto-apply', () => {
+  const safety = require('../src/services/safetyEngine.ts');
   const plan = [{ action: 'restart_service', description: 'risky', command: 'systemctl restart nginx', destructive: true }];
-  assert.equal(require('../src/services/safetyEngine').evaluateSafety({
+  assert.equal(safety.evaluateSafety({
     remediation_plan: plan,
     confidence: 0.95,
     matched_id: 'x',
     risk_level: 'low',
   }).classification, 'RISKY');
-  assert.equal(require('../src/services/safetyEngine').isHardBlocked({ remediation_plan: plan }), true);
+  assert.equal(safety.isHardBlocked({ remediation_plan: plan }), true);
 });

@@ -1,12 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { mock } = require('node:test');
+const { pathToFileURL } = require('node:url');
 
 // Stub every I/O edge; this test exercises the real setupOrchestrator control
 // flow, especially the claim that a post-install validation failure enters the
-// shared repair harness instead of ending as an opaque "Failed".
+// shared repair harness instead of ending as an opaque "Failed". ESM `.ts`
+// modules require node:test module mocking; require.cache cannot replace them.
 function stub(moduleName, exports) {
-  const file = require.resolve(`../src/services/${moduleName}`);
-  require.cache[file] = { id: file, filename: file, loaded: true, exports };
+  const file = require.resolve(`../src/services/${moduleName}.ts`);
+  const namedExports = Object.fromEntries(Object.entries(exports).filter(([key]) => key !== 'default'));
+  mock.module(pathToFileURL(file).href, {
+    namedExports,
+    defaultExport: exports.default ?? exports,
+  });
 }
 
 const passing = [
@@ -73,11 +80,11 @@ stub('provisioner', {
   cleanupBeforeRetry: async () => {},
   ProvisionError: class ProvisionError extends Error {},
 });
-stub('kubernetesAdapters', require('../src/services/kubernetesAdapters'));
+stub('kubernetesAdapters', require('../src/services/kubernetesAdapters.ts'));
 stub('cryptoVault', { getCredential: async () => ({ authType: 'password', secret: 'testpw' }) });
 stub('sshClient', { withConnection: async (vm, credential, fn) => fn({}), exec: async () => ({ code: 0, stdout: '', stderr: '' }) });
 
-const { runSetup, approveAndResume } = require('../src/services/setupOrchestrator');
+const { runSetup, approveAndResume } = require('../src/services/setupOrchestrator.ts');
 
 function makeProject() {
   return {

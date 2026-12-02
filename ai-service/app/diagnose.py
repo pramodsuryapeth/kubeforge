@@ -88,6 +88,43 @@ def build_query(
     ]))
 
 
+def _evidence_corpus(evidence) -> str:
+    """Lower-cased text of freshly collected host evidence."""
+    parts = []
+    for item in (evidence or [])[:MAX_EVIDENCE_ITEMS]:
+        if isinstance(item, dict):
+            parts.extend(_clip(item.get(key), 1500) for key in ("command", "stdout", "stderr"))
+        else:
+            parts.append(_clip(item, 1500))
+    return " ".join(parts).lower()
+
+
+def _matched_phrases(signals) -> list:
+    for signal in signals or []:
+        if signal.startswith("matched error signature(s): "):
+            return [
+                phrase.strip().lower()
+                for phrase in signal.split(": ", 1)[1].split(",")
+                if phrase.strip()
+            ]
+    return []
+
+
+def _evidence_corroborates(signals, evidence) -> bool:
+    """True when at least one matched signature also appears in host evidence.
+
+    A pattern found only in the caller's free-text failure report is a
+    hypothesis, not a verified diagnosis. Requiring the host's own output to
+    contain the signature is what keeps an unfamiliar failure from being
+    auto-remediated on the strength of a few coincidental words.
+    """
+    phrases = _matched_phrases(signals)
+    if not phrases:
+        return False
+    corpus = _evidence_corpus(evidence)
+    return any(phrase in corpus for phrase in phrases)
+
+
 def _manual_diagnosis(results: list, query: str) -> dict:
     closest = ""
     if results:
@@ -350,9 +387,19 @@ def diagnose(
     confidence = 0.40 + (0.55 * min(1.0, best.score)) + (0.05 * min(1.0, margin / 0.25))
     confidence = round(max(0.05, min(0.98, confidence)), 2)
 
+    # A retrieved pattern is a hypothesis until the host's own evidence backs
+    # it. When none of the matched signatures appear in the fresh evidence, the
+    # caller's free-text report is the only support: keep the suggestion, but
+    # withhold unattended auto-remediation.
+    supported = bool(best.exact_key) or _evidence_corroborates(best.signals, evidence)
+    if not supported:
+        confidence = round(min(confidence, MIN_AUTO_CONFIDENCE - 0.02), 2)
+
     risk_level = reasoning.risk_after_confidence(best.entry.get("risk_level", "medium"), confidence)
 
     signals = list(best.signals)
+    if not supported:
+        signals.append("no matching evidence signature; unattended auto-apply withheld")
     if signatures:
         signals.insert(0, "investigator supplied " + str(min(8, len(signatures))) + " failure signature(s)")
     if best.outcome_rate != 0.5:

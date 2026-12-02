@@ -5,8 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const provisioner = require('../src/services/provisioner');
-const { CNI_MATRIX, PROVISIONING_METHODS, CNI_OPTIONS } = require('../src/services/kubernetesAdapters');
+const provisioner = require('../src/services/provisioner.ts');
+const { CNI_MATRIX, PROVISIONING_METHODS, CNI_OPTIONS } = require('../src/services/kubernetesAdapters.ts');
 
 const project = (overrides = {}) => ({
   name: 'Cluster',

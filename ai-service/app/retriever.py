@@ -114,6 +114,46 @@ def _text_score(query: str, entry: dict = None, doc_tokens: set = None) -> float
     return (0.4 * _bm25(query, tokens)) + (0.6 * _coverage(query, tokens))
 
 
+def _phrase_matches(phrase: str, query_lower: str) -> bool:
+    """Substring match for real error phrases, word-boundary match for short
+    single words. Without the boundary, a keyword like "dead" matches inside
+    "0xDEAD" and a keyword like "apt" matches inside "adapt"."""
+    if len(phrase) <= 5 and phrase.isalpha():
+        return re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", query_lower) is not None
+    return phrase in query_lower
+
+
+# Vocabulary that shows up in almost every failure log but says nothing about
+# *which* failure this is. A phrase made entirely of these words is a weak
+# signal even if only one playbook currently uses it.
+_GENERIC_PHRASE_TOKENS = {
+    "error", "errors", "failed", "failure", "fail", "failing", "fatal",
+    "start", "started", "starting", "stop", "stopped", "stopping",
+    "run", "running", "operation", "operations", "timeout", "timed", "time",
+    "out", "memory", "permission", "permissions", "denied", "password", "passwords",
+    "dead", "alive", "available", "unavailable", "connect", "connection",
+    "connectivity", "refused", "reset", "closed", "open", "read", "write",
+    "access", "code", "exit", "status", "state", "invalid", "unexpected",
+    "internal", "unknown", "cannot", "could", "unable", "not", "none", "missing",
+    "problem", "issue", "service", "module", "process", "command", "option",
+    "value", "file", "path", "host", "node", "system", "systemctl", "logs",
+}
+_GENERIC_PHRASES = {
+    "operation timed out", "connection timed out", "timed out", "timeout",
+    "permission denied", "access denied", "out of memory", "failed to start",
+    "failed to stop", "failed to run", "failed to connect", "connection refused",
+    "connection reset", "not running", "not found", "not responding",
+    "unexpected error", "internal error", "unknown error", "command failed",
+}
+
+
+def _is_generic_phrase(phrase: str) -> bool:
+    if phrase in _GENERIC_PHRASES:
+        return True
+    tokens = _tokens(phrase)
+    return not tokens or tokens.issubset(_GENERIC_PHRASE_TOKENS)
+
+
 def _phrase_score(entry: dict, query_lower: str) -> tuple:
     """Exact keyword/substring hits. A single distinctive log signature is
     stronger evidence than many generic overlapping words."""
@@ -121,7 +161,7 @@ def _phrase_score(entry: dict, query_lower: str) -> tuple:
     seen = set()
     for keyword in (entry.get("keywords") or entry.get("symptoms") or []):
         phrase = str(keyword).strip().lower()
-        if len(phrase) < 4 or phrase in seen or phrase not in query_lower:
+        if len(phrase) < 4 or phrase in seen or not _phrase_matches(phrase, query_lower):
             continue
         seen.add(phrase)
         matched.append(phrase)
@@ -133,9 +173,15 @@ def _phrase_score(entry: dict, query_lower: str) -> tuple:
         # "connection timed out", which appears in several playbooks.
         idf = math.log(1.0 + _DOC_COUNT / (1 + _PHRASE_DF.get(phrase, 0)))
         specificity = max(0.25, idf / _MAX_PHRASE_IDF)
-        weights.append(min(1.0, len(phrase) / 18.0) * specificity)
+        weight = min(1.0, len(phrase) / 18.0) * specificity
+        # Generic failure vocabulary is not diagnostic on its own. Keep it as
+        # supporting evidence, but never let it dominate the ranking.
+        if _is_generic_phrase(phrase):
+            weight *= 0.35
+        weights.append(weight)
     divisor = max(1, min(4, len(weights)))
     return min(1.0, sum(weights) / divisor), matched[:6]
+
 
 
 def _context_score(entry: dict, wanted: dict) -> tuple:
@@ -214,8 +260,11 @@ def retrieve(
         exact_key = bool(preferred_id and entry.get("id") == preferred_id)
         # Weak lexical overlap with no exact signature is not evidence. This is
         # what makes an out-of-distribution failure abstain instead of latching
-        # onto an arbitrary playbook with a few shared shell words.
-        if not exact_key and not phrases and combined < 0.52:
+        # onto an arbitrary playbook with a few shared shell words. A match made
+        # only of generic failure vocabulary (e.g. "failed to start") counts as
+        # no signature and must clear the same bar.
+        strong_signature = any(not _is_generic_phrase(phrase) for phrase in phrases)
+        if not exact_key and not strong_signature and combined < 0.52:
             combined = 0.0
         if exact_key:
             combined = max(combined, 0.96)

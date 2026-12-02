@@ -9,7 +9,7 @@ import {
   PROVISIONING_METHODS,
   describeCniSupport,
   rolesForType,
-} from '../src/config/options.js';
+} from '../src/config/options.ts';
 
 test('the shipped AI choice stays stable for every project form', (): void => {
   const expected: string[] = ['KubeForge AI'];

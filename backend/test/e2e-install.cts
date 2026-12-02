@@ -37,7 +37,7 @@ const server = new Server({ hostKeys: [hostKey] }, (client) => {
 
 // The real AI service classifies the disk-cleanup fix as medium (auto-apply).
 // Force the high-risk branch for this scenario so the approval flow is covered.
-const aiClient = require('../src/services/aiClient');
+const aiClient = require('../src/services/aiClient.ts');
 const realDiagnose = aiClient.diagnose;
 aiClient.diagnose = async (payload) => {
   // This scenario models an external-only manual case. Keep its classification
@@ -75,7 +75,7 @@ aiClient.diagnose = async (payload) => {
   return result;
 };
 
-const catalog = require('../src/install/catalog');
+const catalog = require('../src/install/catalog.ts');
 
 // The real portHolders module is exercised by port-holders.test.cts. Here we
 // stub only its two remote calls so the E2E can simulate a holder without
@@ -107,9 +107,9 @@ require.cache[portHoldersPath] = {
     },
   },
 };
-const installer = require('../src/install/installer');
-const store = require('../src/install/store');
-const { withVm } = require('../src/install/remote');
+const installer = require('../src/install/installer.ts');
+const store = require('../src/install/store.ts');
+const { withVm } = require('../src/install/remote.ts');
 
 // stand-in software with the same shape as the real catalog entries
 catalog.CATALOG.testsoft = {
