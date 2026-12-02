@@ -1,8 +1,15 @@
 /** In-memory stand-ins for the Mongoose models, just enough API for the route tests (no MongoDB needed). */
 const crypto = require('crypto');
+const { mock } = require('node:test');
+const { pathToFileURL } = require('node:url');
 
 const oid = () => crypto.randomBytes(12).toString('hex');
-const stub = (rel, exports) => { const p = require.resolve(rel); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
+const stub = (rel, exports) => {
+  const p = require.resolve(rel);
+  const namedExports = Object.fromEntries(Object.entries(exports).filter(([key]) => key !== 'default'));
+  // ESM `.ts` models cannot be replaced through require.cache.
+  mock.module(pathToFileURL(p).href, { namedExports, defaultExport: exports.default ?? exports });
+};
 const match = (doc, q) => Object.entries(q || {}).every(([k, v]) => String(k === '_id' ? doc._id : doc[k]) === String(v));
 
 function collection(make) {

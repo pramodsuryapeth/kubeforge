@@ -4,6 +4,8 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { mock } = require('node:test');
+const { pathToFileURL } = require('node:url');
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 
@@ -12,14 +14,18 @@ const { install } = require('./memoryModels.cts') as { install: () => unknown };
 
 function stub(rel: string, exports: Record<string, unknown>) {
   const p = require.resolve(rel);
-  (require.cache as Record<string, NodeModule>)[p] = { id: p, filename: p, loaded: true, exports, children: [], paths: [], path: p, isPreloading: false, parent: null, require } as unknown as NodeModule;
+  const namedExports = Object.fromEntries(Object.entries(exports).filter(([key]) => key !== 'default'));
+  // ESM `.ts` app modules cannot be replaced through require.cache.
+  mock.module(pathToFileURL(p).href, {
+    namedExports,
+    defaultExport: exports.default ?? exports,
+  });
 }
 
 async function startApp(): Promise<{ db: unknown; server: Server; base: string }> {
   process.env.CREDENTIAL_ENCRYPTION_KEY = process.env.CREDENTIAL_ENCRYPTION_KEY || require('crypto').randomBytes(32).toString('hex');
   process.env.JWT_SECRET = process.env.JWT_SECRET || require('crypto').randomBytes(32).toString('hex');
   const db = install();
-  delete require.cache[require.resolve('../src/services/authService.ts')];
   stub('../src/services/cryptoVault.ts', {
     getCredential: async (ref) => ({ ref, username: 'tester', authType: 'password', secret: 'secret' }),
     storeCredential: async (ref, data) => ({ ref, ...data }),
@@ -33,12 +39,6 @@ async function startApp(): Promise<{ db: unknown; server: Server; base: string }
     internalRef: (ownerId, ref) => (ownerId ? `${ownerId}:${ref}` : ref),
     getKey: () => Buffer.alloc(32),
   });
-
-  delete require.cache[require.resolve('../src/routes/auth.ts')];
-  delete require.cache[require.resolve('../src/routes/projects.ts')];
-  delete require.cache[require.resolve('../src/routes/credentials.ts')];
-  delete require.cache[require.resolve('../src/routes/install.ts')];
-  delete require.cache[require.resolve('../src/middleware/auth.ts')];
 
   const requireAuth = require('../src/middleware/auth.ts').requireAuth;
   const authRouter = require('../src/routes/auth.ts').default;

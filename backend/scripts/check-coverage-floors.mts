@@ -28,7 +28,7 @@ const KEY = ['src/services/remediationEngine.ts', 'src/services/evidenceEngine.t
 
 function testFiles() {
   return readdirSync('test')
-    .filter((name) => name.endsWith('.test.cts') || name.endsWith('.test.mts'))
+    .filter((name) => name.endsWith('.test.cts') || name.endsWith('.test.mts') || name === 'e2e-routes.cts')
     .map((name) => `test/${name}`)
     .sort();
 }

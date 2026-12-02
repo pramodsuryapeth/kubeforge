@@ -1,29 +1,39 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { mock } = require('node:test');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 // Stub the same two I/O edges as the harness test: safety logic is real,
-// only AI retrieval and live evidence collection are replaced.
+// only AI retrieval and live evidence collection are replaced. ESM `.ts`
+// modules require node:test module mocking; require.cache cannot replace them.
 let diagnoseImpl = async () => ({});
 const outcomeCalls = [];
-const aiClientPath = require.resolve('../src/services/aiClient.ts');
-require.cache[aiClientPath] = {
-  id: aiClientPath,
-  filename: aiClientPath,
-  loaded: true,
-  exports: {
+let harness;
+const aiClientPath = pathToFileURL(path.resolve(__dirname, '../src/services/aiClient.ts')).href;
+const evidencePath = pathToFileURL(path.resolve(__dirname, '../src/services/evidenceEngine.ts')).href;
+const harnessPath = pathToFileURL(path.resolve(__dirname, '../src/services/repairHarness.ts')).href;
+
+mock.module(aiClientPath, {
+  defaultExport: {
     diagnose: async (...args) => diagnoseImpl(...args),
     reportOutcome: async (payload) => { outcomeCalls.push(payload); return true; },
+    suggestProbes: async () => [],
   },
-};
-const evidencePath = require.resolve('../src/services/evidenceEngine.ts');
-require.cache[evidencePath] = {
-  id: evidencePath,
-  filename: evidencePath,
-  loaded: true,
-  exports: { collectDynamicEvidence: async () => [] },
-};
+  namedExports: {
+    diagnose: async (...args) => diagnoseImpl(...args),
+    reportOutcome: async (payload) => { outcomeCalls.push(payload); return true; },
+    suggestProbes: async () => [],
+  },
+});
+mock.module(evidencePath, {
+  namedExports: { collectDynamicEvidence: async () => [] },
+  defaultExport: { collectDynamicEvidence: async () => [], collectEvidence: async () => [] },
+});
 
-const harness = require('../src/services/repairHarness.ts');
+test.before(async () => {
+  harness = await import(harnessPath);
+});
 
 const diagnosis = (overrides = {}) => ({
   root_cause: 'AD DS deployment module is unavailable',

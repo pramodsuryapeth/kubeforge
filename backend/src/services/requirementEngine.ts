@@ -13,28 +13,29 @@ const CHECKS = [
     key: 'missing-br-netfilter',
     label: 'br_netfilter kernel module loaded',
     severity: 'high',
-    isIssue: (d: any) => !d.kernelModules.br_netfilter,
+    // Missing discovery facts fail closed instead of crashing preflight.
+    isIssue: (d: any = {}) => !((d.kernelModules || {}).br_netfilter),
     evidenceCommand: 'lsmod | grep br_netfilter',
   },
   {
     key: 'missing-overlay-module',
     label: 'overlay kernel module loaded',
     severity: 'high',
-    isIssue: (d: any) => !d.kernelModules.overlay,
+    isIssue: (d: any = {}) => !((d.kernelModules || {}).overlay),
     evidenceCommand: 'lsmod | grep overlay',
   },
   {
     key: 'sysctl-bridge-nf-call-iptables',
     label: 'net.bridge.bridge-nf-call-iptables = 1',
     severity: 'high',
-    isIssue: (d: any) => d.sysctl['net.bridge.bridge-nf-call-iptables'] !== 1,
+    isIssue: (d: any = {}) => (d.sysctl || {})['net.bridge.bridge-nf-call-iptables'] !== 1,
     evidenceCommand: 'sysctl net.bridge.bridge-nf-call-iptables',
   },
   {
     key: 'sysctl-ip-forward',
     label: 'net.ipv4.ip_forward = 1',
     severity: 'high',
-    isIssue: (d: any) => d.sysctl['net.ipv4.ip_forward'] !== 1,
+    isIssue: (d: any = {}) => (d.sysctl || {})['net.ipv4.ip_forward'] !== 1,
     evidenceCommand: 'sysctl net.ipv4.ip_forward',
   },
   {

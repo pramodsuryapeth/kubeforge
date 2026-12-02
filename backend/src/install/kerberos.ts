@@ -8,7 +8,7 @@ import installer from './installer.ts';
 import hostStatus from './hostStatus.ts';
 import drivers from './drivers.ts';
 import catalog from './catalog.ts';
-const { derivePassphrase, encrypt } = mod_10;
+const { derivePassphrase, encrypt, decrypt } = mod_10;
 const { withVm } = mod_11;
 const { getCredential } = mod_12;
 const WORKER_DEST = '/opt/kubeforge/kerberos/config/worker-config.enc';
@@ -55,7 +55,6 @@ async function start(project: any, input: any, baseUrl: any) {
   } catch (e) { errors.push(...(e.details || [e.message])); }
   let dsrm = input.dsrm_password;
   if (!dsrm && setup.dsrm) {
-    const { decrypt } = require('./crypto.ts');
     dsrm = decrypt(Buffer.from(setup.dsrm, 'base64'), derivePassphrase(`kerberos-dsrm:${project.id}`));
   }
   if (!dsrm || String(dsrm).length < 8) errors.push('Directory Services Restore Mode password must be at least 8 characters');
@@ -95,7 +94,6 @@ function publicSession(project: any) {
 /** What the DC script GETs. Shape is dictated by kerberos-dc-setup.ps1. */
 function configResponse(project: any) {
   const k = project.kerberos;
-  const { decrypt } = require('./crypto.ts');
   const dsrm = decrypt(Buffer.from(k.dsrm, 'base64'), derivePassphrase(`kerberos-dsrm:${project.id}`));
   const dcCred = k.dc && k.dc.ip;
   const pkg = encrypt(JSON.stringify({ domain_fqdn: k.domain_fqdn, netbios_name: k.netbios_name, dc_ip: dcCred || null, issued_at: new Date().toISOString() }), derivePassphrase(`kerberos-package:${project.id}`));

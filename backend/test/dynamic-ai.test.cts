@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { mock } = require('node:test');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 // Load the real client before the harness test installs its I/O stubs.
 const realAiClient = require('../src/services/aiClient.ts');
@@ -59,35 +62,48 @@ test('safety gate auto-applies only allow-listed dynamic commands', () => {
 });
 
 // Stub the I/O edges before loading the harness so the investigation, adaptive
-// probe loop and safety decisions under test are all real.
+// probe loop and safety decisions under test are all real. ESM `.ts` modules
+// require node:test module mocking; require.cache cannot replace them.
 let diagnoseImpl = async () => ({});
 let probeImpl = async () => [];
 let probeCalls = [];
 let collectedCommands = [];
-const aiClientPath = require.resolve('../src/services/aiClient.ts');
-require.cache[aiClientPath] = {
-  id: aiClientPath,
-  filename: aiClientPath,
-  loaded: true,
-  exports: {
+let harness;
+const aiClientPath = pathToFileURL(path.resolve(__dirname, '../src/services/aiClient.ts')).href;
+const evidencePath = pathToFileURL(path.resolve(__dirname, '../src/services/evidenceEngine.ts')).href;
+const harnessPath = pathToFileURL(path.resolve(__dirname, '../src/services/repairHarness.ts')).href;
+
+mock.module(aiClientPath, {
+  defaultExport: {
     diagnose: async (...args) => diagnoseImpl(...args),
     suggestProbes: async (...args) => { probeCalls.push(args); return probeImpl(...args); },
     reportOutcome: async () => true,
   },
-};
-const evidencePath = require.resolve('../src/services/evidenceEngine.ts');
-require.cache[evidencePath] = {
-  id: evidencePath,
-  filename: evidencePath,
-  loaded: true,
-  exports: {
-    collectDynamicEvidence: async ({ commands = [] }) => {
+  namedExports: {
+    diagnose: async (...args) => diagnoseImpl(...args),
+    suggestProbes: async (...args) => { probeCalls.push(args); return probeImpl(...args); },
+    reportOutcome: async () => true,
+  },
+});
+mock.module(evidencePath, {
+  namedExports: {
+    collectDynamicEvidence: async ({ commands = [] } = {}) => {
       collectedCommands.push(...commands);
       return commands.map((command) => ({ command, stdout: '', stderr: '', exit_code: 0 }));
     },
   },
-};
-const harness = require('../src/services/repairHarness.ts');
+  defaultExport: {
+    collectDynamicEvidence: async ({ commands = [] } = {}) => {
+      collectedCommands.push(...commands);
+      return commands.map((command) => ({ command, stdout: '', stderr: '', exit_code: 0 }));
+    },
+    collectEvidence: async () => [],
+  },
+});
+
+test.before(async () => {
+  harness = await import(harnessPath);
+});
 
 const project = { vms: [{ name: 'vm1', os: 'linux' }], discovery: {}, desiredState: {} };
 const strong = {

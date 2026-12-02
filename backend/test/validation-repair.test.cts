@@ -1,12 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { mock } = require('node:test');
+const { pathToFileURL } = require('node:url');
 
 // Stub every I/O edge; this test exercises the real setupOrchestrator control
 // flow, especially the claim that a post-install validation failure enters the
-// shared repair harness instead of ending as an opaque "Failed".
+// shared repair harness instead of ending as an opaque "Failed". ESM `.ts`
+// modules require node:test module mocking; require.cache cannot replace them.
 function stub(moduleName, exports) {
   const file = require.resolve(`../src/services/${moduleName}.ts`);
-  require.cache[file] = { id: file, filename: file, loaded: true, exports };
+  const namedExports = Object.fromEntries(Object.entries(exports).filter(([key]) => key !== 'default'));
+  mock.module(pathToFileURL(file).href, {
+    namedExports,
+    defaultExport: exports.default ?? exports,
+  });
 }
 
 const passing = [

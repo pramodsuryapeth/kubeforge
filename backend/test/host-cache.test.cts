@@ -1,36 +1,43 @@
 /**
  * Cache + fast-read regression test for host installation details.
- * Run: node test/host-cache.test.cts
+ * Run: node --experimental-strip-types --experimental-test-module-mocks --test test/host-cache.test.cts
  */
 process.env.KF_HOST_SNAPSHOT_PARALLEL = '2';
 const assert = require('assert');
+const test = require('node:test');
+const { mock } = require('node:test');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
-const detailCache = require('../src/install/detailCache.ts');
-const installerPath = require.resolve('../src/install/installer.ts');
+const installerPath = pathToFileURL(path.resolve(__dirname, '../src/install/installer.ts')).href;
 let snapshotCalls = 0;
 let active = 0;
 let maxActive = 0;
 
-require.cache[installerPath] = {
-  id: installerPath,
-  filename: installerPath,
-  loaded: true,
-  exports: {
-    snapshot: async () => {
-      snapshotCalls += 1;
-      active += 1;
-      maxActive = Math.max(maxActive, active);
-      await new Promise((r) => setTimeout(r, 20));
-      active -= 1;
-      return { installations: [{ software: 'docker', meta: { state: 'completed' }, ports: [], uninstallable: true }], details: { docker: { config: { docker: true } } } };
-    },
-    overview: async () => [],
-    details: async () => null,
+const installer = {
+  snapshot: async () => {
+    snapshotCalls += 1;
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 20));
+    active -= 1;
+    return { installations: [{ software: 'docker', meta: { state: 'completed' }, ports: [], uninstallable: true }], details: { docker: { config: { docker: true } } } };
   },
+  overview: async () => [],
+  details: async () => null,
 };
-const hostStatus = require('../src/install/hostStatus.ts');
 
-(async () => {
+// ESM `.ts` modules cannot be stubbed through require.cache.
+mock.module(installerPath, { defaultExport: installer, namedExports: installer });
+
+const detailCache = require('../src/install/detailCache.ts');
+const hostStatus = require('../src/install/hostStatus.ts').default;
+
+test('cache separates reveal, invalidates, uses one parallel bulk session per host, and caches recent snapshots', async () => {
+  snapshotCalls = 0;
+  active = 0;
+  maxActive = 0;
+
   detailCache.clear();
   const key = detailCache.keyFor('p1', 'vm1', 'docker', false);
   detailCache.set(key, { config: { docker: { install: true } } });
@@ -39,7 +46,6 @@ const hostStatus = require('../src/install/hostStatus.ts');
   assert.strictEqual(detailCache.get(detailCache.keyFor('p1', 'vm1', 'docker', true)), null);
   detailCache.invalidate('p1', 'vm1', 'docker');
   assert.strictEqual(detailCache.get(key), null);
-  console.log('ok: installation detail cache separates reveal and invalidates by host/software');
 
   const project = {
     id: 'p-cache',
@@ -58,14 +64,11 @@ const hostStatus = require('../src/install/hostStatus.ts');
   assert.deepStrictEqual(hostStatus.details(project, 'h1', 'docker'), { config: { docker: true } });
   assert.strictEqual(hostStatus.row(project, 'h2').reachable, true);
   const firstCheck = project.hostStatus.h1.checkedAt;
-  console.log('ok: Check Connection uses one bulk read per host, in parallel');
 
   await hostStatus.snapshot(project, { results, fresh: false });
   assert.strictEqual(snapshotCalls, 2, 'recent snapshot is reused without contacting hosts');
   assert.strictEqual(project.hostStatus.h1.checkedAt, firstCheck);
-  console.log('ok: cached check reuses a recent snapshot and opens no host session');
 
   await hostStatus.snapshot(project, { results, fresh: true });
   assert.strictEqual(snapshotCalls, 4, 'explicit live check still refreshes every host');
-  console.log('ok: explicit live refresh still reads every host');
-})().catch((err) => { console.error(err); process.exit(1); });
+});

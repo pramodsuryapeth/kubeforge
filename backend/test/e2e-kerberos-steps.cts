@@ -3,10 +3,18 @@
  * Run: node test/e2e-kerberos-steps.cts
  */
 const assert = require('assert');
+const { mock } = require('node:test');
+const { pathToFileURL } = require('node:url');
 
-const stub = (rel, exports) => { const p = require.resolve(rel); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
+const stub = (rel, exports) => {
+  let p;
+  try { p = require.resolve(rel); } catch { p = require.resolve(`${rel}.ts`); }
+  const namedExports = Object.fromEntries(Object.entries(exports).filter(([key]) => key !== 'default'));
+  // ESM `.ts` modules require node:test module mocking; require.cache cannot replace them.
+  mock.module(pathToFileURL(p).href, { namedExports, defaultExport: exports.default ?? exports });
+};
 
-stub('../src/install/kerberos', {
+stub('../src/install/kerberos.ts', {
   async start(project, input) {
     project.kerberos = {
       dcVm: input.dcVm,
@@ -24,7 +32,7 @@ stub('../src/install/kerberos', {
     return { state: 'completed', message: 'DC script completed' };
   },
 });
-stub('../src/install/installer', {
+stub('../src/install/installer.ts', {
   async overview() { return [{ software: 'kerberos', meta: { state: 'completed' } }]; },
 });
 
