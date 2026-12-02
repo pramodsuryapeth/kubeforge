@@ -10,7 +10,7 @@ const lavender = { 50: '#F7F5FB', 100: '#EFEAF6', 200: '#E6E0F0', 300: '#D2C8E3'
 
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{js,jsx}'],
+  content: ['./index.html', './src/**/*.{js,jsx,ts,tsx}'],
   theme: {
     extend: {
       colors: {
