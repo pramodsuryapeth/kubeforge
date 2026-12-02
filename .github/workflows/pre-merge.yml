@@ -44,11 +44,17 @@ jobs:
       - name: Check TypeScript test syntax
         run: npm run check:test-syntax
 
+      - name: Check TypeScript source types
+        run: npm run check
+
       - name: Run TypeScript unit and module tests with coverage
         run: npm run test:coverage
 
       - name: Run CI-safe integration tests
         run: npm run test:integration:ci
+
+      - name: npm audit (high+)
+        run: npm audit --audit-level=high
 
   frontend-unit-build:
     name: TypeScript module tests and build (frontend)
@@ -74,11 +80,17 @@ jobs:
       - name: Check TypeScript test syntax
         run: npm run check:test-syntax
 
+      - name: Check TypeScript source types
+        run: npm run check
+
       - name: Run TypeScript module tests with coverage
         run: npm run test:coverage
 
       - name: Build production bundle
         run: npm run build
+
+      - name: npm audit (high+)
+        run: npm audit --audit-level=high
 
   ai-service-unit:
     name: Python unit and module tests (ai-service)
@@ -104,6 +116,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
+          pip install pip-audit
+
+      - name: pip-audit
+        run: pip-audit -r requirements.txt -r requirements-dev.txt
 
       - name: Run AI service unit/module tests with coverage
         run: bash scripts/coverage.sh

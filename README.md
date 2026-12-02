@@ -219,25 +219,40 @@ docker-compose.yml
 ## Development checks
 
 ```bash
+# TypeScript source check + test syntax + full CI-safe backend suite
 cd backend
-npm run test:routes
-npm run test:projects
-npm run test:kerberos-steps
-npm run test:install
-npm run test:auth
-npm run test:harness
-npm run test:provisioner
-npm run test:linux-scripts
+npm run check
+npm run check:test-syntax
+npm run test:ci
+npm run test:coverage
 
-cd ../ai-service && python3 -m unittest discover -s tests -t . -v
-cd ../frontend && npm run build
+# Real Python/FastAPI tests + golden + held-out challenge
+cd ../ai-service
+python3 -m unittest discover -s tests -t . -v
+python3 scripts/evaluate_golden_set.py
+python3 scripts/evaluate_challenge_set.py
+
+# React/Vite type check + tests + production bundle
+cd ../frontend
+npm run check
+npm run test:ci
+npm run test:coverage
+```
+
+`npm run check` is **not currently green on this converted TypeScript tree**; CI uses `npm run check:test-syntax`. `npm run test:ci` is green. Live-server tests are not CI-safe: `npm run test:live:ai`, `test:live:windows`, `test:live:sandbox`, `test:install`, `test:windows`. `KF_SCRIPT_DIR`, real MongoDB, SSH/WinRM, pwsh, Docker/VM infra, `AI_SERVICE_URL`, `AI_ADMIN_TOKEN`, `CREDENTIAL_ENCRYPTION_KEY`, `JWT_SECRET`, `MONGODB_URI`, `PUBLIC_BASE_URL` are required where applicable.
+
+Security checks:
+```bash
+cd backend && npm audit --audit-level=high
+cd ../frontend && npm audit --audit-level=high
+cd ../ai-service && pip-audit -r requirements.txt -r requirements-dev.txt
 ```
 
 ### Coverage and benchmark
 
 ```bash
 # Coverage (fails below the configured floor)
-cd backend && npm run test:coverage   # global + per-directory floors; see scripts/check-coverage-floors.mjs
+cd backend && npm run test:coverage   # global + per-directory floors; see scripts/check-coverage-floors.mts
 cd ../frontend && npm run test:coverage
 cd ../ai-service && pip install -r requirements-dev.txt && bash scripts/coverage.sh
 
@@ -249,13 +264,8 @@ cd ai-service && python3 scripts/benchmark_latency.py --iterations 50
 
 ### Coverage caveats
 
-- **Node's built-in coverage only reports files it loads.** Backend `test:coverage` adds
-  `--test-coverage-include=src/**` so unloaded files count as 0; floors are global + per-directory
-  (`backend/scripts/check-coverage-floors.mjs`). Per-directory numbers are the mean of per-file
-  percentages Node prints, since Node emits no per-directory totals.
-- **Frontend `100%` is not app-wide.** Node cannot instrument `.jsx`. The number covers only the
-  JS modules the unit tests import (`src/config/options.js` today); `.jsx` components need a real
-  coverage tool (e.g. `vitest --coverage` / `nyc`) plus component tests. `test/**` is excluded.
+- **Backend `test:coverage` uses c8 `--all`.** Unloaded `src/**` counts as 0. Floors are global + per-directory, aggregated from summed totals (`backend/scripts/check-coverage-floors.mts`). CI-safe `e2e-routes` is included. `test:integration:ci` runs separately. **Thresholds are not lowered.**
+- **Frontend is `.tsx`.** `check:test-syntax` uses `tsc` `noCheck`; `npm run check` is full source `tsc`. Coverage uses Node `--test-coverage-*` on `.mts` tests. **`100%` is not app-wide unless app modules are imported.** `test/**` excluded.
 - **AI coverage** uses `coverage.py` over `app/` + `eval/`.
 
 
@@ -280,14 +290,17 @@ Adversarial and workflow-level tests cover each of those cases.
 
 Pull requests into `main` automatically run `.github/workflows/pre-merge.yml`.
 
-- Backend: TypeScript unit/module tests and TypeScript test syntax check.
-- Frontend: TypeScript module tests, TypeScript test syntax check and production build.
-- Integration, SSH/WinRM and E2E tests are intentionally skipped; they need real hosts or elevated privileges.
+- Backend: `npm run check:test-syntax`, `test:coverage`, `test:integration:ci`, `npm audit --audit-level=high`.
+- Frontend: `check:test-syntax`, `test:coverage`, production build, `npm audit --audit-level=high`.
+- AI service: `coverage.sh`, golden-set, **held-out challenge set**, latency benchmark, `pip-audit`.
+- Code is **TypeScript `.ts/.tsx/.cts/.mts`, `.jsx` imports resolved by Vite, Python**. No JS-only claim.
+- CI-safe local integration/fake SSH runs; live tests skipped: real AI service, real MongoDB, real SSH/WinRM, pwsh, Docker/VM infra, `test:live:*`, `ui-sandbox`. **`npm run check` is not currently green; don't claim.**
 
 The required status check names are:
 
 - `TypeScript unit and module tests (backend)`
 - `TypeScript module tests and build (frontend)`
+- `Python unit and module tests (ai-service)`
 
 In GitHub, require both checks under **Settings → Branches → main → Branch protection rules** so they must pass before merging.
 
@@ -305,4 +318,4 @@ The hosted documentation is published with GitHub Pages from the `docs/` folder 
 
 ## Extending the system
 
-Curated knowledge-base entries live in `ai-service/kb/v1/` and are validated at startup. Approved dynamic entries are stored on the mounted `ai-data` volume at `/data/dynamic_kb.json`. Deterministic host fixes belong in `backend/src/services/manualPlaybooks.js`. New installers and uninstallers live under `backend/scripts/linux/` and `backend/scripts/windows/`.
+Curated knowledge-base entries live in `ai-service/kb/v1/` and are validated at startup. Approved dynamic entries are stored on the mounted `ai-data` volume at `/data/dynamic_kb.json`. Deterministic host fixes belong in `backend/src/services/manualPlaybooks.ts`. New installers and uninstallers live under `backend/scripts/linux/` and `backend/scripts/windows/`.
