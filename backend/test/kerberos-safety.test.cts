@@ -23,7 +23,7 @@ require.cache[evidencePath] = {
   exports: { collectDynamicEvidence: async () => [] },
 };
 
-const harness = require('../src/services/repairHarness');
+const harness = require('../src/services/repairHarness.ts');
 
 const diagnosis = (overrides = {}) => ({
   root_cause: 'AD DS deployment module is unavailable',

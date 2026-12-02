@@ -233,6 +233,33 @@ cd ../ai-service && python3 -m unittest discover -s tests -t . -v
 cd ../frontend && npm run build
 ```
 
+### Coverage and benchmark
+
+```bash
+# Coverage (fails below the configured floor)
+cd backend && npm run test:coverage   # global + per-directory floors; see scripts/check-coverage-floors.mjs
+cd ../frontend && npm run test:coverage
+cd ../ai-service && pip install -r requirements-dev.txt && bash scripts/coverage.sh
+
+# Golden-set accuracy, held-out challenge set, and diagnosis latency
+cd ai-service && python3 scripts/evaluate_golden_set.py       # regression set (tuned)
+cd ai-service && python3 scripts/evaluate_challenge_set.py    # held-out; safe, not necessarily 100%
+cd ai-service && python3 scripts/benchmark_latency.py --iterations 50
+```
+
+### Coverage caveats
+
+- **Node's built-in coverage only reports files it loads.** Backend `test:coverage` adds
+  `--test-coverage-include=src/**` so unloaded files count as 0; floors are global + per-directory
+  (`backend/scripts/check-coverage-floors.mjs`). Per-directory numbers are the mean of per-file
+  percentages Node prints, since Node emits no per-directory totals.
+- **Frontend `100%` is not app-wide.** Node cannot instrument `.jsx`. The number covers only the
+  JS modules the unit tests import (`src/config/options.js` today); `.jsx` components need a real
+  coverage tool (e.g. `vitest --coverage` / `nyc`) plus component tests. `test/**` is excluded.
+- **AI coverage** uses `coverage.py` over `app/` + `eval/`.
+
+
+
 KubeForge AI includes bounded high-level reasoning by default. It compares the
 retrieved hypotheses, records evidence gaps and plan checks, lowers confidence
 for ambiguous matches, and asks the repair harness for one more read-only probe

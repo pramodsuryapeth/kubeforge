@@ -5,7 +5,7 @@
  * Run: node test/failure-investigator.test.cts
  */
 const assert = require('assert');
-const { investigate } = require('../src/services/failureInvestigator');
+const { investigate } = require('../src/services/failureInvestigator.ts');
 
 const errorLine = 'ERROR: C:\\ProgramData\\KubeForge\\nginx\\script\\NginxInstallation.ps1 : TCP port 80 is already in use by PID 4.';
 const issue = {

@@ -2,9 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 // Load the real client before the harness test installs its I/O stubs.
-const realAiClient = require('../src/services/aiClient');
-const guard = require('../src/services/dynamicAiGuard');
-const { evaluateSafety, isHardBlocked } = require('../src/services/safetyEngine');
+const realAiClient = require('../src/services/aiClient.ts');
+const guard = require('../src/services/dynamicAiGuard.ts');
+const { evaluateSafety, isHardBlocked } = require('../src/services/safetyEngine.ts');
 
 test('probe validation accepts only bounded read-only commands', () => {
   assert.deepEqual(
@@ -87,7 +87,7 @@ require.cache[evidencePath] = {
     },
   },
 };
-const harness = require('../src/services/repairHarness');
+const harness = require('../src/services/repairHarness.ts');
 
 const project = { vms: [{ name: 'vm1', os: 'linux' }], discovery: {}, desiredState: {} };
 const strong = {

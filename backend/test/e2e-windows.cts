@@ -15,10 +15,10 @@ const PWSH = process.env.PWSH || 'pwsh';
 const stub = (rel, exports) => { const p = require.resolve(rel); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
 stub('../src/services/cryptoVault', { getCredential: async () => ({ username: 'Administrator', authType: 'password', secret: 'winpw', passphrase: null }) });
 
-const winrm = require('../src/install/winrm');
-const drivers = require('../src/install/drivers');
-const catalog = require('../src/install/catalog');
-const installer = require('../src/install/installer');
+const winrm = require('../src/install/winrm.ts');
+const drivers = require('../src/install/drivers.ts');
+const catalog = require('../src/install/catalog.ts');
+const installer = require('../src/install/installer.ts');
 
 let maxCmd = 0;
 winrm.setExecutor((script) => new Promise((resolve) => {
@@ -101,7 +101,7 @@ const SECRET = 'S3cretPassw0rd!';
 
   // ---- Kerberos DC over WinRM (stub DC script, real runner, env-var token, BOM-prefixed status file)
   execSync('rm -rf /tmp/kfwin');
-  const kerberos = require('../src/install/kerberos');
+  const kerberos = require('../src/install/kerberos.ts');
   const kproj = { id: 'p1', vms: [{ name: 'dc01', ip: '10.2.2.2', port: 5986, credentialRef: 'c', os: 'windows' }], markModified() {}, async save() {},
     kerberos: { dcVm: 'dc01', workers: [], domain_fqdn: 'corp.example.com', netbios_name: 'CORP', baseUrl: 'http://10.0.0.5:5000', dc: {} } };
   const kev = [];

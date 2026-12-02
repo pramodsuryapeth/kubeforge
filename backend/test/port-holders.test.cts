@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const holders = require('../src/install/portHolders');
+const holders = require('../src/install/portHolders.ts');
 
 test('normalizes and de-duplicates inspected listeners', () => {
   const rows = [

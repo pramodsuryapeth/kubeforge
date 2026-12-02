@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 
-const auth = require('../src/services/authService');
+const auth = require('../src/services/authService.ts');
 
 function withJwtSecret(value, fn) {
   const previous = process.env.JWT_SECRET;

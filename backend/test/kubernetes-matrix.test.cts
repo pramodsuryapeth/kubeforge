@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const projectService = require('../src/services/projectService');
-const adapters = require('../src/services/kubernetesAdapters');
-const { buildDesiredState, ensureDesiredState } = require('../src/services/requirementEngine');
-const { generateDiff } = require('../src/services/preflightEngine');
-const { getAdapter } = require('../src/services/provisioner');
+const projectService = require('../src/services/projectService.ts');
+const adapters = require('../src/services/kubernetesAdapters.ts');
+const { buildDesiredState, ensureDesiredState } = require('../src/services/requirementEngine.ts');
+const { generateDiff } = require('../src/services/preflightEngine.ts');
+const { getAdapter } = require('../src/services/provisioner.ts');
 
 const PROJECT = (method, cni) => ({
   type: 'kubernetes',

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { evaluateSafety, MIN_AUTO_CONFIDENCE } = require('../src/services/safetyEngine');
+const { evaluateSafety, MIN_AUTO_CONFIDENCE } = require('../src/services/safetyEngine.ts');
 
 const confidentLowRisk = {
   matched_id: 'swap-enabled',
@@ -83,7 +83,7 @@ test('aiClient sends canonical issue metadata and normalises the response', asyn
   };
 
   try {
-    const aiClient = require('../src/services/aiClient');
+    const aiClient = require('../src/services/aiClient.ts');
     const result = await aiClient.diagnose({
       vmName: 'web-01',
       os: 'linux',
@@ -141,7 +141,7 @@ test('aiClient preserves bounded high-level reasoning without trusting extra fie
   });
 
   try {
-    const aiClient = require('../src/services/aiClient');
+    const aiClient = require('../src/services/aiClient.ts');
     const result = await aiClient.diagnose({
       vmName: 'node-01',
       os: 'linux',
@@ -163,7 +163,7 @@ test('aiClient outcome reporting is non-fatal when feedback fails', async () => 
   const originalFetch = global.fetch;
   global.fetch = async () => { throw new Error('network down'); };
   try {
-    const aiClient = require('../src/services/aiClient');
+    const aiClient = require('../src/services/aiClient.ts');
     assert.equal(await aiClient.reportOutcome({ matchedId: 'swap-enabled', success: true }), false);
     assert.equal(await aiClient.reportOutcome({ matchedId: null, success: true }), false);
   } finally {

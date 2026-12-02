@@ -5,8 +5,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { investigate } = require('../src/services/failureInvestigator');
-const { resolve } = require('../src/services/manualPlaybooks');
+const { investigate } = require('../src/services/failureInvestigator.ts');
+const { resolve } = require('../src/services/manualPlaybooks.ts');
 
 test('failureInvestigator maps observed signatures to expected playbook keys', () => {
   const rke2 = investigate({ description: 'rke2-server.service failed to start', output: 'failed to start rke2-server', os: 'linux' });

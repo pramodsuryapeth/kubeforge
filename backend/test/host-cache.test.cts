@@ -5,7 +5,7 @@
 process.env.KF_HOST_SNAPSHOT_PARALLEL = '2';
 const assert = require('assert');
 
-const detailCache = require('../src/install/detailCache');
+const detailCache = require('../src/install/detailCache.ts');
 const installerPath = require.resolve('../src/install/installer');
 let snapshotCalls = 0;
 let active = 0;
@@ -28,7 +28,7 @@ require.cache[installerPath] = {
     details: async () => null,
   },
 };
-const hostStatus = require('../src/install/hostStatus');
+const hostStatus = require('../src/install/hostStatus.ts');
 
 (async () => {
   detailCache.clear();

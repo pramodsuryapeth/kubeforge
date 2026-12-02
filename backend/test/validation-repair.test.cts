@@ -73,11 +73,11 @@ stub('provisioner', {
   cleanupBeforeRetry: async () => {},
   ProvisionError: class ProvisionError extends Error {},
 });
-stub('kubernetesAdapters', require('../src/services/kubernetesAdapters'));
+stub('kubernetesAdapters', require('../src/services/kubernetesAdapters.ts'));
 stub('cryptoVault', { getCredential: async () => ({ authType: 'password', secret: 'testpw' }) });
 stub('sshClient', { withConnection: async (vm, credential, fn) => fn({}), exec: async () => ({ code: 0, stdout: '', stderr: '' }) });
 
-const { runSetup, approveAndResume } = require('../src/services/setupOrchestrator');
+const { runSetup, approveAndResume } = require('../src/services/setupOrchestrator.ts');
 
 function makeProject() {
   return {

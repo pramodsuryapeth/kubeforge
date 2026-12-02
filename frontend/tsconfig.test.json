@@ -3,12 +3,17 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "noEmit": true,
     "noCheck": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
-    "allowJs": true
+    "allowJs": false
   },
-  "include": ["test/**/*.mts", "src/config/options.js"]
+  "include": [
+    "test/**/*.mts",
+    "src/config/options.ts"
+  ]
 }

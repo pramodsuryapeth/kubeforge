@@ -35,13 +35,13 @@ const ssh = new Server({ hostKeys: [hostKey] }, (client) => {
   })));
 });
 
-const kerberos = require('../src/install/kerberos');
-const store = require('../src/install/store');
-const { withVm } = require('../src/install/remote');
-const { derivePassphrase, encrypt } = require('../src/install/crypto');
-const pipelineRouter = require('../src/routes/pipeline');
-const router = require('../src/routes/install');
-const publicRouter = require('../src/routes/kerberosPublic');
+const kerberos = require('../src/install/kerberos.ts');
+const store = require('../src/install/store.ts');
+const { withVm } = require('../src/install/remote.ts');
+const { derivePassphrase, encrypt } = require('../src/install/crypto.ts');
+const pipelineRouter = require('../src/routes/pipeline.ts');
+const router = require('../src/routes/install.ts');
+const publicRouter = require('../src/routes/kerberosPublic.ts');
 const app = express(); app.use(express.json());
 app.use('/api/kerberos', publicRouter); // token-protected, no session (as in server.js)
 app.use('/api', (req, res, next) => { req.user = { id: 'u1' }; next(); }); // stands in for requireAuth

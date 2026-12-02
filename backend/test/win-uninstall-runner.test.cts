@@ -10,8 +10,8 @@
  * Run: node test/win-uninstall-runner.test.cts
  */
 const assert = require('assert');
-const { winRunnerScript } = require('../src/install/winwrapper');
-const drivers = require('../src/install/drivers');
+const { winRunnerScript } = require('../src/install/winwrapper.ts');
+const drivers = require('../src/install/drivers.ts');
 
 const root = 'C:\\ProgramData\\KubeForge\\iis';
 const entry = { uninstall: true, noDecrypt: true, script: 'IISUninstall.ps1' };

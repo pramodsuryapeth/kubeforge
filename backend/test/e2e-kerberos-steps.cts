@@ -28,7 +28,7 @@ stub('../src/install/installer', {
   async overview() { return [{ software: 'kerberos', meta: { state: 'completed' } }]; },
 });
 
-const { runSetup, chooseHosts } = require('../src/services/kerberosSetupOrchestrator');
+const { runSetup, chooseHosts } = require('../src/services/kerberosSetupOrchestrator.ts');
 
 const makeProject = (discovery) => ({
   id: 'p1', type: 'kerberos', status: 'Draft',

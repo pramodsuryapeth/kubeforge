@@ -23,8 +23,8 @@ require.cache[evidencePath] = {
   exports: { collectDynamicEvidence: async () => [] },
 };
 
-const harness = require('../src/services/repairHarness');
-const { investigate } = require('../src/services/failureInvestigator');
+const harness = require('../src/services/repairHarness.ts');
+const { investigate } = require('../src/services/failureInvestigator.ts');
 
 const project = { vms: [{ name: 'vm1', os: 'linux' }], discovery: {}, autoApproveRisky: false };
 

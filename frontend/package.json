@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "predev": "node scripts/copy-doc-reference-images.mjs",
-    "prebuild": "node scripts/copy-doc-reference-images.mjs",
+    "predev": "node scripts/copy-doc-reference-images.mts",
+    "prebuild": "node scripts/copy-doc-reference-images.mts",
     "build": "vite build",
     "preview": "vite preview",
     "check:test-syntax": "tsc -p tsconfig.test.json",
     "test:unit": "node --experimental-strip-types --test test/*.test.mts",
-    "test:ci": "npm run check:test-syntax && npm run test:unit && npm run build"
+    "test:coverage": "node --experimental-strip-types --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=test/** --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=95 --test test/*.test.mts",
+    "test:ci": "npm run check:test-syntax && npm run test:unit && npm run build",
+    "check": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "lucide-react": "^0.446.0",
@@ -21,6 +23,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.47",

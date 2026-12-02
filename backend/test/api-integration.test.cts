@@ -40,11 +40,11 @@ async function startApp(): Promise<{ db: unknown; server: Server; base: string }
   delete require.cache[require.resolve('../src/routes/install')];
   delete require.cache[require.resolve('../src/middleware/auth')];
 
-  const { requireAuth } = require('../src/middleware/auth');
-  const authRouter = require('../src/routes/auth');
-  const projectsRouter = require('../src/routes/projects');
-  const credentialsRouter = require('../src/routes/credentials');
-  const installRouter = require('../src/routes/install');
+  const { requireAuth } = require('../src/middleware/auth.ts');
+  const authRouter = require('../src/routes/auth.ts');
+  const projectsRouter = require('../src/routes/projects.ts');
+  const credentialsRouter = require('../src/routes/credentials.ts');
+  const installRouter = require('../src/routes/install.ts');
 
   const app = express();
   app.use(express.json());

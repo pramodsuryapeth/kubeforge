@@ -44,8 +44,8 @@ jobs:
       - name: Check TypeScript test syntax
         run: npm run check:test-syntax
 
-      - name: Run TypeScript unit and module tests
-        run: npm run test:unit
+      - name: Run TypeScript unit and module tests with coverage
+        run: npm run test:coverage
 
       - name: Run CI-safe integration tests
         run: npm run test:integration:ci
@@ -74,8 +74,8 @@ jobs:
       - name: Check TypeScript test syntax
         run: npm run check:test-syntax
 
-      - name: Run TypeScript module tests
-        run: npm run test:unit
+      - name: Run TypeScript module tests with coverage
+        run: npm run test:coverage
 
       - name: Build production bundle
         run: npm run build
@@ -96,15 +96,23 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: ai-service/requirements.txt
+          cache-dependency-path: |
+            ai-service/requirements.txt
+            ai-service/requirements-dev.txt
 
       - name: Install AI service dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
-      - name: Run AI service unit/module tests
-        run: python -m unittest discover -s tests -t . -v
+      - name: Run AI service unit/module tests with coverage
+        run: bash scripts/coverage.sh
 
       - name: Run golden-set evaluation
         run: python scripts/evaluate_golden_set.py
+
+      - name: Run held-out challenge set (safety + regression floor)
+        run: python scripts/evaluate_challenge_set.py
+
+      - name: Diagnosis latency benchmark (informational)
+        run: python scripts/benchmark_latency.py --iterations 5 --warmup 1
