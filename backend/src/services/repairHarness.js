@@ -17,6 +17,7 @@ const { evaluateSafety, isHardBlocked, MIN_AUTO_CONFIDENCE } = require('./safety
 const { collectDynamicEvidence } = require('./evidenceEngine');
 const { investigate, extractSignatures } = require('./failureInvestigator');
 const { selectProbes } = require('./evidenceCatalog');
+const { containsSecretMaterial } = require('./dynamicAiGuard');
 const manualPlaybooks = require('./manualPlaybooks');
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -44,10 +45,14 @@ function uniqueEvidence(items) {
 }
 
 function normalizeEntries(entries) {
-  return (Array.isArray(entries) ? entries : []).map((entry) => ({
-    ...entry,
-    success: entry && entry.success !== false && (entry.exitCode === undefined || entry.exitCode === 0),
-  }));
+  return (Array.isArray(entries) ? entries : []).map((entry) => {
+    const raw = entry || {};
+    const exitCode = raw.exitCode !== undefined ? raw.exitCode : raw.exit_code;
+    const exitOk = exitCode === undefined || exitCode === null || Number(exitCode) === 0;
+    const reportedOk = raw.success === undefined || raw.success === null
+      || raw.success === true || raw.success === 'true';
+    return { ...raw, success: reportedOk && exitOk };
+  });
 }
 
 function failedEntryLines(entries) {
@@ -107,7 +112,17 @@ function caseContext(project, vmName, stage, issue = {}, currentState, desiredSt
 
 function verifiedCommands(entries) {
   return (entries || [])
-    .filter((entry) => entry && entry.command && entry.success !== false && (entry.exitCode === undefined || entry.exitCode === 0 || entry.exit_code === 0))
+    .filter((entry) => {
+      if (!entry || !entry.command) return false;
+      const raw = entry;
+      const reportedOk = raw.success === undefined || raw.success === null
+        || raw.success === true || raw.success === 'true';
+      const code = raw.exitCode !== undefined ? raw.exitCode : raw.exit_code;
+      const exitOk = code === undefined || code === null || Number(code) === 0;
+      // Verified learning never stores credential-like material, even when the
+      // original command ran successfully.
+      return reportedOk && exitOk && !containsSecretMaterial(String(raw.command));
+    })
     .map((entry) => ({
       command: clipHistory(entry.command, MAX_HISTORY_COMMAND_LENGTH),
       exitCode: Number.isFinite(Number(entry.exitCode ?? entry.exit_code)) ? Number(entry.exitCode ?? entry.exit_code) : 0,
@@ -276,17 +291,24 @@ async function diagnoseFailure({
       probes = probes.slice(0, MAX_ADAPTIVE_PROBES);
       if (probes.length) {
         emitStep(emit, `[${stage}] Adaptive evidence probes: ${probes.join(' | ')}`);
-        // eslint-disable-next-line no-await-in-loop
-        const probed = await collectDynamicEvidence({
-          project,
-          vmName,
-          os: context.os,
-          commands: probes,
-        });
-        allEvidence = uniqueEvidence([...allEvidence, ...probed]);
-        diagnosis = await askAI(allEvidence);
-        emitReasoning(diagnosis);
-        emitStep(emit, `[${stage}] Refined diagnosis after ${probes.length} probe(s): ${diagnosis.matched_id || 'no match'} (confidence ${Number(diagnosis.confidence || 0).toFixed(2)})`);
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const probed = await collectDynamicEvidence({
+            project,
+            vmName,
+            os: context.os,
+            commands: probes,
+          });
+          allEvidence = uniqueEvidence([...allEvidence, ...probed]);
+          // Keep the first diagnosis until the refined one has succeeded. A
+          // probe is an enhancement and must never erase a usable diagnosis.
+          const refined = await askAI(allEvidence);
+          diagnosis = refined;
+          emitReasoning(diagnosis);
+          emitStep(emit, `[${stage}] Refined diagnosis after ${probes.length} probe(s): ${diagnosis.matched_id || 'no match'} (confidence ${Number(diagnosis.confidence || 0).toFixed(2)})`);
+        } catch (probeErr) {
+          emitStep(emit, `[${stage}] Adaptive probe round could not refine diagnosis; keeping initial diagnosis: ${probeErr.message}`);
+        }
       }
     }
   } catch (err) {
