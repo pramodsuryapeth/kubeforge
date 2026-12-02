@@ -80,3 +80,14 @@ test('verified cases omit commands containing credential-like material', () => {
   });
   assert.deepEqual(verified.commands, ['swapoff -a']);
 });
+
+test('explicitly destructive playbook steps cannot auto-apply', () => {
+  const plan = [{ action: 'restart_service', description: 'risky', command: 'systemctl restart nginx', destructive: true }];
+  assert.equal(require('../src/services/safetyEngine').evaluateSafety({
+    remediation_plan: plan,
+    confidence: 0.95,
+    matched_id: 'x',
+    risk_level: 'low',
+  }).classification, 'RISKY');
+  assert.equal(require('../src/services/safetyEngine').isHardBlocked({ remediation_plan: plan }), true);
+});

@@ -412,6 +412,7 @@ async function prepareFix(options) {
         description: s.description,
         command: s.command,
         rollback: s.rollback || null,
+        destructive: s.destructive === true,
       }));
       const enrichedDiagnosis = {
         ...diagnosis,
@@ -423,9 +424,14 @@ async function prepareFix(options) {
         playbookId: playbook.id || null,
       };
       const commands = steps.map((s) => s.command);
+      // Re-check the combined diagnosis after appending playbook steps. A
+      // deterministic-looking playbook must never append a hard-blocked step
+      // that escapes the safety gate.
+      const hardBlocked = diagnosed.hardBlocked || isHardBlocked(enrichedDiagnosis);
+      enrichedDiagnosis.hardBlocked = hardBlocked;
       const auto = !playbook.destructive
-        && Number(diagnosis.confidence || 0) >= MIN_AUTO_CONFIDENCE
-        && !diagnosed.hardBlocked;
+        && !hardBlocked
+        && Number(diagnosis.confidence || 0) >= MIN_AUTO_CONFIDENCE;
       if (!auto || !options.applyFix) {
         emitStep(emit, `[${stage}] Deterministic KubeForge playbook ${playbook.id || ''} is waiting for approval: ${commands.join(' | ').slice(0, 400)}`);
         return {
