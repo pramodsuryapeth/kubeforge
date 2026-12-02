@@ -36,14 +36,19 @@ jobs:
       - name: Install backend dependencies
         run: npm ci
 
-      - name: Confirm integration tests are excluded
-        run: echo "E2E/integration tests are intentionally skipped in pre-merge checks."
+      - name: Confirm live-server tests are excluded
+        run: |
+          echo "CI-safe: syntax, unit/module, local integration (in-memory/fake local servers)."
+          echo "Skipped in pre-merge: live-server tests requiring real AI service, MongoDB, SSH/WinRM hosts, pwsh, Docker/VM infra, or ui-sandbox."
 
       - name: Check TypeScript test syntax
         run: npm run check:test-syntax
 
       - name: Run TypeScript unit and module tests
         run: npm run test:unit
+
+      - name: Run CI-safe integration tests
+        run: npm run test:integration:ci
 
   frontend-unit-build:
     name: TypeScript module tests and build (frontend)
@@ -74,3 +79,32 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+  ai-service-unit:
+    name: Python unit and module tests (ai-service)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+
+      - name: Install AI service dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run AI service unit/module tests
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: Run golden-set evaluation
+        run: python scripts/evaluate_golden_set.py

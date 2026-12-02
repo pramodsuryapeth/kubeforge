@@ -330,7 +330,7 @@ Bounded high-level reasoning is enabled by default. It compares the leading retr
 3. `failureInvestigator.js` normalises the failure and selects OS-specific probes. A Windows port conflict, for example, is matched from `TCP port 80 is already in use by PID 4` and probed with `Get-NetTCPConnection`.
 4. The AI service ranks knowledge entries, verified cases and real outcome history. No match means `manual_review`.
 5. The safety engine classifies the plan. Low and medium-risk fixes with a known match, confidence ≥ 0.62 and an executable command are applied automatically; the exact command is emitted first. High-risk, destructive and manual-only plans wait for a human.
-6. The caller re-runs the failed check. Only a verified fix is promoted into local cases and outcome statistics. Up to three attempts; an identical repeated failure stops early.
+6. The caller re-runs the failed check. Only a verified fix is promoted into local cases and outcome statistics. Up to three attempts; an identical repeated failure stops early. A command counts as successful only when it exits `0`; a `success` flag cannot override a nonzero `exitCode`/`exit_code`, both `exitCode` and `exit_code` are accepted, and commands containing credential-like material are not promoted.
 
 ### Where to see the solution
 
@@ -343,8 +343,8 @@ Install cards and Details show the failure, matched pattern and confidence, prop
 | Low risk, executable command, known match, confidence ≥ 0.62 | Auto-applied and re-verified; command shown in the log. |
 | Medium risk with the same requirements | Auto-applied and re-verified; command shown in the log. |
 | High risk | Pauses with the exact command; use **Apply fix & re-run** or **Apply & Continue Setup**. |
-| `delete_data`, `wipe_etcd`, `reboot_host`, destructive patterns | Always pause, even if a project enables **Fully automatic**. |
-| Manual-review note with a deterministic backend playbook | Safe, allow-listed commands auto-apply at sufficient confidence; destructive playbooks show the exact commands and apply after one explicit approval. |
+| `delete_data`, `wipe_etcd`, `reboot_host`, destructive patterns, `destructive: true`, unsafe dynamic commands, credential-like material | Always pause, even if a project enables **Fully automatic**. |
+| Manual-review note with a deterministic backend playbook | Safe, allow-listed commands auto-apply at sufficient confidence; destructive playbooks show the exact commands and apply after one explicit approval. The combined final plan is rechecked before auto-apply. |
 | External-only case (VM size, credentials, CIDRs, firewalls, console changes) | Shows a no-command confirmation card. Confirming re-runs backend verification; the browser never supplies a command. |
 | Already installed software | KubeForge reports the existing installation and makes no changes. |
 | Port conflict on a free port | Two explicit choices only (see below); nothing is killed or changed automatically. |
@@ -371,9 +371,9 @@ Everything runs in your deployment. There is no cloud LLM call.
 
 If Ollama is unavailable, times out or returns an unsafe plan, the deterministic retrieval result is used. `LOCAL_MODEL_ENABLED=false` disables the planner; `LOCAL_EMBEDDINGS_ENABLED=true` enables optional semantic reranking after pulling `nomic-embed-text`.
 
-Dynamic mode is optional and still bounded. `DYNAMIC_INVESTIGATION_ENABLED=true` lets the local model propose up to two extra read-only probes when a diagnosis is weak; unknown, chained or credential-reading probes are discarded and the fixed catalogue is used instead. `DYNAMIC_APPLY_ENABLED=true` lets it write the fix command from live evidence. Only single reversible commands (restart/start, package install, bounded sysctl, file creation) can auto-apply; every other command — including destructive patterns — pauses for approval with the exact command shown. `POST /probe` is best-effort: a failure never blocks a repair.
+Dynamic mode is optional and still bounded. `DYNAMIC_INVESTIGATION_ENABLED=true` lets the local model propose up to two extra read-only probes when a diagnosis is weak; unknown, chained or credential-reading probes are discarded and the fixed catalogue is used instead. `DYNAMIC_APPLY_ENABLED=true` lets it write the fix command from live evidence. Only single reversible commands (restart/start, package install, bounded sysctl, file creation) can auto-apply; every other command — including destructive patterns — pauses for approval with the exact command shown. `POST /probe` is best-effort: a failure never blocks a repair. If probe collection or refined retrieval fails, the initial diagnosis is retained; the refined diagnosis replaces it only after the second retrieval succeeds.
 
-Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /diagnose`, `POST /probe`, `POST /feedback`, `POST /cases`. Verified cases contain signature, context and commands only — never stdout, credentials or full command output. KubeForge AI never modifies its own source code.
+Endpoints: `GET /health`, `GET /stats`, `GET /knowledge`, `GET /cases`, `POST /diagnose`, `POST /probe`, `POST /feedback`, `POST /cases`. Verified cases contain signature, context and commands only — never stdout, credentials or full command output. Credential-like material in verified commands is filtered, commands are bounded, and up to four successful commands are retained. KubeForge AI never modifies its own source code.
 
 ---
 

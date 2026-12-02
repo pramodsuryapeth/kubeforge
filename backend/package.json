@@ -26,7 +26,11 @@
     "ui:sandbox": "node test/ui-sandbox.cts",
     "check:test-syntax": "tsc -p tsconfig.test.json",
     "test:unit": "node --experimental-strip-types --test test/*.test.cts",
-    "test:ci": "npm run check:test-syntax && npm run test:unit"
+    "test:integration:ci": "node test/e2e-auth.cts && node test/e2e-projects.cts && node test/e2e-kerberos-steps.cts && node test/e2e-routes.cts",
+    "test:live:ai": "node test/e2e-install.cts",
+    "test:live:windows": "node test/e2e-windows.cts",
+    "test:live:sandbox": "node test/ui-sandbox.cts",
+    "test:ci": "npm run check:test-syntax && npm run test:unit && npm run test:integration:ci"
   },
   "engines": {
     "node": ">=22.6.0"
