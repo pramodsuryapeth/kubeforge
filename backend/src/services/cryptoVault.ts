@@ -1,61 +1,10 @@
 import crypto from 'crypto';
-import fs from 'fs';
 import Credential from '../models/Credential.ts';
+import mod_kms from './kmsProvider.ts';
+const { activeKeyId, getKey } = mod_kms;
 const ALGORITHM = 'aes-256-gcm';
-const DEFAULT_KEY_ID = 'k1';
 
-function readHexKey(value: any, label: string) {
-  const key = Buffer.from(String(value || ''), 'hex');
-  if (key.length !== 32) {
-    throw new Error(`${label} must be a 64-character hex string (32 bytes)`);
-  }
-  return key;
-}
-
-/** Key ring for key versioning/rotation. `k1` is the legacy active key id. */
-function keyRing() {
-  const ring: Record<string, Buffer> = {};
-  // Provider: env (default) or file. KMS can be added behind this interface later.
-  const provider = String(process.env.CREDENTIAL_KEY_PROVIDER || 'env').trim().toLowerCase();
-  const json = provider === 'file'
-    ? (process.env.CREDENTIAL_ENCRYPTION_KEYS_FILE ? fs.readFileSync(process.env.CREDENTIAL_ENCRYPTION_KEYS_FILE, 'utf8') : '')
-    : (process.env.CREDENTIAL_ENCRYPTION_KEYS || '');
-  if (json.trim()) {
-    try {
-      const parsed = JSON.parse(json);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        for (const [id, value] of Object.entries(parsed)) {
-          ring[id] = readHexKey(value, `CREDENTIAL_ENCRYPTION_KEYS.${id}`);
-        }
-      }
-    } catch (err) {
-      if (err instanceof SyntaxError) throw new Error(`CREDENTIAL_ENCRYPTION_KEYS is not valid JSON: ${err.message}`);
-      throw err;
-    }
-  }
-  const singleFile = provider === 'file' ? process.env.CREDENTIAL_ENCRYPTION_KEY_FILE : '';
-  const singleRaw = singleFile ? fs.readFileSync(singleFile, 'utf8').trim() : process.env.CREDENTIAL_ENCRYPTION_KEY;
-  if (singleRaw) {
-    const id = String(process.env.CREDENTIAL_ENCRYPTION_KEY_ID || DEFAULT_KEY_ID).trim() || DEFAULT_KEY_ID;
-    ring[id] = readHexKey(singleRaw, 'CREDENTIAL_ENCRYPTION_KEY');
-  }
-  return ring;
-}
-
-function activeKeyId() {
-  return String(process.env.CREDENTIAL_ACTIVE_KEY_ID || process.env.CREDENTIAL_ENCRYPTION_KEY_ID || DEFAULT_KEY_ID).trim() || DEFAULT_KEY_ID;
-}
-
-function getKey(keyId?: string) {
-  const ring = keyRing();
-  const id = String(keyId || DEFAULT_KEY_ID).trim() || DEFAULT_KEY_ID;
-  const key = ring[id];
-  if (!key) {
-    throw new Error(`CREDENTIAL_ENCRYPTION_KEY for key id "${id}" is not set. Set CREDENTIAL_ENCRYPTION_KEY/KEYS or use npm run generate-key`);
-  }
-  return key;
-}
-
+/** Encrypts a vault value with the active key and records its key id for rotation. */
 function encrypt(plaintext: any) {
   const iv = crypto.randomBytes(12);
   const keyId = activeKeyId();
@@ -67,7 +16,7 @@ function encrypt(plaintext: any) {
     authTag: cipher.getAuthTag().toString('hex'),
     keyId,
     algorithm: ALGORITHM,
-    version: 2, // envelope encryption key id; v1 blobs have no keyId and use k1
+    version: 2, // envelope encryption key id; legacy v1 blobs have no keyId and use k1
   };
 }
 
@@ -174,6 +123,7 @@ async function listCredentialRefs(ownerId = null) {
 export default {
   storeCredential, getCredential, credentialExists, listCredentialRefs,
   getCredentialMeta, updateCredential, deleteCredential, internalRef, publicRef,
+  encrypt, decrypt,
 };
 
 export { storeCredential };
@@ -185,3 +135,5 @@ export { updateCredential };
 export { deleteCredential };
 export { internalRef };
 export { publicRef };
+export { encrypt };
+export { decrypt };
