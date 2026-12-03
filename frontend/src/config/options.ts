@@ -12,7 +12,7 @@ export const KUBERNETES_HOST_ROLES = ['Control Plane', 'Worker'];
 // shows the real effective CNI so a compatibility path is never a surprise.
 export const PROVISIONING_METHODS = ['RKE2', 'kubeadm', 'Kubespray'];
 export const CNI_OPTIONS = ['Calico', 'Cilium', 'Flannel', 'Weave', 'Canal'];
-const CNI_SUPPORT = {
+const CNI_SUPPORT: Record<string, Record<string, string>> = {
   RKE2: {
     Calico: 'calico', Cilium: 'cilium', Canal: 'canal',
     Flannel: 'none (Flannel manifest)', Weave: 'none (Weave manifest)',

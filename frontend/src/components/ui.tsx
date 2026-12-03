@@ -22,8 +22,8 @@ export const TYPE_META = {
   },
 };
 
-export function TypeBadge({ type = 'kubernetes', className = '' }) {
-  const meta = TYPE_META[type] || TYPE_META.kubernetes;
+export function TypeBadge({ type = 'kubernetes', className = '' }: { type?: string; className?: string }) {
+  const meta = (TYPE_META as Record<string, typeof TYPE_META.kubernetes>)[type] || TYPE_META.kubernetes;
   const Icon = meta.icon;
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${meta.chip} ${className}`}>

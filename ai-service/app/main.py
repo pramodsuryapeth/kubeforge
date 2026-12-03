@@ -89,7 +89,8 @@ def health():
 
 
 @app.post("/diagnose", response_model=DiagnoseResponse)
-def diagnose_endpoint(req: DiagnoseRequest) -> DiagnoseResponse:
+def diagnose_endpoint(req: DiagnoseRequest, x_admin_token: Optional[str] = Header(default=None)) -> DiagnoseResponse:
+    _require_admin(x_admin_token)
     evidence = [e.model_dump() for e in req.evidence]
     result = run_diagnosis(
         req.failure_info,
@@ -109,7 +110,8 @@ def diagnose_endpoint(req: DiagnoseRequest) -> DiagnoseResponse:
 
 
 @app.post("/probe", response_model=ProbeResponse)
-def probe_endpoint(req: ProbeRequest) -> ProbeResponse:
+def probe_endpoint(req: ProbeRequest, x_admin_token: Optional[str] = Header(default=None)) -> ProbeResponse:
+    _require_admin(x_admin_token)
     """Dynamic investigation: local-SLM-written, validated read-only probes.
 
     The backend re-validates the commands and falls back to the deterministic
@@ -133,7 +135,8 @@ def probe_endpoint(req: ProbeRequest) -> ProbeResponse:
 
 
 @app.post("/feedback")
-def feedback_endpoint(req: FeedbackRequest):
+def feedback_endpoint(req: FeedbackRequest, x_admin_token: Optional[str] = Header(default=None)):
+    _require_admin(x_admin_token)
     """Records a verified fix outcome. Unknown ids are ignored so a stale
     client cannot pollute the outcome history."""
     if not _is_known_id(req.matched_id):
@@ -146,7 +149,8 @@ def feedback_endpoint(req: FeedbackRequest):
 
 
 @app.post("/cases")
-def case_endpoint(req: VerifiedCaseRequest):
+def case_endpoint(req: VerifiedCaseRequest, x_admin_token: Optional[str] = Header(default=None)):
+    _require_admin(x_admin_token)
     """Promotes a verified harness fix into the local case library.
 
     The backend sends signatures, context and commands only — never stdout,
@@ -174,7 +178,8 @@ def case_endpoint(req: VerifiedCaseRequest):
 
 
 @app.get("/stats")
-def stats_endpoint():
+def stats_endpoint(x_admin_token: Optional[str] = Header(default=None)):
+    _require_admin(x_admin_token)
     """Real-world track record of knowledge entries, cases and dynamic entries."""
     return {
         "knowledge": all_stats(),

@@ -53,7 +53,7 @@ function softwareAllowed(project: any, id: any) {
   return !allowed || allowed.includes(id);
 }
 const softwareError = (project: any, id: any) => {
-  const e = new Error(`"${id}" is not available in a ${project.type} project`); e.status = 400; return e;
+  const e = new Error(`"${id}" is not available in a ${project.type} project`) as import('../install/catalog.ts').HttpError; e.status = 400; return e;
 };
 /** One short live read after an action, so the snapshot has the real detail record the UI renders. */
 async function freshDetails(project: any, vm: any, software: any) {
@@ -62,7 +62,7 @@ async function freshDetails(project: any, vm: any, software: any) {
 
 /** Reflect an action in the saved snapshot without making the UI reconnect to the host. */
 function rememberResult(project: any, vm: any, software: any, result: any, details = null) {
-  const patch = { state: result.state, lastError: ['completed', 'uninstalled'].includes(result.state) ? null : result.message };
+  const patch: Record<string, any> = { state: result.state, lastError: ['completed', 'uninstalled'].includes(result.state) ? null : result.message };
   // Carry terminal decisions into the saved snapshot so the drawer can offer
   // the port prompt or retry button immediately, without opening another host
   // session. Clear them when the new state no longer needs them.

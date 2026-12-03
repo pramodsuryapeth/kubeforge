@@ -11,7 +11,7 @@ const { withWinVm } = mod_38;
  * command is always the check's registered evidenceCommand; these add the
  * context a human would collect before choosing a fix.
  */
-const EXTRA_EVIDENCE_COMMANDS = {
+const EXTRA_EVIDENCE_COMMANDS: Record<string, string[]> = {
   'swap-enabled': ['swapon --show'],
   'missing-br-netfilter': ["lsmod | grep -E 'br_netfilter|Module'"],
   'missing-overlay-module': ["lsmod | grep -E 'overlay|Module'"],

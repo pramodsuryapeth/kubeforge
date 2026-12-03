@@ -121,13 +121,13 @@ function Step({ number, title, children }: any) {
 }
 
 function Note({ tone = 'info', title, children }: any) {
-  const tones = {
+  const tones: Record<string, string> = {
     info: 'border-lavender-300 bg-lavender-50 text-lavender-900',
     warn: 'border-amber-300 bg-amber-50 text-amber-900',
     safe: 'border-green-300 bg-green-50 text-green-900',
   };
   return (
-    <div className={`rounded-xl border p-4 text-sm leading-7 ${tones[tone]}`}>
+    <div className={`rounded-xl border p-4 text-sm leading-7 ${tones[tone] ?? ''}`}>
       <p className="flex items-center gap-2 font-semibold"><ShieldCheck size={15} /> {title}</p>
       <div className="mt-1">{children}</div>
     </div>
@@ -396,7 +396,7 @@ function DocsFooter({ workspace, newProject, publicView }: any) {
 
 function ScreenshotTour() {
   const [index, setIndex] = useState(0);
-  const shot = TOUR[index];
+  const shot = TOUR[index] ?? TOUR[0]!;
   useEffect(() => {
     function onKey(e: any) {
       const tag = e.target?.tagName?.toLowerCase();
@@ -434,7 +434,7 @@ function ScreenshotTour() {
 }
 
 function Feedback() {
-  const [vote, setVote] = useState(null);
+  const [vote, setVote] = useState<'yes' | 'no' | null>(null);
   return (
     <div className="rounded-2xl border border-platinum-200 bg-white p-5">
       <p className="text-sm font-semibold text-mocha-900">Was this guide helpful?</p>
@@ -454,7 +454,7 @@ export default function Docs({ publicView = false }) {
   const [active, setActive] = useState('overview');
   const [query, setQuery] = useState('');
   const [progress, setProgress] = useState(0);
-  const searchRef = useRef(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     function onScroll() {

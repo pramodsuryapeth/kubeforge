@@ -45,7 +45,7 @@ router.post('/', requireRole(['operator', 'approver', 'admin']), async (req, res
     const project = await findOwned(projectId, req.user.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     const job = await enqueueJob({ owner: req.user.id, projectId, type, payload: req.body?.payload || {} });
-    void runJob(String(job._id), runJobType).catch(() => {});
+    void runJob(String(job!._id), runJobType).catch(() => {});
     return res.status(202).json(job);
   } catch (err: any) { return err?.status ? res.status(err.status).json({ error: err.message }) : next(err); }
 });

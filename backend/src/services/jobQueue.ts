@@ -75,7 +75,7 @@ export async function recoverDurableJobs() {
     { $set: { status: 'resumable', error: 'Recovered after backend restart', finishedAt: new Date() } },
   );
   await Project.updateMany({ activeJob: { $nin: [null, ''] } }, { $set: { activeJob: null } });
-  return recovered.modifiedCount ?? recovered.nModified ?? 0;
+  return recovered.modifiedCount ?? 0;
 }
 
 export async function runJob(jobId: string, runner: (job: any, emit: (e: any) => Promise<void>) => Promise<any>) {

@@ -205,7 +205,7 @@ export function predictMaintenance(project: any, reports: any[] = [], { now = ne
   const discovery = project && project.discovery ? Object.values(project.discovery) : [];
 
   if (latest) {
-    if (latest.status === 'drift') add('active-drift', 25 + SEVERITY_WEIGHT[latest.severity] * 5, `${latest.summary?.changed || 0} changed, ${latest.summary?.removed || 0} removed, ${latest.summary?.unreachable || 0} unreachable`);
+    if (latest.status === 'drift') add('active-drift', 25 + (SEVERITY_WEIGHT[latest.severity] ?? 0) * 5, `${latest.summary?.changed || 0} changed, ${latest.summary?.removed || 0} removed, ${latest.summary?.unreachable || 0} unreachable`);
     if (latest.status === 'baseline') add('no-baseline', 10, 'No reference discovery has been accepted yet');
   } else {
     add('no-drift-report', 15, 'No drift check has run for this project');

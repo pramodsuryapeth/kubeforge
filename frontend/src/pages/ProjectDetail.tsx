@@ -14,23 +14,31 @@ import EditProject from '../components/EditProject.jsx';
 const th = 'px-3 py-2 text-left font-medium text-gray-500';
 const td = 'px-3 py-2 text-gray-600';
 
+export interface Vm { name?: string; ip?: string; status?: string; role?: string; os?: string; connection?: string; discovery?: unknown; [key: string]: unknown; }
+export interface Project {
+  id?: string; name?: string; type?: string; status?: string; aiModel?: string; kubernetesVersion?: string;
+  provisioningMethod?: string; cni?: string; provisioned?: boolean; executionLog?: string[]; pendingApproval?: any;
+  validation?: unknown[]; vms?: Vm[]; discovery?: unknown; connection?: string; [key: string]: unknown;
+}
+interface LogEntry { time: string; host: string; command: string; output: unknown; stage: string; }
+
 export default function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [project, setProject] = useState(null);
-  const [credentials, setCredentials] = useState([]);
+  const [project, setProject] = useState<Project | null>(null);
+  const [credentials, setCredentials] = useState<unknown[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [liveLog, setLiveLog] = useState([]);
-  const [editingHost, setEditingHost] = useState(null);
+  const [liveLog, setLiveLog] = useState<LogEntry[]>([]);
+  const [editingHost, setEditingHost] = useState<string | null>(null);
   const [editingProject, setEditingProject] = useState(false);
-  const esRef = useRef(null);
+  const esRef = useRef<EventSource | null>(null);
 
   const load = useCallback(async () => {
     try {
       setProject(await api.getProject(id));
     } catch (err) {
-      setError(err.message);
+      setError((err instanceof Error ? err.message : String(err)));
     }
   }, [id]);
 
@@ -95,8 +103,8 @@ export default function ProjectDetail() {
   const hasConnection = Object.keys(project.connection || {}).length > 0;
   const hasDiscovery = Object.keys(project.discovery || {}).length > 0;
   const awaitingApproval = project.status === 'Awaiting Approval';
-  const controlPlanes = project.vms.filter((v: any) => v.role === 'Control Plane').length;
-  const workers = project.vms.filter((v: any) => v.role === 'Worker').length;
+  const controlPlanes = (project.vms || []).filter((v: any) => v.role === 'Control Plane').length;
+  const workers = (project.vms || []).filter((v: any) => v.role === 'Worker').length;
   const anyChanges = (project.executionLog || []).some((e: any) => e.stage === 'remediation' && e.success) || project.provisioned;
   const displayLog = [...(project.executionLog || []), ...liveLog];
 
@@ -118,7 +126,7 @@ export default function ProjectDetail() {
         ]} />
       </div>
       <p className="mt-1 text-sm text-gray-500">
-        {project.kubernetesVersion} &middot; {project.provisioningMethod} &middot; {project.cni} &middot; {project.vms.length} Nodes ({controlPlanes} CP + {workers} Workers)
+        {project.kubernetesVersion} &middot; {project.provisioningMethod} &middot; {project.cni} &middot; {(project.vms || []).length} Nodes ({controlPlanes} CP + {workers} Workers)
       </p>
 
       {error && <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
@@ -163,7 +171,7 @@ export default function ProjectDetail() {
         </div>
       )}
 
-      {awaitingApproval && project.pendingApproval && (
+      {awaitingApproval && Boolean(project.pendingApproval) && (
         <ApprovalCard pending={project.pendingApproval} busy={busy === 'approve'} onApprove={() => runStream('approve', 'setup/approve')} />
       )}
 
@@ -199,9 +207,9 @@ export default function ProjectDetail() {
         </div>
       )}
 
-      {editingHost && project.vms.find((v: any) => v.name === editingHost) && (
-        <EditHost host={project.vms.find((v: any) => v.name === editingHost)} type="kubernetes" credentials={credentials}
-          onSave={(patch: any) => updateHost(editingHost, patch)} onClose={() => setEditingHost(null)} />
+      {editingHost && (project.vms || []).find((v: any) => v.name === editingHost) && (
+        <EditHost host={(project.vms || []).find((v: any) => v.name === editingHost)} type="kubernetes" credentials={credentials}
+          onSave={(patch: any) => updateHost(editingHost!, patch)} onClose={() => setEditingHost(null)} />
       )}
       {editingProject && <EditProject project={project} onSave={saveProject} onClose={() => setEditingProject(false)} />}
     </div>
@@ -327,7 +335,7 @@ function ValidationPanel({ checks }: any) {
 
 function ActivityLog({ entries, live }: any) {
   const list = entries || [];
-  const bottomRef = useRef(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (live) bottomRef.current?.scrollIntoView({ block: 'nearest' });
@@ -383,7 +391,7 @@ function StageTag({ stage }: any) {
     rollback: 'text-red-400',
     setup: 'text-brand-400',
   };
-  return <span className={`text-[10px] uppercase tracking-wide ${colors[stage] || 'text-gray-500'}`}>[{stage || 'log'}]</span>;
+  return <span className={`text-[10px] uppercase tracking-wide ${(colors as Record<string, string>)[stage] || 'text-gray-500'}`}>[{stage || 'log'}]</span>;
 }
 
 function RollbackButton({ busy, provisioned, onRollback }: any) {

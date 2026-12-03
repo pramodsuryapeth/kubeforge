@@ -78,8 +78,8 @@ router.post('/:id/drift/check', requireRole(['operator', 'approver', 'admin']), 
     const project = await owned(req, res);
     if (!project) return;
     const job = await enqueueJob({ owner: req.user.id, projectId: String(project._id), type: 'drift-check', payload: {} });
-    await recordAudit({ actor: { id: req.user.id }, action: 'project.drift.check.queued', target: { id: String(project._id), job: String(job._id) } });
-    void runJob(String(job._id), async (queued: any, emit: any) => runDriftJob(queued, emit)).catch(() => {});
+    await recordAudit({ actor: { id: req.user.id }, action: 'project.drift.check.queued', target: { id: String(project._id), job: String(job!._id) } });
+    void runJob(String(job!._id), async (queued: any, emit: any) => runDriftJob(queued, emit)).catch(() => {});
     return res.status(202).json(job);
   } catch (err: any) { return err?.status ? res.status(err.status).json({ error: err.message }) : next(err); }
 });

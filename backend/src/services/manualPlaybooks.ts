@@ -62,7 +62,7 @@ const EXTERNAL_PATTERNS = [
 ];
 
 // Only names that are unambiguous KubeForge-managed units may be restarted.
-const SOFTWARE_UNITS = {
+const SOFTWARE_UNITS: Record<string, string> = {
   nginx: 'nginx', tomcat: 'tomcat', wildfly: 'wildfly', mysql: 'mysql',
   mariadb: 'mariadb', postgres: 'postgresql', postgresql: 'postgresql',
   redis: 'redis', elasticsearch: 'elasticsearch', harbor: 'harbor',
@@ -75,7 +75,7 @@ function step(action: any, description: any, command: any, { rollback = null, de
 }
 
 /** Exact, fixed commands. No interpolation of AI text ever happens. */
-const HOST_PLAYBOOKS = {
+const HOST_PLAYBOOKS: Record<string, any> = {
   'inst-mariadb-conflict': {
     title: 'Remove conflicting MariaDB after backing it up',
     reason: 'MariaDB is installed where Oracle MySQL is required. KubeForge will back up /var/lib/mysql and remove the conflicting packages before retrying the install.',
@@ -138,7 +138,7 @@ for (const id of CNI_CLEANUP_IDS) HOST_PLAYBOOKS[id] = CNI_PLAYBOOK;
 
 function servicePlaybook(id: any, context: any) {
   const software = String(context.software || '').toLowerCase();
-  const fromId = String(id).split('-')[0].toLowerCase();
+  const fromId = (String(id).split('-')[0] ?? '').toLowerCase();
   const unit = SOFTWARE_UNITS[software] || SOFTWARE_UNITS[fromId];
   if (!unit) return null;
   return {
@@ -172,7 +172,7 @@ function cidrPlaybook() {
 }
 
 /** Resolve an AI manual-review result into a deterministic KubeForge playbook. */
-function resolve(diagnosis = {}, { context = {}, os = 'linux' } = {}) {
+function resolve(diagnosis: Record<string, any> = {}, { context = {}, os = 'linux' }: { context?: Record<string, any>; os?: string } = {}) {
   const id = String(diagnosis.matched_id || '');
   const note = String((diagnosis.remediation_plan || []).map((s: any) => s.description).filter(Boolean).join('; ') || diagnosis.root_cause || '');
 
@@ -189,7 +189,7 @@ function resolve(diagnosis = {}, { context = {}, os = 'linux' } = {}) {
     if (playbook) return { id, ...playbook };
   }
   if (os !== 'windows' && /-disk-headroom-low$/i.test(id)) return { id, ...diskPlaybook(context) };
-  if (/cidr|subnet-conflict/i.test(id)) return cidrPlaybook(id);
+  if (/cidr|subnet-conflict/i.test(id)) return cidrPlaybook();
   if (EXTERNAL_EXACT.includes(id) || EXTERNAL_PATTERNS.some((p) => p.test(id))) {
     return {
       id,

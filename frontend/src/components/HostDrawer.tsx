@@ -74,7 +74,7 @@ function PortPrompt({ prompt, busy, onSubmit, onTakeover }: any) {
   const blocked = holders.filter((h: any) => h.protected);
 
   const submitPorts = () => {
-    const next = {};
+    const next: Record<string, any> = {};
     for (const f of prompt.fields) {
       const raw = String(ports[f.key] ?? '').trim();
       const value = Number(raw);
@@ -265,7 +265,7 @@ function ManualPrompt({ prompt, busy, onConfirm }: any) {
 
 function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onReconfigure, onUninstall }: any) {
   const [open, setOpen] = useState(false);
-  const [details, setDetails] = useState(null);
+  const [details, setDetails] = useState<any | null>(null);
   const [detailError, setDetailError] = useState('');
   const [reveal, setReveal] = useState(false);
   const [decrypted, setDecrypted] = useState(false);
@@ -283,7 +283,7 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
   const load = useCallback(async (r: any) => {
     setDetailError('');
     try { setDetails(await api.installDetails(projectId, vm, inst.software, r)); }
-    catch (err) { setDetails(null); setDetailError(err.message || 'Could not read the saved detail record'); }
+    catch (err) { setDetails(null); setDetailError((err instanceof Error ? err.message : String(err)) || 'Could not read the saved detail record'); }
   }, [projectId, vm, inst.software]);
   useEffect(() => { if (open || reveal) load(reveal); }, [open, reveal, state, load]);
 
@@ -431,9 +431,9 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
 /** Slide-over for one host: installation cards plus tabbed, per-script terminal output. */
 export default function HostDrawer({ projectId, projectName, projectType, vm, info, runs = {}, busy, canRemove, onClose, onRefresh, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onUninstall, onReconfigure, onRemove }: any) {
   const installations = info?.installations || [];
-  const [view, setView] = useState('terminal');
-  const [activeSoftware, setActiveSoftware] = useState(installations[0]?.software || null);
-  const [terminalDetails, setTerminalDetails] = useState(null);
+  const [view, setView] = useState<string>('terminal');
+  const [activeSoftware, setActiveSoftware] = useState<string | null>(installations[0]?.software || null);
+  const [terminalDetails, setTerminalDetails] = useState<any | null>(null);
 
   useEffect(() => {
     if (!installations.length) { setActiveSoftware(null); return; }
@@ -475,7 +475,7 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
         {info?.reachable && installations.length > 0 && (
           <div className="flex gap-1 border-b border-platinum-200 bg-white px-5" role="tablist">
             {[['overview', 'Overview'], ['terminal', 'Terminal']].map(([key, label]) => (
-              <button key={key} role="tab" aria-selected={view === key} onClick={() => setView(key)} className={`-mb-px border-b-2 px-3 py-2 text-xs font-medium ${view === key ? 'border-mocha-600 text-mocha-800' : 'border-transparent text-platinum-500 hover:text-mocha-700'}`}>{label}</button>
+              <button key={key} role="tab" aria-selected={view === key} onClick={() => setView(key ?? '')} className={`-mb-px border-b-2 px-3 py-2 text-xs font-medium ${view === key ? 'border-mocha-600 text-mocha-800' : 'border-transparent text-platinum-500 hover:text-mocha-700'}`}>{label}</button>
             ))}
           </div>
         )}

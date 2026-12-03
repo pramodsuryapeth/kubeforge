@@ -35,13 +35,13 @@ function parse(raw: any) {
   const out = /KFOUT:([A-Za-z0-9+/=]*)/.exec(text);
   const code = /KFCODE:(\d+)/.exec(text);
   if (!out || !code) return { code: 1, stdout: text.trim() || 'No output from WinRM (is PowerShell reachable?)', protocolError: true };
-  return { code: Number(code[1]), stdout: Buffer.from(out[1], 'base64').toString('utf8') };
+  return { code: Number(code[1] ?? '0'), stdout: Buffer.from(out[1] ?? '', 'base64').toString('utf8') };
 }
 
 function makeWinRemote(vm: any, credential: any) {
   if (!['password', 'windows-password'].includes(credential.authType)) {
     const e = new Error(`Windows VM "${vm.name}" needs a password or Windows Vault credential (WinRM does not use SSH keys)`);
-    e.status = 400;
+    (e as import('../types.ts').AppError).status = 400;
     throw e;
   }
   // Local account names go through NTLM as ".\\user"; DOMAIN\\user and user@domain
@@ -149,7 +149,7 @@ async function withWinVm(vm: any, fn: any) {
   const credential = await getCredential(vm.credentialRef);
   if (!credential) {
     const e = new Error(`No credential registered for "${vm.credentialRef}": add it on the Vault page`);
-    e.status = 400;
+    (e as import('../types.ts').AppError).status = 400;
     throw e;
   }
   return fn(makeWinRemote(vm, credential));

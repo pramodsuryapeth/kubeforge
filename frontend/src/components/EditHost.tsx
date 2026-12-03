@@ -14,7 +14,12 @@ export default function EditHost({ host, type, credentials, onSave, onClose }: a
     os: host.os || 'linux',
     port: host.port || (host.os === 'windows' ? 5986 : 22),
     winrmHttps: host.winrmHttps !== false,
-    winrmVerifyTls: host.winrmVerifyTls === true,
+    winrmCaPath: host.winrmCaPath || '',
+    winrmCertFingerprint: host.winrmCertFingerprint || '',
+    winrmTlsServerName: host.winrmTlsServerName || '',
+    sshHostKeyFingerprint: host.sshHostKeyFingerprint || '',
+    sshHostKeyPolicy: host.sshHostKeyPolicy === 'strict' ? 'strict' : 'tofu',
+    winrmVerifyTls: host.winrmVerifyTls !== false,
   });
   const [errors, setErrors] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -58,7 +63,7 @@ export default function EditHost({ host, type, credentials, onSave, onClose }: a
       await onSave({ ...form, port: Number(form.port) });
       onClose();
     } catch (err) {
-      setErrors(err.details?.length ? err.details : [err.message]);
+      setErrors(((err as { details?: any }).details)?.length ? ((err as { details?: any }).details) : [(err instanceof Error ? err.message : String(err))]);
     } finally { setBusy(false); }
   }
 
@@ -89,6 +94,30 @@ export default function EditHost({ host, type, credentials, onSave, onClose }: a
             <label className="flex items-center gap-2 self-end pb-2 text-sm text-platinum-700">
               <input type="checkbox" checked={form.winrmHttps} onChange={(e) => setForm({ ...form, winrmHttps: e.target.checked })} /> Use HTTPS for WinRM
             </label>
+          )}
+          {form.os === 'windows' && (
+            <label className="flex items-center gap-2 self-end pb-2 text-sm text-platinum-700">
+              <input type="checkbox" checked={form.winrmVerifyTls} onChange={(e) => setForm({ ...form, winrmVerifyTls: e.target.checked })} /> Verify WinRM TLS certificate
+            </label>
+          )}
+          {form.os === 'windows' && !form.winrmVerifyTls && (
+            <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 sm:col-span-2">
+              WinRM TLS verification is OFF. Use only for self-signed labs; prefer a custom CA or certificate pin. KubeForge keeps the explicit off setting.
+            </div>
+          )}
+          {form.os === 'windows' && (
+            <>
+              <label className="sm:col-span-2"><span className="kf-label">WinRM custom CA PEM path</span><input value={form.winrmCaPath} onChange={(e) => setForm({ ...form, winrmCaPath: e.target.value })} className="kf-input" placeholder="/etc/ssl/certs/lab-ca.pem" /></label>
+              <label className="sm:col-span-2"><span className="kf-label">WinRM certificate SHA-256 pin</span><input value={form.winrmCertFingerprint} onChange={(e) => setForm({ ...form, winrmCertFingerprint: e.target.value })} className="kf-input" placeholder="hex or SHA256 fingerprint" /></label>
+              <label className="sm:col-span-2"><span className="kf-label">WinRM TLS server name</span><input value={form.winrmTlsServerName} onChange={(e) => setForm({ ...form, winrmTlsServerName: e.target.value })} className="kf-input" /></label>
+            </>
+          )}
+          {form.os !== 'windows' && (
+            <>
+              <label className="sm:col-span-2"><span className="kf-label">Pinned SSH host-key SHA-256</span><input value={form.sshHostKeyFingerprint} readOnly className="kf-input" /></label>
+              <label><span className="kf-label">SSH host-key policy</span><select value={form.sshHostKeyPolicy} onChange={(e) => setForm({ ...form, sshHostKeyPolicy: e.target.value })} className="kf-input"><option value="tofu">Trust on first use</option><option value="strict">Strict (pinned only)</option></select></label>
+              <button type="button" className="kf-btn-ghost self-end" onClick={async () => { await onSave({ ...form, port: Number(form.port), sshHostKeyFingerprint: '', sshHostKeyTrustedAt: '' }); onClose(); }}>Re-trust this host key</button>
+            </>
           )}
         </div>
 

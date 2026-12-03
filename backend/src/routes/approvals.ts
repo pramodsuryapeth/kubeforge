@@ -10,6 +10,8 @@ import { deliverEvent } from '../services/webhooks.ts';
 
 const router = express.Router();
 
+interface PendingApproval { approvalId?: string | null; phase?: string; issue?: { key?: string } | null; [key: string]: unknown; }
+
 async function owned(req: any, res: any) {
   const project = await findOwned(req.params.id, req.user.id);
   if (!project) {
@@ -46,11 +48,10 @@ router.get('/:id/approvals', requireRole(['viewer', 'operator', 'approver', 'rev
     });
     return res.json({
       approvals,
-      currentPending: project.pendingApproval ? {
-        approvalId: project.pendingApproval.approvalId || null,
-        phase: project.pendingApproval.phase,
-        issueKey: project.pendingApproval.issue && project.pendingApproval.issue.key,
-      } : null,
+      currentPending: project.pendingApproval ? (() => {
+        const pa = project.pendingApproval as PendingApproval;
+        return { approvalId: pa.approvalId || null, phase: pa.phase, issueKey: pa.issue && pa.issue.key };
+      })() : null,
     });
   } catch (err) { return next(err); }
 });
@@ -109,7 +110,7 @@ router.post('/:id/approvals/:approvalId/decision', requireRole(['approver', 'adm
       return res.json({ approval: decided, project: { id: String(project._id), status: project.status } });
     }
 
-    const pending = project.pendingApproval;
+    const pending = project.pendingApproval as PendingApproval | null;
     if (!pending) return res.status(409).json({ error: 'The project no longer has a pending decision' });
     if (String(pending.approvalId || '') && String(pending.approvalId) !== String(approval._id)) {
       return res.status(409).json({ error: 'A newer approval request is pending; decide that one instead' });
@@ -126,9 +127,9 @@ router.post('/:id/approvals/:approvalId/decision', requireRole(['approver', 'adm
     });
     if (!decided) return res.status(409).json({ error: 'Approval was already decided' });
 
-    let job;
+    let job!: NonNullable<Awaited<ReturnType<typeof enqueueJob>>>;
     try {
-      job = await enqueueJob({ owner: req.user.id, projectId: String(project._id), type: 'approve', payload: { approvalId: String(approval._id) } });
+      job = (await enqueueJob({ owner: req.user.id, projectId: String(project._id), type: 'approve', payload: { approvalId: String(approval._id) } }))!;
     } catch (err: any) {
       await Approval.updateOne({ _id: approval._id }, { $set: { status: 'pending', decidedAt: null, decidedBy: null, reason: '' } });
       return res.status(err.status || 409).json({ error: err.message || 'Could not queue the approved run' });

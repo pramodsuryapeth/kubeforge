@@ -29,8 +29,8 @@ const CredentialSchema = new mongoose.Schema(
 CredentialSchema.set('toJSON', {
   virtuals: true,
   transform: (_doc, ret) => {
-    delete ret.secret;
-    delete ret.passphrase;
+    delete (ret as { secret?: unknown }).secret;
+    delete (ret as { passphrase?: unknown }).passphrase;
     return ret;
   },
 });

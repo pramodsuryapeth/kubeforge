@@ -18,6 +18,86 @@
 const MB = 1024 * 1024;
 const NAME_RE = /^[A-Za-z0-9_.-]{1,32}$/;
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
+
+/** HTTP-style error carrying a status code (and optional validation details). */
+export interface HttpError extends Error {
+  status?: number;
+  details?: unknown;
+}
+
+/** A single field shown on the install form. Extra keys are passed through to the UI. */
+export interface CatalogField {
+  key: string;
+  label?: string;
+  type?: string;
+  required?: boolean;
+  secret?: boolean;
+  default?: unknown;
+  placeholder?: string;
+  help?: string;
+  options?: string[];
+  min?: number;
+  max?: number;
+  portKey?: string;
+  portMin?: number;
+  portLabel?: string;
+  extra?: unknown;
+  showIf?: string;
+}
+
+/** Result of `build(values)` — exactly what the driver writes to the VM. */
+export interface BuiltInstall {
+  config: unknown;
+  secrets: Record<string, string>;
+  env: Record<string, string>;
+  ports: Array<{ port: number; label: string }>;
+  accounts: Array<Record<string, unknown>>;
+  files: Array<{ path: string; content: string; mode?: string }>;
+  args: string[];
+  version?: string;
+  instances?: string[];
+  winArgs?: string[];
+}
+
+/** Windows-specific overrides layered on top of a catalog entry. */
+export interface WindowsVariant {
+  script: string;
+  fields: CatalogField[];
+  validate: (v: any) => string[];
+  build: (v: any) => BuiltInstall;
+  winArgs?: string[];
+}
+
+/** One installable software. */
+export interface CatalogEntry {
+  label: string;
+  description?: string;
+  script?: string;
+  configArg?: string;
+  noDecrypt?: boolean;
+  special?: boolean;
+  windowsOnly?: boolean;
+  fields: CatalogField[];
+  validate: (v: any) => string[];
+  build: (v: any) => BuiltInstall;
+  winArgs?: string[];
+  windows?: WindowsVariant;
+}
+
+/** The catalog keyed by software id; `kerberos-dc` is resolved separately. */
+export interface CatalogShape extends Record<string, CatalogEntry> {
+  tomcat: CatalogEntry;
+  postgresql: CatalogEntry;
+  docker: CatalogEntry;
+  nginx: CatalogEntry;
+}
+
+function httpError(message: string, status = 400, details?: unknown): HttpError {
+  const e = new Error(message) as HttpError;
+  e.status = status;
+  if (details !== undefined) e.details = details;
+  return e;
+}
 const BACKEND_ENV = { endpoint_env: 'KF_BACKEND_ENDPOINT', token_env: 'KF_BACKEND_TOKEN' }; // never set: KubeForge polls, no callback
 
 const bytes = (mb: any) => Math.round(Number(mb || 0) * MB);
@@ -71,7 +151,7 @@ function portErrors(list: any, portKey: any, min: any, label: any) {
   return errs;
 }
 
-const CATALOG = {
+const CATALOG: CatalogShape = {
   // ------------------------------------------------------------------ Tomcat
   tomcat: {
     label: 'Apache Tomcat',
@@ -209,7 +289,7 @@ const CATALOG = {
     },
     build(v: any) {
       const instances = v.instances.map((i: any) => ({ name: i.name, port: num(i.port), data_directory: i.data_directory || `/var/lib/postgresql/kf-${i.name}` }));
-      const secrets = { KF_PG_APP_PASSWORD: v.db_password };
+      const secrets: Record<string, string> = { KF_PG_APP_PASSWORD: v.db_password };
       if (v.admin_password) secrets.KF_PG_ADMIN_PASSWORD = v.admin_password;
       return {
         config: {
@@ -264,7 +344,7 @@ const CATALOG = {
       return e;
     },
     build(v: any) {
-      const secrets = { KF_MYSQL_APP_PASSWORD: v.app_password };
+      const secrets: Record<string, string> = { KF_MYSQL_APP_PASSWORD: v.app_password };
       if (v.root_password) secrets.KF_MYSQL_ROOT_PASSWORD = v.root_password;
       return {
         config: {
@@ -520,7 +600,7 @@ CATALOG.nginx.windows = {
   fields: [
     storageField(256),
     { key: 'nginx_version', label: 'NGINX version', type: 'text', required: true, default: '1.28.0', placeholder: '1.28.0', help: 'Downloaded from nginx.org as nginx-<version>.zip.' },
-    CATALOG.nginx.fields[1], // index.html
+    CATALOG.nginx.fields[1]!, // index.html
     { key: 'instances', label: 'Sites', type: 'instances', portKey: 'listen_port', portMin: 1, portLabel: 'Listen port', extra: [{ key: 'web_root', label: 'Web root', placeholder: 'C:\\sites\\site1' }, { key: 'remote_access', label: 'Remote', type: 'boolean' }, { key: 'symlink_source', label: 'Symlink source (optional)' }, { key: 'symlink_link', label: 'Symlink link path (optional)' }], default: [{ name: 'site1', listen_port: 8085, web_root: 'C:\\sites\\site1', remote_access: false }] },
   ],
   validate(v: any) {
@@ -583,7 +663,7 @@ CATALOG.iis = {
     ],
     validate(v: any) {
       const e = portErrors(v.instances, 'port', 1, 'Site');
-      e.push(...symlinkErrors(v, true));
+      e.push(...symlinkErrors(v));
       (v.instances || []).forEach((i: any, n: any) => { if (!WIN_PATH_RE.test(String(i.site_path || ''))) e.push(`Site #${n + 1}: site folder must be a Windows path`); });
       return e;
     },
@@ -616,7 +696,7 @@ CATALOG.iis = {
 };
 
 /** Internal: the Windows domain controller (driven by kerberos.js, never shown in the install form). */
-const KERBEROS_DC = {
+const KERBEROS_DC: CatalogEntry = {
   label: 'Kerberos domain controller',
   script: 'KerberosDC.ps1',
   noDecrypt: true,
@@ -629,29 +709,30 @@ const KERBEROS_DC = {
  * The effective definition of `id` for a VM operating system. Linux returns the entry as written;
  * Windows layers `entry.windows` over it. Throws a 400 when the software does not exist for that OS.
  */
-function resolve(id: any, os = 'linux') {
+function resolve(id: any, os = 'linux'): CatalogEntry {
   if (id === 'kerberos-dc') return KERBEROS_DC;
   const entry = CATALOG[id];
-  if (!entry) { const e = new Error(`Unknown software "${id}"`); e.status = 400; throw e; }
+  if (!entry) throw httpError(`Unknown software "${id}"`, 400);
   if (os !== 'windows') {
-    if (entry.windowsOnly) { const e = new Error(`${entry.label} is only available on Windows VMs`); e.status = 400; throw e; }
+    if (entry.windowsOnly) throw httpError(`${entry.label} is only available on Windows VMs`, 400);
     return entry;
   }
-  if (!entry.windows) { const e = new Error(`${entry.label} is not supported on Windows VMs yet`); e.status = 400; throw e; }
-  return { ...entry, ...entry.windows, configArg: 'windows' };
+  const windows = entry.windows;
+  if (!windows) throw httpError(`${entry.label} is not supported on Windows VMs yet`, 400);
+  return { ...entry, ...windows, fields: windows.fields, validate: windows.validate, build: windows.build, script: windows.script, configArg: 'windows' };
 }
 
-function get(id: any) {
+function get(id: any): CatalogEntry {
   const entry = CATALOG[id];
-  if (!entry) { const e = new Error(`Unknown software "${id}"`); e.status = 400; throw e; }
+  if (!entry) throw httpError(`Unknown software "${id}"`, 400);
   return entry;
 }
 
 /** Applies defaults, trims strings, returns the cleaned values or throws a 400 with details. */
 function normalize(id: any, raw: any, os = 'linux') {
   const entry = resolve(id, os);
-  const values = {};
-  const errors = [];
+  const values: Record<string, unknown> = {};
+  const errors: string[] = [];
   for (const f of entry.fields) {
     let val = raw ? raw[f.key] : undefined;
     if (val === undefined || val === null || val === '') val = f.default !== undefined ? JSON.parse(JSON.stringify(f.default)) : (f.type === 'boolean' ? false : '');
@@ -667,7 +748,7 @@ function normalize(id: any, raw: any, os = 'linux') {
     values[f.key] = val;
   }
   if (errors.length === 0) errors.push(...entry.validate(values));
-  if (errors.length > 0) { const e = new Error('Installation settings failed validation'); e.status = 400; e.details = errors; throw e; }
+  if (errors.length > 0) throw httpError('Installation settings failed validation', 400, errors);
   return values;
 }
 
@@ -704,7 +785,7 @@ function publicCatalog() {
 function visibleIds(projectType: any) {
   if (!projectType) return null;
   if (projectType === 'kerberos') return ['kerberos'];
-  if (projectType === 'software') return Object.keys(CATALOG).filter((id) => !CATALOG[id].special);
+  if (projectType === 'software') return Object.keys(CATALOG).filter((id) => !CATALOG[id]?.special);
   return [];
 }
 
@@ -716,16 +797,20 @@ const PORT_PATH_RE = /^([A-Za-z_][A-Za-z0-9_-]*)\[(\d+)\]\.([A-Za-z_][A-Za-z0-9_
  * Keys are explicit paths into the saved form values, so the browser can send
  * back only the ports without re-submitting passwords or other secrets.
  */
-function portFields(id: any, os = 'linux', values = {}) {
+interface PortFieldInfo { key: string; label?: string | undefined; value?: unknown; min: number; max: number; }
+
+function portFields(id: any, os = 'linux', values: Record<string, unknown> = {}): PortFieldInfo[] {
   const entry = resolve(id, os);
-  const out = [];
+  const out: PortFieldInfo[] = [];
   for (const f of entry.fields) {
     if (f.type === 'instances' && f.portKey) {
-      const rows = Array.isArray(values[f.key]) ? values[f.key] : (Array.isArray(f.default) ? f.default : []);
-      rows.forEach((row: any, i: any) => out.push({
-        key: `${f.key}[${i}].${f.portKey}`,
+      const portKey = f.portKey;
+      const provided = values[f.key];
+      const rows: any[] = Array.isArray(provided) ? provided : (Array.isArray(f.default) ? f.default : []);
+      rows.forEach((row: any, i: number) => out.push({
+        key: `${f.key}[${i}].${portKey}`,
         label: `${row?.name || `${f.label || 'Instance'} ${i + 1}`} · ${f.portLabel || 'Port'}`,
-        value: row ? row[f.portKey] : undefined,
+        value: row ? row[portKey] : undefined,
         min: f.portMin === undefined ? 1 : f.portMin,
         max: 65535,
       }));
@@ -740,44 +825,43 @@ function portFields(id: any, os = 'linux', values = {}) {
   return out;
 }
 
+interface PortChange { key: string; label?: string | undefined; from: number; to: number; }
+
 /** Applies only known port paths, re-runs the normal form validation, and reports what changed. */
-function applyPortValues(id: any, os: any, values: any, ports: any) {
+function applyPortValues(id: any, os: any, values: any, ports: any): { values: Record<string, unknown>; changed: PortChange[] } {
   const fields = portFields(id, os, values);
-  const supplied = ports && typeof ports === 'object' && !Array.isArray(ports) ? ports : {};
+  const supplied: Record<string, unknown> = ports && typeof ports === 'object' && !Array.isArray(ports) ? ports : {};
   const allowed = new Set(fields.map((f) => f.key));
   const unknown = Object.keys(supplied).filter((k) => !allowed.has(k));
-  if (unknown.length) {
-    const e = new Error(`Unknown port field(s): ${unknown.join(', ')}`); e.status = 400; throw e;
-  }
+  if (unknown.length) throw httpError(`Unknown port field(s): ${unknown.join(', ')}`, 400);
   const next = JSON.parse(JSON.stringify(values || {}));
-  const changed = [];
+  const changed: PortChange[] = [];
   for (const f of fields) {
     if (!Object.prototype.hasOwnProperty.call(supplied, f.key)) continue;
     const port = num(supplied[f.key]);
     if (!Number.isInteger(port) || port < f.min || port > f.max) {
-      const e = new Error(`${f.label} must be a whole number between ${f.min} and ${f.max}`); e.status = 400; throw e;
+      throw httpError(`${f.label} must be a whole number between ${f.min} and ${f.max}`, 400);
     }
     const match = PORT_PATH_RE.exec(f.key);
-    const from = match ? next[match[1]]?.[Number(match[2])]?.[match[3]] : next[f.key];
+    const group = match?.[1];
+    const index = match?.[2];
+    const prop = match?.[3];
+    const hasMatch = match !== null && group !== undefined && index !== undefined && prop !== undefined;
+    const from = hasMatch ? next[group!]?.[Number(index!)]?.[prop!] : next[f.key];
     if (num(from) === port) continue;
-    if (match) {
-      const [, group, index, key] = match;
-      if (!Array.isArray(next[group]) || !next[group][Number(index)]) {
-        const e = new Error(`Saved settings no longer contain ${f.label}`); e.status = 400; throw e;
-      }
-      next[group][Number(index)][key] = port;
+    if (hasMatch) {
+      if (!Array.isArray(next[group!]) || !next[group!][Number(index!)]) throw httpError(`Saved settings no longer contain ${f.label}`, 400);
+      next[group!][Number(index!)][prop!] = port;
     } else {
       next[f.key] = port;
     }
     changed.push({ key: f.key, label: f.label, from: num(from), to: port });
   }
-  if (changed.length === 0) {
-    const e = new Error('Choose a different port before retrying'); e.status = 400; throw e;
-  }
+  if (changed.length === 0) throw httpError('Choose a different port before retrying', 400);
   return { values: normalize(id, next, os), changed };
 }
 
-const UNINSTALL_SCRIPTS = {
+const UNINSTALL_SCRIPTS: { linux: Record<string, string>; windows: Record<string, string> } = {
   linux: {
     tomcat: 'TomcatUninstall.sh', wildfly: 'WildFlyUninstall.sh', postgresql: 'PostgreSQLUninstall.sh',
     mysql: 'MySQLUninstall.sh', docker: 'DockerUninstall.sh', nginx: 'NginxUninstall.sh',
@@ -790,12 +874,14 @@ const UNINSTALL_SCRIPTS = {
   },
 };
 
-const canUninstall = (id: any, os = 'linux') => Boolean((os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux)[id]);
+const uninstallTable = (os: string): Record<string, string> => (os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux);
+
+const canUninstall = (id: any, os = 'linux') => Boolean(uninstallTable(os)[id]);
 
 /** The matching uninstaller for a completed install, or a 400 when no script exists for that OS. */
 function uninstallScript(id: any, os = 'linux') {
-  const script = (os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux)[id];
-  if (!script) { const e = new Error(`No uninstall script is available for "${id}" on ${os === 'windows' ? 'Windows' : 'Linux'}`); e.status = 400; throw e; }
+  const script = uninstallTable(os)[id];
+  if (!script) throw httpError(`No uninstall script is available for "${id}" on ${os === 'windows' ? 'Windows' : 'Linux'}`, 400);
   return script;
 }
 

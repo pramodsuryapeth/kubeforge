@@ -10,7 +10,7 @@ import { TYPE_META, Spinner } from '../components/ui.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 
 function Stat({ icon: Icon, label, value, tone = 'mocha', hint }: any) {
-  const tones = {
+  const tones: Record<string, string> = {
     mocha: 'bg-mocha-50 text-mocha-700',
     lavender: 'bg-lavender-100 text-lavender-800',
     green: 'bg-green-50 text-green-700',
@@ -18,7 +18,7 @@ function Stat({ icon: Icon, label, value, tone = 'mocha', hint }: any) {
   };
   return (
     <div className="kf-card flex items-center gap-3 p-4 transition hover:-translate-y-0.5 hover:shadow-md">
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tones[tone]}`}><Icon size={18} /></span>
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tones[tone] ?? ''}`}><Icon size={18} /></span>
       <div className="min-w-0">
         <p className="text-2xl font-semibold leading-none text-mocha-900">{value}</p>
         <p className="mt-1 truncate text-xs font-medium text-platinum-700">{label}</p>
@@ -64,10 +64,13 @@ function Onboarding({ projects, credentialCount }: any) {
   );
 }
 
+export interface ProjectItem { id?: string; name?: string; type?: string; hostCount?: number; [key: string]: unknown; }
+export interface ProjectStats { completed?: number; inProgress?: number; total?: number; issues?: number; byType?: Record<string, number>; [key: string]: unknown; }
+
 export default function Projects() {
   const { user } = useAuth();
-  const [data, setData] = useState({ projects: [], stats: { byType: {} } });
-  const [credentials, setCredentials] = useState([]);
+  const [data, setData] = useState<{ projects: ProjectItem[]; stats: ProjectStats }>({ projects: [], stats: { byType: {} } });
+  const [credentials, setCredentials] = useState<unknown[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -81,9 +84,9 @@ export default function Projects() {
   }, []);
 
   const projects = data.projects || [];
-  const filtered = useMemo(() => projects.filter((p) => (type === 'all' || (p.type || 'kubernetes') === type) && (!query.trim() || p.name.toLowerCase().includes(query.toLowerCase()))), [projects, type, query]);
-  const counts = data.stats.byType || {};
-  const stats = data.stats || {};
+  const filtered = useMemo(() => projects.filter((p) => (type === 'all' || (p.type || 'kubernetes') === type) && (!query.trim() || (p.name || '').toLowerCase().includes(query.toLowerCase()))), [projects, type, query]);
+  const counts: Record<string, number> = (data.stats?.byType as Record<string, number>) || {};
+  const stats = data.stats || ({} as ProjectStats);
   const hostCount = projects.reduce((sum, p) => sum + (p.hostCount || 0), 0);
 
   const pill = (key: any, label: any, count: any) => (
@@ -127,7 +130,7 @@ export default function Projects() {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap gap-2">
               {pill('all', 'All', stats.total || 0)}
-              {Object.entries(TYPE_META).map(([k, m]) => pill(k, m.short, counts[k] || 0))}
+              {Object.entries(TYPE_META).map(([k, m]) => pill(k, m.short, (counts[k] ?? 0)))}
             </div>
             <div className="relative w-full lg:w-72">
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-platinum-400" />

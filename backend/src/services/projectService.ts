@@ -1,4 +1,5 @@
 import mod_42 from 'crypto';
+import type { AppError } from '../types.ts';
 import mod_43 from './kubernetesAdapters.ts';
 import __catalog from '../install/catalog.ts';
 const { normalize: catalogNormalize } = __catalog;
@@ -17,7 +18,9 @@ const IP_REGEX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 function validateCIDR(cidr: any) {
   if (typeof cidr !== 'string' || !CIDR_REGEX.test(cidr)) return false;
-  const [, a, b, c, d, prefix] = cidr.match(CIDR_REGEX);
+  const match = cidr.match(CIDR_REGEX);
+  if (!match) return false;
+  const [, a, b, c, d, prefix] = match;
   const octets = [a, b, c, d].map(Number);
   if (octets.some((o) => o > 255)) return false;
   const p = Number(prefix);
@@ -33,7 +36,7 @@ function validateCNI(cni: any) {
 }
 
 function validateVMConfig(vms: any) {
-  const errors = [];
+  const errors: string[] = [];
   if (!Array.isArray(vms) || vms.length === 0) {
     return ['At least one VM/host is required'];
   }
@@ -80,7 +83,7 @@ function buildProject(payload: any) {
   ];
 
   if (errors.length > 0) {
-    const err = new Error('Project configuration failed validation');
+    const err: AppError = new Error('Project configuration failed validation');
     err.status = 400;
     err.errors = errors;
     throw err;
@@ -161,7 +164,7 @@ function validateKerberosSetup(setup: any, { requirePassword = true } = {}) {
 }
 
 /** Validation for editing one existing host (name changes must not collide with another host). */
-function validateHostPatch(patch: any, projectType: any, existing = [], currentName = null) {
+function validateHostPatch(patch: any, projectType: any, existing: any[] = [], currentName: string | null = null) {
   const errors = [];
   if (!patch || typeof patch !== 'object') return ['No host changes were supplied'];
   if (patch.name !== undefined) {
@@ -191,7 +194,7 @@ function validateHostPatch(patch: any, projectType: any, existing = [], currentN
 }
 
 /** Hosts of a Software/Kerberos project. `existing` = hosts already in the project. */
-function validateHosts(hosts: any, existing = [], projectType = 'software') {
+function validateHosts(hosts: any, existing: any[] = [], projectType = 'software') {
   const errors = [];
   if (!Array.isArray(hosts) || hosts.length === 0) return ['Add at least one host'];
   if (existing.length + hosts.length > MAX_HOSTS) errors.push(`A project can hold at most ${MAX_HOSTS} hosts (it has ${existing.length}, you are adding ${hosts.length})`);

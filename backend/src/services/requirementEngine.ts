@@ -6,7 +6,7 @@ const CHECKS = [
     key: 'swap-enabled',
     label: 'Swap disabled',
     severity: 'medium',
-    isIssue: (d: any) => d.swapEnabled === true,
+    isIssue: (d: any, _desiredState?: any) => d.swapEnabled === true,
     evidenceCommand: 'free -h',
   },
   {
@@ -14,49 +14,49 @@ const CHECKS = [
     label: 'br_netfilter kernel module loaded',
     severity: 'high',
     // Missing discovery facts fail closed instead of crashing preflight.
-    isIssue: (d: any = {}) => !((d.kernelModules || {}).br_netfilter),
+    isIssue: (d: any = {}, _desiredState?: any) => !((d.kernelModules || {}).br_netfilter),
     evidenceCommand: 'lsmod | grep br_netfilter',
   },
   {
     key: 'missing-overlay-module',
     label: 'overlay kernel module loaded',
     severity: 'high',
-    isIssue: (d: any = {}) => !((d.kernelModules || {}).overlay),
+    isIssue: (d: any = {}, _desiredState?: any) => !((d.kernelModules || {}).overlay),
     evidenceCommand: 'lsmod | grep overlay',
   },
   {
     key: 'sysctl-bridge-nf-call-iptables',
     label: 'net.bridge.bridge-nf-call-iptables = 1',
     severity: 'high',
-    isIssue: (d: any = {}) => (d.sysctl || {})['net.bridge.bridge-nf-call-iptables'] !== 1,
+    isIssue: (d: any = {}, _desiredState?: any) => (d.sysctl || {})['net.bridge.bridge-nf-call-iptables'] !== 1,
     evidenceCommand: 'sysctl net.bridge.bridge-nf-call-iptables',
   },
   {
     key: 'sysctl-ip-forward',
     label: 'net.ipv4.ip_forward = 1',
     severity: 'high',
-    isIssue: (d: any = {}) => (d.sysctl || {})['net.ipv4.ip_forward'] !== 1,
+    isIssue: (d: any = {}, _desiredState?: any) => (d.sysctl || {})['net.ipv4.ip_forward'] !== 1,
     evidenceCommand: 'sysctl net.ipv4.ip_forward',
   },
   {
     key: 'dns-resolution-failure',
     label: 'DNS resolution working',
     severity: 'medium',
-    isIssue: (d: any) => !d.dnsResolves,
+    isIssue: (d: any, _desiredState?: any) => !d.dnsResolves,
     evidenceCommand: 'curl -I https://kubernetes.io',
   },
   {
     key: 'existing-k8s-leftovers',
     label: 'No leftover Kubernetes components',
     severity: 'high',
-    isIssue: (d: any) => d.existingK8sLeftovers === true,
+    isIssue: (d: any, _desiredState?: any) => d.existingK8sLeftovers === true,
     evidenceCommand: 'ls -la /etc/kubernetes/ /var/lib/etcd 2>&1',
   },
   {
     key: 'time-sync-drift',
     label: 'System clock synced (NTP)',
     severity: 'medium',
-    isIssue: (d: any) => !d.timeSynced,
+    isIssue: (d: any, _desiredState?: any) => !d.timeSynced,
     evidenceCommand: 'timedatectl status',
   },
   {
@@ -64,7 +64,7 @@ const CHECKS = [
     label: 'Python 3 available for Kubespray',
     severity: 'high',
     methods: ['Kubespray'],
-    isIssue: (d: any) => d.python3Available === false,
+    isIssue: (d: any, _desiredState?: any) => d.python3Available === false,
     evidenceCommand: 'command -v python3 || true',
   },
 ];
@@ -75,7 +75,7 @@ const BASE_LINUX_FACTS = [
 ];
 
 /** Facts the AI should see in currentState, plus extra read-only commands worth collecting. */
-const METHOD_PROFILES = {
+const METHOD_PROFILES: Record<string, any> = {
   RKE2: {
     checks: CHECKS.filter((c) => !c.methods || c.methods.includes('RKE2')).map((c) => c.key),
     discoveryFacts: [...BASE_LINUX_FACTS, 'rke2ServicePresent', 'rke2ServiceActive', 'cniConfigFiles', 'containerdVersion'],
@@ -116,7 +116,7 @@ function checksForMethod(method: any) {
   return CHECKS.filter((check) => profile.checks.includes(check.key));
 }
 
-function desiredStateSignature(project = {}) {
+function desiredStateSignature(project: Record<string, any> = {}) {
   return JSON.stringify([
     project.type || 'kubernetes',
     project.provisioningMethod,
@@ -133,7 +133,7 @@ function desiredStateSignature(project = {}) {
  * signature lets setup/retry rebuild it when a CNI, CIDR or method changes
  * instead of comparing new hosts against a stale snapshot.
  */
-function buildDesiredState(project = {}) {
+function buildDesiredState(project: Record<string, any> = {}) {
   const method = METHOD_PROFILES[project.provisioningMethod] ? project.provisioningMethod : 'kubeadm';
   const profile = METHOD_PROFILES[method];
   const hasControlPlane = (project.vms || []).some((v: any) => v.role === 'Control Plane');

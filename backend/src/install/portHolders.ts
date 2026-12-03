@@ -48,7 +48,7 @@ function normalize(os: any, rows: any) {
     };
     if (!Number.isInteger(holder.port) || !Number.isInteger(holder.pid) || holder.pid <= 0) return null;
     return holder;
-  }).filter((h) => {
+  }).filter((h) => h !== null).filter((h) => {
     const key = `${h.port}:${h.pid}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -68,7 +68,7 @@ function normalize(os: any, rows: any) {
 function linuxInspectScript(ports: any) {
   return `python3 - <<'PY'
 import json, re, subprocess
-ports = ${JSON.stringify([...new Set(ports.map(Number)).filter((p: any) => Number.isInteger(p) && p > 0 && p <= 65535)])}
+ports = ${JSON.stringify([...new Set(ports.map(Number))].filter((p: any) => Number.isInteger(p) && p > 0 && p <= 65535))}
 out = []
 for port in ports:
     pids = set()
@@ -103,7 +103,7 @@ PY`;
 
 /** Windows: Get-NetTCPConnection owns the port; Win32_Process supplies name/command. */
 function windowsInspectScript(ports: any) {
-  const list = [...new Set(ports.map(Number)).filter((p: any) => Number.isInteger(p) && p > 0 && p <= 65535)].join(',');
+  const list = [...new Set(ports.map(Number))].filter((p: any) => Number.isInteger(p) && p > 0 && p <= 65535).join(',');
   return `$ports=@(${list})
 $out=@()
 foreach($p in $ports){

@@ -8,6 +8,7 @@ import installer from './installer.ts';
 import hostStatus from './hostStatus.ts';
 import drivers from './drivers.ts';
 import catalog from './catalog.ts';
+import type { HttpError } from './catalog.ts';
 const { derivePassphrase, encrypt, decrypt } = mod_10;
 const { withVm } = mod_11;
 const { getCredential } = mod_12;
@@ -46,7 +47,7 @@ async function start(project: any, input: any, baseUrl: any) {
   if (workers.some((w: any) => w.os === 'windows')) errors.push('Kerberos workers must be Linux hosts');
 
   // Domain details and the DSRM password can come from the New Project form instead of being retyped here.
-  let values = null;
+  let values: Record<string, unknown> | null = null;
   try {
     values = catalog.normalize('kerberos', {
       domain_fqdn: input.domain_fqdn || setup.domain_fqdn,
@@ -60,20 +61,20 @@ async function start(project: any, input: any, baseUrl: any) {
   if (!dsrm || String(dsrm).length < 8) errors.push('Directory Services Restore Mode password must be at least 8 characters');
   const effectiveBaseUrl = baseUrl || setup.baseUrl;
   if (!effectiveBaseUrl) errors.push('Backend public URL is unknown: set PUBLIC_BASE_URL in backend/.env so the DC can reach it');
-  if (errors.length) { const e = new Error('Kerberos settings failed validation'); e.status = 400; e.details = errors; throw e; }
+  if (errors.length) { const e = new Error('Kerberos settings failed validation') as HttpError; e.status = 400; e.details = errors; throw e; }
 
   const workerRecords = [];
   for (const w of workers) {
     const cred = await getCredential(w.credentialRef);
-    if (!cred) { const e = new Error(`No credential for worker "${w.name}"`); e.status = 400; throw e; }
-    await installer.prepare(project, w.name, 'kerberos', values); // uploads the worker script + kf-run.sh, meta.state = prepared
+    if (!cred) { const e = new Error(`No credential for worker "${w.name}"`); (e as HttpError).status = 400; throw e; }
+    await installer.prepare(project, w.name, 'kerberos', values!); // uploads the worker script + kf-run.sh, meta.state = prepared
     workerRecords.push({ name: w.name, ip: w.ip, username: cred.username, ssh_port: w.port || 22, os: 'linux' });
   }
   project.kerberos = {
     dcVm: dcVm.name,
     workers: workerRecords,
-    domain_fqdn: values.domain_fqdn,
-    netbios_name: values.netbios_name,
+    domain_fqdn: values!.domain_fqdn,
+    netbios_name: values!.netbios_name,
     dsrm: encrypt(dsrm, derivePassphrase(`kerberos-dsrm:${project.id}`)).toString('base64'),
     baseUrl: effectiveBaseUrl,
     createdAt: new Date().toISOString(),
@@ -114,23 +115,23 @@ async function setDc(project: any, state: any, message: any, extra = {}) {
 
 async function runDc(project: any, emit: any) {
   const k = project.kerberos;
-  if (!k) { const e = new Error('Start the Kerberos setup first'); e.status = 409; throw e; }
+  if (!k) { const e = new Error('Start the Kerberos setup first'); (e as HttpError).status = 409; throw e; }
   const dcVm = installer.findVm(project, k.dcVm);
-  if (dcVm.os !== 'windows') { const e = new Error('The domain controller must be a Windows VM (set OS = Windows on the VM)'); e.status = 400; throw e; }
+  if (dcVm.os !== 'windows') { const e = new Error('The domain controller must be a Windows VM (set OS = Windows on the VM)'); (e as HttpError).status = 400; throw e; }
   const win = drivers.windows;
   const entry = catalog.resolve('kerberos-dc', 'windows');
   const id = 'kerberos-dc';
   const u = urls(k, project.id);
   // the token goes in as an environment variable ('@env:' below), never on the command line
   const built = { winArgs: ['-BackendConfigEndpoint', u.config, '-BackendReadyEndpoint', u.ready, '-ApiToken', '@env:KF_DC_TOKEN', '-StateRoot', win.root(id)] };
-  const script = fs.readFileSync(path.join(win.scriptDir(), entry.script), 'utf8');
+  const script = fs.readFileSync(path.join(win.scriptDir(), entry.script!), 'utf8');
 
   await setDc(project, 'running', 'Domain controller script is running', { ip: dcVm.ip });
   emit({ type: 'status', state: 'running', message: `Running the DC script on ${dcVm.name} over WinRM` });
 
   return win.withRemote(dcVm, async (r: any) => {
     await win.ensureDirs(r, id);
-    await win.putFile(r, id, `script/${entry.script}`, script);
+    await win.putFile(r, id, `script/${entry.script!}`, script);
     await win.putFile(r, id, win.runnerName, win.runner(id, entry, built));
     emit({ type: 'step', message: 'DC script uploaded' });
 
@@ -146,7 +147,7 @@ async function runDc(project: any, emit: any) {
     }
 
     const raw = await win.getFile(r, id, 'status/dc-setup-status.json');
-    let status = {};
+    let status: Record<string, any> = {};
     try { status = JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, '')); } catch { /* script wrote no status file */ }
     const state = String(status.status || (outcome.code === 0 ? 'COMPLETED' : 'FAILED')).toLowerCase();
     const message = status.message || (outcome.code === 0 ? 'DC script finished' : `DC script exited with code ${outcome.code}`);
@@ -169,7 +170,7 @@ async function runDc(project: any, emit: any) {
 function workerReady(project: any, ip: any) {
   const k = project.kerberos;
   const w = k && k.workers.find((x: any) => x.ip === ip);
-  if (!w) { const e = new Error(`${ip} is not a worker of this Kerberos setup`); e.status = 404; throw e; }
+  if (!w) { const e = new Error(`${ip} is not a worker of this Kerberos setup`); (e as HttpError).status = 404; throw e; }
   setImmediate(() => {
     installer.run(project, w.name, 'kerberos', () => {})
       .then(async (result) => {
