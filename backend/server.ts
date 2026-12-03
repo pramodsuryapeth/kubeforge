@@ -13,6 +13,8 @@ import jobsRouter from './src/routes/jobs.ts';
 import { recoverDurableJobs } from './src/services/jobQueue.ts';
 import auditRouter from './src/routes/audit.ts';
 import keysRouter from './src/routes/keys.ts';
+import tokensRouter from './src/routes/tokens.ts';
+import { requireTokenScope } from './src/services/apiTokens.ts';
 import mod_1 from './src/middleware/auth.ts';
 import { auditMiddleware, readOnlySafeWrites } from './src/middleware/audit.ts';
 dotenv.config();
@@ -39,6 +41,8 @@ app.use('/api', requireAuth, auditMiddleware);
 // Full RBAC: known role + viewer cannot write; operator/approver/reviewer/admin can write; admin-only routes add requireRole(['admin']).
 app.use('/api', requireRole(['viewer', 'operator', 'approver', 'reviewer', 'admin']));
 app.use('/api', readOnlySafeWrites(['operator', 'approver', 'reviewer', 'admin'], requireRole));
+// Bearer tokens are additionally limited to their granted scopes. Cookie sessions are unaffected.
+app.use('/api', requireTokenScope);
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', pipelineRouter);
 app.use('/api', installRouter); // software installs + Kerberos (state lives on the VMs under /opt/kubeforge)
@@ -47,6 +51,7 @@ app.use('/api/knowledge', knowledgeRouter); // approval-gated dynamic repair kno
 app.use('/api/jobs', jobsRouter); // durable jobs + read-only SSE
 app.use('/api/audit', auditRouter); // append-only audit; admin read
 app.use('/api/keys', keysRouter); // key ring metadata + dry-run/apply rotation; admin only
+app.use('/api/tokens', tokensRouter); // scoped API tokens; plaintext shown once
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });

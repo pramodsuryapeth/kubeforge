@@ -144,6 +144,8 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY`, a separate `JWT_SECRET` and, for
 | Variable | Purpose |
 | --- | --- |
 | `CREDENTIAL_ENCRYPTION_KEY` | Required 64-hex-character key for credentials and install configs. Back it up; losing it makes stored secrets undecryptable. |
+| `CREDENTIAL_KEY_PROVIDER`, `CREDENTIAL_ENCRYPTION_KEYS`, `CREDENTIAL_ACTIVE_KEY_ID` | Optional versioned key ring (`env`/`file`/`exec`). Rotate with `npm run keys:status` and `npm run keys:rotate -- --apply`. |
+| `CREDENTIAL_KMS_COMMAND` | With `CREDENTIAL_KEY_PROVIDER=exec`, an operator-owned bridge command that prints a JSON key ring. No cloud SDK is bundled. |
 | `JWT_SECRET` | Required long random value used to sign sessions. Separate from `CREDENTIAL_ENCRYPTION_KEY`. Placeholder values are rejected. |
 | `MONGODB_URI` | MongoDB connection string (Compose supplies its own). |
 | `PUBLIC_BASE_URL` | HTTPS origin reachable from hosts for Kerberos callbacks. No trailing slash. |
@@ -196,6 +198,7 @@ Rejected ideas stay rejected even if the same failure is seen again. No model-ge
 ## Security
 
 - Credentials are encrypted at rest and decrypted only in memory for the connection that needs them.
+- **Scoped API tokens** (`POST /api/tokens`) store only a SHA-256 hash, expire by default in 30 days, and can never grant a higher role or scope than the person who created them. Use the CLI: `node backend/scripts/kf.mjs token create --name ci --role operator --scopes jobs:read,jobs:write`.
 - Project data and install visibility are scoped per user and per project.
 - Verified learning data contains signatures, bounded context and commands — not stdout, secrets or full logs. Commands must exit `0`, credential-like material is filtered, commands are bounded, and up to four successful commands are retained.
 - Opening a page does not contact hosts; only explicit checks and workflows do.
