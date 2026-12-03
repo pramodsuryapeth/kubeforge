@@ -7,6 +7,7 @@ import kerberosOrchestrator from '../services/kerberosSetupOrchestrator.ts';
 import orchestrator from '../services/setupOrchestrator.ts';
 import hostStatus from '../install/hostStatus.ts';
 import { requireRole } from '../middleware/auth.ts';
+import { decideApproval } from '../services/approvals.ts';
 const { findOwned } = mod_25;
 const { checkConnectionForProject } = mod_26;
 const { runDiscoveryForProject } = mod_27;
@@ -199,10 +200,18 @@ router.get('/:id/setup/start/stream', streamAction(async (project: any, emit: an
 
 // GET /:id/setup/approve/stream — apply a pending RISKY fix and resume the automated flow.
 // Kerberos projects keep their own DC/worker state machine, so dispatch there.
-router.get('/:id/setup/approve/stream', streamAction(async (project: any, emit: any) => {
+router.get('/:id/setup/approve/stream', streamAction(async (project: any, emit: any, req: any) => {
+  const approvalId = project.pendingApproval && project.pendingApproval.approvalId;
   if (project.type === 'kerberos') await kerberosOrchestrator.approveAndResume(project, emit);
   else await orchestrator.approveAndResume(project, emit);
   await project.save();
+  if (approvalId) {
+    try {
+      await decideApproval({ id: approvalId, owner: project.owner, projectId: project._id, decision: 'approve', actor: req.user });
+    } catch {
+      // The streamed approval already succeeded; the audit record is best-effort here.
+    }
+  }
 }));
 
 // GET /:id/rollback/stream — reverts remediations and, if provisioned, uninstalls the cluster — all for real

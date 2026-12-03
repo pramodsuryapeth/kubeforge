@@ -17,6 +17,8 @@ import tokensRouter from './src/routes/tokens.ts';
 import metricsRouter from './src/routes/metrics.ts';
 import driftRouter from './src/routes/drift.ts';
 import registryRouter from './src/routes/registry.ts';
+import approvalsRouter from './src/routes/approvals.ts';
+import webhooksRouter from './src/routes/webhooks.ts';
 import { requireTokenScope } from './src/services/apiTokens.ts';
 import { observability } from './src/middleware/observability.ts';
 import mod_1 from './src/middleware/auth.ts';
@@ -52,6 +54,7 @@ app.use('/api', requireTokenScope);
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', pipelineRouter);
 app.use('/api/projects', driftRouter); // drift checks, baseline acceptance, maintenance risk
+app.use('/api/projects', approvalsRouter); // structured approvals + stored-evidence preflight
 app.use('/api', installRouter); // software installs + Kerberos (state lives on the VMs under /opt/kubeforge)
 app.use('/api/vault/credentials', credentialsRouter);
 app.use('/api/knowledge', knowledgeRouter); // approval-gated dynamic repair knowledge
@@ -61,6 +64,7 @@ app.use('/api/keys', keysRouter); // key ring metadata + dry-run/apply rotation;
 app.use('/api/tokens', tokensRouter); // scoped API tokens; plaintext shown once
 app.use('/api/metrics', metricsRouter); // admin Prometheus text / JSON snapshot
 app.use('/api/registry', registryRouter); // signed declarative templates + workflow plugins
+app.use('/api/webhooks', webhooksRouter); // HMAC-signed outbound notifications
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });

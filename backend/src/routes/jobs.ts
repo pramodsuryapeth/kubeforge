@@ -13,7 +13,7 @@ import Project from '../models/Project.ts';
 const router = express.Router();
 const TERMINAL = ['succeeded', 'cancelled', 'resumable'];
 
-async function runJobType(job: any, emit: (e: any) => Promise<void>) {
+export async function runJobType(job: any, emit: (e: any) => Promise<void>) {
   const project = await Project.findById(job.project);
   if (!project) throw new Error('Project not found');
   const onLog = async (entry: any) => { await emit({ type: 'log', entry }); };
