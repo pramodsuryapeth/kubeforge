@@ -68,6 +68,9 @@ const ProjectSchema = new mongoose.Schema(
     // never contacts its machines; a host shared by two projects gets a separate record in each.
     hostStatus: { type: mongoose.Schema.Types.Mixed, default: {} },
     discovery: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // Latest drift summary cache. The full history lives in DriftReport docs; this is
+    // only the compact status the project list/detail needs without another query.
+    drift: { type: mongoose.Schema.Types.Mixed, default: null },
     desiredState: { type: mongoose.Schema.Types.Mixed, default: null },
     issues: { type: [mongoose.Schema.Types.Mixed], default: [] },
 

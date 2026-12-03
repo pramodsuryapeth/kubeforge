@@ -15,6 +15,7 @@ import auditRouter from './src/routes/audit.ts';
 import keysRouter from './src/routes/keys.ts';
 import tokensRouter from './src/routes/tokens.ts';
 import metricsRouter from './src/routes/metrics.ts';
+import driftRouter from './src/routes/drift.ts';
 import { requireTokenScope } from './src/services/apiTokens.ts';
 import { observability } from './src/middleware/observability.ts';
 import mod_1 from './src/middleware/auth.ts';
@@ -49,6 +50,7 @@ app.use('/api', readOnlySafeWrites(['operator', 'approver', 'reviewer', 'admin']
 app.use('/api', requireTokenScope);
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', pipelineRouter);
+app.use('/api/projects', driftRouter); // drift checks, baseline acceptance, maintenance risk
 app.use('/api', installRouter); // software installs + Kerberos (state lives on the VMs under /opt/kubeforge)
 app.use('/api/vault/credentials', credentialsRouter);
 app.use('/api/knowledge', knowledgeRouter); // approval-gated dynamic repair knowledge

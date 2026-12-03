@@ -20,6 +20,11 @@ async function runJobType(job: any, emit: (e: any) => Promise<void>) {
   switch (job.type) {
     case 'connection-check': return checkConnectionForProject(project, onLog, job.payload?.hosts || null);
     case 'discovery': return runDiscoveryForProject(project, onLog);
+    case 'drift-check': {
+      const { runDriftCheck } = await import('../services/driftEngine.ts');
+      const { report, record } = await runDriftCheck(project, onLog);
+      return { reportId: String(record._id), status: report.status, severity: report.severity, summary: report.summary };
+    }
     case 'kerberos-discovery': return runKerberosDiscoveryForProject(project, onLog);
     case 'kerberos-setup': await kerberosOrchestrator.runSetup(project, async (e: any) => { await emit(e); }); await project.save(); return { ok: true };
     case 'setup': await orchestrator.runSetup(project, async (e: any) => { await emit(e); }); await project.save(); return { ok: true };

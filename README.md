@@ -49,6 +49,7 @@ Each provisioning run validates the selected method/CNI pair and records it in t
 - **Encrypted credential Vault** — SSH passwords, SSH keys and WinRM credentials stored with AES-256-GCM, never returned to the browser after saving.
 - **Connection snapshots** — Check Connection performs the live read once and saves the result on the project. Opening a project later is a database read, not a host scan.
 - **Read-only discovery** — inspects hosts before Kubernetes or Kerberos setup.
+- **Drift detection** — compares a later read-only discovery against an accepted baseline, records severity-scored changes in durable reports, and never contacts hosts just to open a page. Baseline acceptance uses the stored snapshot; it does not re-scan. A deterministic maintenance score cites its evidence instead of predicting a specific failure.
 - **Software lifecycle** — prepare, install, inspect and uninstall; a failed uninstall stays retryable and a successful one removes only that product's files.
 - **Automated repair** — a local AI service diagnoses failed steps from bounded evidence; a safety gate decides whether a fix is applied automatically or paused for approval.
 - **Verifiable output** — streamed logs over SSE, install details, status files on the host, and an internal execution log used for rollback.
