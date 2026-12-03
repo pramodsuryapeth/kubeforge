@@ -12,16 +12,19 @@ export function requireAuth(req: any, res: any, next: any) {
   return next();
 }
 
-const ROLE_RANK: Record<string, number> = { viewer: 0, operator: 1, approver: 2, reviewer: 3, admin: 4 };
+const KNOWN_ROLES = new Set(['viewer', 'operator', 'approver', 'reviewer', 'admin']);
 
 export function hasRole(user: any, roles: string[]) {
-  const role = String((user && user.role) || 'viewer').toLowerCase();
+  const role = String((user && user.role) || 'viewer');
   if (role === 'admin') return true;
+  if (!KNOWN_ROLES.has(role)) return false; // adversarial/unknown roles fail closed
   if (roles.includes(role)) return true;
-  // reviewer implies approver; approver implies operator.
+  // `viewer` in required roles means any authenticated known role.
+  if (roles.includes('viewer')) return true;
+  // reviewer implies approver; approver implies operator. NOT reviewer -> operator/admin.
   if (role === 'reviewer' && roles.includes('approver')) return true;
-  if ((role === 'approver' || role === 'reviewer') && roles.includes('operator')) return true;
-  return ROLE_RANK[role] === undefined ? false : roles.some((r) => ROLE_RANK[role] >= ROLE_RANK[r]);
+  if (role === 'approver' && roles.includes('operator')) return true;
+  return false;
 }
 
 export function requireRole(roles: string[]) {

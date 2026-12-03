@@ -9,10 +9,14 @@ import installRouter from './src/routes/install.ts';
 import authRouter from './src/routes/auth.ts';
 import kerberosPublicRouter from './src/routes/kerberosPublic.ts';
 import knowledgeRouter from './src/routes/knowledge.ts';
+import jobsRouter from './src/routes/jobs.ts';
+import { recoverDurableJobs } from './src/services/jobQueue.ts';
+import auditRouter from './src/routes/audit.ts';
 import mod_1 from './src/middleware/auth.ts';
+import { auditMiddleware, readOnlySafeWrites } from './src/middleware/audit.ts';
 dotenv.config();
 const { connectDB } = mod_0;
-const { requireAuth } = mod_1;
+const { requireAuth, requireRole } = mod_1;
 
 const app = express();
 
@@ -30,12 +34,17 @@ app.use('/api/auth', authRouter);
 app.use('/api/kerberos', kerberosPublicRouter);
 
 // everything below needs a signed-in user and only ever sees that user's data
-app.use('/api', requireAuth);
+app.use('/api', requireAuth, auditMiddleware);
+// Full RBAC: known role + viewer cannot write; operator/approver/reviewer/admin can write; admin-only routes add requireRole(['admin']).
+app.use('/api', requireRole(['viewer', 'operator', 'approver', 'reviewer', 'admin']));
+app.use('/api', readOnlySafeWrites(['operator', 'approver', 'reviewer', 'admin'], requireRole));
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', pipelineRouter);
 app.use('/api', installRouter); // software installs + Kerberos (state lives on the VMs under /opt/kubeforge)
 app.use('/api/vault/credentials', credentialsRouter);
 app.use('/api/knowledge', knowledgeRouter); // approval-gated dynamic repair knowledge
+app.use('/api/jobs', jobsRouter); // durable jobs + read-only SSE
+app.use('/api/audit', auditRouter); // append-only audit; admin read
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });
@@ -50,6 +59,8 @@ const PORT = process.env.PORT || 5000;
 
 connectDB()
   .then(() => {
+    // Do not mark in-flight work done after restart; mark resumable + release locks.
+    void recoverDurableJobs().catch((err) => console.error('Could not recover durable jobs', err));
     app.listen(PORT, () => {
       console.log(`KubeForge backend listening on http://localhost:${PORT}`);
     });

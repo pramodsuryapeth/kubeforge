@@ -52,7 +52,7 @@ const router = require('../src/routes/install.ts').default;
 const publicRouter = require('../src/routes/kerberosPublic.ts').default;
 const app = express(); app.use(express.json());
 app.use('/api/kerberos', publicRouter); // token-protected, no session (as in server.js)
-app.use('/api', (req, res, next) => { req.user = { id: 'u1' }; next(); }); // stands in for requireAuth
+app.use('/api', (req, res, next) => { req.user = { id: 'u1', role: 'operator' }; next(); }); // stands in for requireAuth + RBAC
 app.use('/api/projects', pipelineRouter);
 app.use('/api', router);
 app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message, details: err.details })); // eslint-disable-line no-unused-vars

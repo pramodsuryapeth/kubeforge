@@ -6,11 +6,18 @@ import mod_28 from '../services/kerberosDiscoveryEngine.ts';
 import kerberosOrchestrator from '../services/kerberosSetupOrchestrator.ts';
 import orchestrator from '../services/setupOrchestrator.ts';
 import hostStatus from '../install/hostStatus.ts';
+import { requireRole } from '../middleware/auth.ts';
 const { findOwned } = mod_25;
 const { checkConnectionForProject } = mod_26;
 const { runDiscoveryForProject } = mod_27;
 const { runKerberosDiscoveryForProject } = mod_28;
 const router = express.Router();
+
+// Legacy GET streams have side effects; require operator. Ordinary reads stay read-only.
+router.use((req: any, res: any, next: any) => {
+  if (req.method === 'GET' && !String(req.path || '').includes('/stream')) return next();
+  return requireRole(['operator', 'approver', 'admin'])(req, res, next);
+});
 
 /**
  * Every action below streams over SSE instead of a plain POST response:
