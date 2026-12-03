@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import Job from '../models/Job.ts';
 import Project from '../models/Project.ts';
 import { recordAudit } from './audit.ts';
+import { increment, observe } from './metrics.ts';
 
 const TERMINAL = ['succeeded', 'cancelled', 'resumable'];
 
@@ -39,6 +40,7 @@ export async function enqueueJob(opts: { owner: any; projectId: string; type: st
     const err: any = new Error('Project already has a queued or running job'); err.status = 409; throw err;
   }
   await appendJobEvent(jobId, { type: 'queued', jobId, jobType: opts.type });
+  increment('kubeforge_jobs_enqueued_total', { type: opts.type });
   await recordAudit({ actor: { id: oid(opts.owner) }, action: `job.${opts.type}.queued`, target: { id: jobId, project: opts.projectId } });
   return Job.findById(jobId).lean();
 }
@@ -83,6 +85,9 @@ export async function runJob(jobId: string, runner: (job: any, emit: (e: any) =>
 
   await Job.updateOne({ _id: jobId }, { $set: { status: 'running', startedAt: new Date(), error: '' } });
   await appendJobEvent(jobId, { type: 'started', jobId });
+  const jobStarted = process.hrtime.bigint();
+  let finalStatus = 'resumable';
+  increment('kubeforge_jobs_started_total', { type: job.type });
 
   const emit = async (event: any) => {
     if (await isCancelled(jobId)) throw new JobCancelled();
@@ -94,11 +99,13 @@ export async function runJob(jobId: string, runner: (job: any, emit: (e: any) =>
     if (await isCancelled(jobId)) throw new JobCancelled();
     const result = await runner(job.toJSON(), emit);
     if (await isCancelled(jobId)) throw new JobCancelled();
+    finalStatus = 'succeeded';
     await Job.updateOne({ _id: jobId }, { $set: { status: 'succeeded', result: result ?? null, finishedAt: new Date(), cancelRequested: false } });
     await appendJobEvent(jobId, { type: 'done', jobId });
     return Job.findById(jobId).lean();
   } catch (err: any) {
     if (err instanceof JobCancelled || err?.name === 'JobCancelled') {
+      finalStatus = 'cancelled';
       await Job.updateOne({ _id: jobId }, { $set: { status: 'cancelled', finishedAt: new Date() } });
       await appendJobEvent(jobId, { type: 'cancelled', jobId });
     } else {
@@ -107,6 +114,8 @@ export async function runJob(jobId: string, runner: (job: any, emit: (e: any) =>
     }
     return Job.findById(jobId).lean();
   } finally {
+    observe('kubeforge_job_duration_seconds', Number(process.hrtime.bigint() - jobStarted) / 1e9, { type: job.type, status: finalStatus });
+    increment('kubeforge_jobs_finished_total', { type: job.type, status: finalStatus });
     await releaseProjectLock(projectId, jobId);
   }
 }
