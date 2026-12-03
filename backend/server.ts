@@ -16,6 +16,7 @@ import keysRouter from './src/routes/keys.ts';
 import tokensRouter from './src/routes/tokens.ts';
 import metricsRouter from './src/routes/metrics.ts';
 import driftRouter from './src/routes/drift.ts';
+import registryRouter from './src/routes/registry.ts';
 import { requireTokenScope } from './src/services/apiTokens.ts';
 import { observability } from './src/middleware/observability.ts';
 import mod_1 from './src/middleware/auth.ts';
@@ -59,6 +60,7 @@ app.use('/api/audit', auditRouter); // append-only audit; admin read
 app.use('/api/keys', keysRouter); // key ring metadata + dry-run/apply rotation; admin only
 app.use('/api/tokens', tokensRouter); // scoped API tokens; plaintext shown once
 app.use('/api/metrics', metricsRouter); // admin Prometheus text / JSON snapshot
+app.use('/api/registry', registryRouter); // signed declarative templates + workflow plugins
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });

@@ -119,6 +119,7 @@ export async function run(argv = process.argv.slice(2)) {
         'kf job run PROJECT_ID TYPE [--payload JSON]',
         'kf job get ID | cancel ID | resume ID',
         'kf audit list [--limit 100]',
+        'kf registry list | template ID | plugin ID | reload',
       ],
     };
   }
@@ -171,6 +172,15 @@ export async function run(argv = process.argv.slice(2)) {
 
   if (command === 'audit') return request('GET', `/api/audit?limit=${Number(flags.limit) || 100}`, { flags, config });
   if (command === 'metrics') return request('GET', '/api/metrics', { flags, config });
+
+  if (command === 'registry') {
+    const action = args[1] || 'list';
+    if (action === 'list') return request('GET', '/api/registry', { flags, config });
+    if (action === 'template') return request('GET', `/api/registry/templates/${requireId(flags, args, 2, 'template')}`, { flags, config });
+    if (action === 'plugin') return request('GET', `/api/registry/plugins/${requireId(flags, args, 2, 'plugin')}`, { flags, config });
+    if (action === 'reload') return request('POST', '/api/registry/reload', { flags, config });
+    throw new Error(`Unknown registry action: ${action}`);
+  }
 
   throw new Error(`Unknown command: ${command}`);
 }

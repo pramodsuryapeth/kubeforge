@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "name": "kubeforge-builtin",
+  "issuedAt": "2026-12-03T00:00:00.000Z",
+  "templates": [
+    {
+      "id": "rke2-calico-ha",
+      "name": "RKE2 + Calico (HA)",
+      "type": "kubernetes",
+      "description": "Three control-plane nodes and at least one worker, RKE2 with built-in Calico. A conservative default for on-prem clusters.",
+      "tags": ["kubernetes", "rke2", "calico", "high-availability"],
+      "hosts": { "min": 4, "controlPlane": 3, "worker": 1 },
+      "defaults": {
+        "provisioningMethod": "RKE2",
+        "cni": "Calico",
+        "podCidr": "10.42.0.0/16",
+        "serviceCidr": "10.43.0.0/16",
+        "environment": "On-Premise"
+      },
+      "notes": [
+        "Swap must be disabled on every node.",
+        "Hostnames and IPs must be stable; KubeForge stores the baseline after discovery."
+      ]
+    },
+    {
+      "id": "kubeadm-cilium",
+      "name": "kubeadm + Cilium",
+      "type": "kubernetes",
+      "description": "kubeadm control plane with the Cilium CLI on each node. Useful when Cilium features are required.",
+      "tags": ["kubernetes", "kubeadm", "cilium"],
+      "hosts": { "min": 2, "controlPlane": 1, "worker": 1 },
+      "defaults": {
+        "provisioningMethod": "kubeadm",
+        "cni": "Cilium",
+        "podCidr": "10.244.0.0/16",
+        "serviceCidr": "10.96.0.0/12",
+        "environment": "On-Premise"
+      },
+      "notes": [
+        "Cilium requires a supported kernel; run discovery before setup.",
+        "KubeForge applies the vendor CLI rather than silently swapping CNI."
+      ]
+    },
+    {
+      "id": "kerberos-single-dc",
+      "name": "Kerberos lab (single DC)",
+      "type": "kerberos",
+      "description": "One domain controller and one or more member workers for a lab domain.",
+      "tags": ["kerberos", "lab"],
+      "hosts": { "min": 2, "domainController": 1, "worker": 1 },
+      "defaults": {
+        "environment": "Lab"
+      },
+      "notes": [
+        "Set a lab-only domain name; do not reuse a production domain.",
+        "The DSRM password is stored encrypted and never returned to the browser."
+      ]
+    },
+    {
+      "id": "software-host-baseline",
+      "name": "Software host baseline",
+      "type": "software",
+      "description": "One or more Linux or Windows hosts for the software lifecycle catalog.",
+      "tags": ["software", "baseline"],
+      "hosts": { "min": 1 },
+      "defaults": {
+        "environment": "On-Premise"
+      },
+      "notes": [
+        "Software installs keep their state under /opt/kubeforge/<id>/.",
+        "Uninstall is retryable and removes only that product's files."
+      ]
+    }
+  ],
+  "plugins": [
+    {
+      "id": "drift-guard",
+      "name": "Drift guard",
+      "version": "1.0.0",
+      "description": "Read-only workflow that records drift and a metrics snapshot before an operator decides on a change.",
+      "capabilities": ["project.discovery", "project.drift.check", "metrics.snapshot"],
+      "steps": [
+        { "action": "project.discovery", "description": "Inspect the hosts read-only." },
+        { "action": "project.drift.check", "description": "Compare the result with the accepted baseline." },
+        { "action": "metrics.snapshot", "description": "Capture queue and HTTP counters for the change window." }
+      ]
+    },
+    {
+      "id": "preflight-before-setup",
+      "name": "Preflight before setup",
+      "version": "1.0.0",
+      "description": "Read-only connection and preflight checks that must pass before a setup run.",
+      "capabilities": ["project.connection.check", "project.preflight"],
+      "steps": [
+        { "action": "project.connection.check", "description": "Verify every host is reachable with its stored credential." },
+        { "action": "project.preflight", "description": "Evaluate distribution, CNI and host requirements." }
+      ]
+    }
+  ]
+}

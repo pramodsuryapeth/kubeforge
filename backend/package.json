@@ -11,6 +11,7 @@
     "keys:status": "node --experimental-strip-types scripts/rotate-keys.mts --status",
     "keys:rotate": "node --experimental-strip-types scripts/rotate-keys.mts",
     "kf": "node scripts/kf.mjs",
+    "registry": "node --experimental-strip-types scripts/registry.mts",
     "test:routes": "node --experimental-strip-types --experimental-test-module-mocks test/e2e-routes.cts",
     "test:projects": "node --experimental-strip-types --experimental-test-module-mocks test/e2e-projects.cts",
     "test:kerberos-steps": "node --experimental-strip-types --experimental-test-module-mocks test/e2e-kerberos-steps.cts",
