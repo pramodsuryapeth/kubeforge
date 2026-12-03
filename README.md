@@ -146,6 +146,7 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY`, a separate `JWT_SECRET` and, for
 | `CREDENTIAL_ENCRYPTION_KEY` | Required 64-hex-character key for credentials and install configs. Back it up; losing it makes stored secrets undecryptable. |
 | `CREDENTIAL_KEY_PROVIDER`, `CREDENTIAL_ENCRYPTION_KEYS`, `CREDENTIAL_ACTIVE_KEY_ID` | Optional versioned key ring (`env`/`file`/`exec`). Rotate with `npm run keys:status` and `npm run keys:rotate -- --apply`. |
 | `CREDENTIAL_KMS_COMMAND` | With `CREDENTIAL_KEY_PROVIDER=exec`, an operator-owned bridge command that prints a JSON key ring. No cloud SDK is bundled. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Optional OTLP/HTTP trace export. JSON access logs and Prometheus metrics are always local. |
 | `JWT_SECRET` | Required long random value used to sign sessions. Separate from `CREDENTIAL_ENCRYPTION_KEY`. Placeholder values are rejected. |
 | `MONGODB_URI` | MongoDB connection string (Compose supplies its own). |
 | `PUBLIC_BASE_URL` | HTTPS origin reachable from hosts for Kerberos callbacks. No trailing slash. |

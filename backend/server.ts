@@ -14,7 +14,9 @@ import { recoverDurableJobs } from './src/services/jobQueue.ts';
 import auditRouter from './src/routes/audit.ts';
 import keysRouter from './src/routes/keys.ts';
 import tokensRouter from './src/routes/tokens.ts';
+import metricsRouter from './src/routes/metrics.ts';
 import { requireTokenScope } from './src/services/apiTokens.ts';
+import { observability } from './src/middleware/observability.ts';
 import mod_1 from './src/middleware/auth.ts';
 import { auditMiddleware, readOnlySafeWrites } from './src/middleware/audit.ts';
 dotenv.config();
@@ -27,6 +29,8 @@ const app = express();
 app.use(cors({ origin: process.env.CORS_ORIGIN || false, credentials: true }));
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
+// Request id, W3C trace context, JSON access logs, HTTP metrics + optional OTLP export.
+app.use(observability);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'kubeforge-backend', time: new Date().toISOString() });
@@ -52,6 +56,7 @@ app.use('/api/jobs', jobsRouter); // durable jobs + read-only SSE
 app.use('/api/audit', auditRouter); // append-only audit; admin read
 app.use('/api/keys', keysRouter); // key ring metadata + dry-run/apply rotation; admin only
 app.use('/api/tokens', tokensRouter); // scoped API tokens; plaintext shown once
+app.use('/api/metrics', metricsRouter); // admin Prometheus text / JSON snapshot
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });
