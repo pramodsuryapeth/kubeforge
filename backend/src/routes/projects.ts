@@ -247,7 +247,7 @@ router.put('/:id/vms/:name', async (req, res, next) => {
     }
 
     const oldName = host.name;
-    for (const key of ['name', 'ip', 'credentialRef', 'username', 'role', 'os', 'port', 'winrmHttps', 'winrmVerifyTls', 'winrmCaPath', 'winrmCertFingerprint', 'winrmTlsServerName', 'sshHostKeyFingerprint', 'sshHostKeyPolicy']) {
+    for (const key of ['name', 'ip', 'credentialRef', 'username', 'role', 'os', 'port', 'winrmHttps', 'winrmVerifyTls', 'winrmCaPath', 'winrmCertFingerprint', 'winrmTlsServerName', 'sshHostKeyFingerprint', 'sshHostKeyTrustedAt', 'sshHostKeyPolicy']) {
       if (patch[key] !== undefined) host[key] = patch[key];
     }
     host.name = String(host.name).trim();

@@ -168,7 +168,7 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY`, a separate `JWT_SECRET` and, for
 | `DYNAMIC_KB_ENABLED`, `MAX_DYNAMIC_KB_ENTRIES` | Approval-gated dynamic repair knowledge and its cap. |
 | `TEACHER_PROPOSALS_ENABLED`, `TEACHER_MAX_PROPOSALS` | Inert intake for BYO teacher proposals and its cap. Nothing is executable until an operator attests verification and a reviewer approves the resulting dynamic candidate. |
 | `AI_ADMIN_TOKEN` | Shared secret for dynamic-knowledge review endpoints. Generate with `openssl rand -hex 24`. |
-| `KNOWLEDGE_ADMIN_EMAILS` | Comma-separated accounts allowed to approve dynamic entries. Empty means any signed-in user. |
+| `KNOWLEDGE_ADMIN_EMAILS` | Comma-separated accounts allowed to approve dynamic entries. Empty means no email allowlist; approver/reviewer/admin role is still required. |
 | `AI_TIMEOUT_MS` | Backend timeout for the AI service. |
 | `KUBESPRAY_PATH` | Path to the Kubespray checkout used by that method. Defaults to `/kubespray` (the Compose-mounted volume). |
 | `KF_HOST_SNAPSHOT_TTL_MS`, `KF_HOST_SNAPSHOT_PARALLEL` | Snapshot freshness window and parallel host reads. |

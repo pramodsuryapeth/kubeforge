@@ -131,6 +131,13 @@ function exec(conn: any, command: any, { sudo = false, password = null } = {}) {
 async function withConnection(vm: any, credential: any, fn: any, opts: any) {
   const conn = await connect(vm, credential, opts);
   try {
+    // TOFU: pin the presented SHA-256 key on the VM record on first successful connect.
+    // Callers persisting `vm` (or project) keep it; a later mismatch is rejected by connect().
+    const fingerprint = (conn as any).kubeforgeHostKey;
+    if (vm && fingerprint && !vm.sshHostKeyFingerprint) {
+      vm.sshHostKeyFingerprint = fingerprint;
+      vm.sshHostKeyTrustedAt = new Date().toISOString();
+    }
     return await fn(conn);
   } finally {
     conn.end();

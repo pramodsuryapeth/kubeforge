@@ -51,7 +51,7 @@ class ApiIntegrationTests(unittest.TestCase):
             self.assertIn(key, sample)
 
     def test_diagnose_contract_and_validation(self):
-        res = self.client.post('/diagnose', json={
+        res = self.client.post('/diagnose', headers={'x-admin-token': 'test-admin-token'}, json={
             'vm_name': 'node1',
             'failure_info': 'Swap disabled — check failed',
             'evidence': [{'command': 'free -h', 'stdout': 'Swap: 1 0 1', 'stderr': '', 'exit_code': 0}],
@@ -66,11 +66,11 @@ class ApiIntegrationTests(unittest.TestCase):
         self.assertEqual(body['matched_id'], 'swap-enabled')
         self.assertTrue(body['remediation_plan'])
 
-        bad = self.client.post('/diagnose', json={'vm_name': 'n1'})
+        bad = self.client.post('/diagnose', headers={'x-admin-token': 'test-admin-token'}, json={'vm_name': 'n1'})
         self.assertEqual(bad.status_code, 422)
 
     def test_probe_feedback_and_cases_contract(self):
-        probe = self.client.post('/probe', json={
+        probe = self.client.post('/probe', headers={'x-admin-token': 'test-admin-token'}, json={
             'vm_name': 'node1',
             'failure_info': 'port 8080 already in use',
             'evidence': [],
@@ -81,11 +81,11 @@ class ApiIntegrationTests(unittest.TestCase):
         self.assertIn('commands', probe.json())
         self.assertIsInstance(probe.json()['commands'], list)
 
-        feedback = self.client.post('/feedback', json={'matched_id': 'nonexistent-id', 'success': True})
+        feedback = self.client.post('/feedback', headers={'x-admin-token': 'test-admin-token'}, json={'matched_id': 'nonexistent-id', 'success': True})
         self.assertEqual(feedback.status_code, 200)
         self.assertEqual(feedback.json().get('status'), 'ignored')
 
-        case = self.client.post('/cases', json={
+        case = self.client.post('/cases', headers={'x-admin-token': 'test-admin-token'}, json={
             'signature': 'api-case-marker',
             'failure': 'service failed',
             'root_cause': 'unit failed',
@@ -125,3 +125,13 @@ class ApiIntegrationTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+    def test_phase1_shared_service_token_on_diagnose_feedback_cases_stats(self):
+        diagnose_json = {'vm_name': 'n1', 'failure_info': 'x'}
+        self.assertEqual(self.client.post('/diagnose', json=diagnose_json).status_code, 403)
+        self.assertEqual(self.client.post('/diagnose', headers={'x-admin-token': 'wrong'}, json=diagnose_json).status_code, 403)
+        self.assertEqual(self.client.post('/feedback', json={'matched_id': 'swap-enabled', 'success': True}).status_code, 403)
+        self.assertEqual(self.client.post('/cases', json={'signature': 'x', 'commands': ['systemctl restart demo']}).status_code, 403)
+        self.assertEqual(self.client.get('/stats').status_code, 403)
+        self.assertEqual(self.client.get('/stats', headers={'x-admin-token': 'test-admin-token'}).status_code, 200)

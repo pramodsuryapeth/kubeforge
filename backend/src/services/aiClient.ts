@@ -97,7 +97,7 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
   try {
     const res = await fetch(`${AI_SERVICE_URL}/diagnose`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(AI_ADMIN_TOKEN ? { 'X-Admin-Token': AI_ADMIN_TOKEN } : {}) },
       signal: controller.signal,
       body: JSON.stringify({
         vm_name: asText(vmName, 200),
@@ -228,7 +228,7 @@ async function suggestProbes({
   try {
     const res = await fetch(`${AI_SERVICE_URL}/probe`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(AI_ADMIN_TOKEN ? { 'X-Admin-Token': AI_ADMIN_TOKEN } : {}) },
       signal: controller.signal,
       body: JSON.stringify({
         vm_name: asText(vmName, 200),

@@ -140,7 +140,7 @@ class DynamicKnowledgeTests(unittest.TestCase):
     def test_verified_case_becomes_a_candidate_automatically(self):
         result = main.case_endpoint(VerifiedCaseRequest(
             **payload(signature="case-marker-8812"), success=True
-        ))
+        ), x_admin_token=ADMIN)
         self.assertEqual(result["status"], "recorded")
         self.assertTrue(result["case_id"])
         self.assertTrue(result["candidate_id"])
