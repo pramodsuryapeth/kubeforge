@@ -4,7 +4,7 @@ import { findOwned } from '../services/projectAccess.ts';
 import { enqueueJob, runJob, cancelJob } from '../services/jobQueue.ts';
 import { runJobType } from './jobs.ts';
 import { requireRole } from '../middleware/auth.ts';
-import { requestApproval, decideApproval, expireApprovals, listApprovals, getApproval } from '../services/approvals.ts';
+import { requestApproval, decideApproval, expireApprovals, listApprovals, getApproval, planDigest } from '../services/approvals.ts';
 import { preflightReport } from '../services/preflightReport.ts';
 import { deliverEvent } from '../services/webhooks.ts';
 
@@ -113,6 +113,10 @@ router.post('/:id/approvals/:approvalId/decision', requireRole(['approver', 'adm
     if (!pending) return res.status(409).json({ error: 'The project no longer has a pending decision' });
     if (String(pending.approvalId || '') && String(pending.approvalId) !== String(approval._id)) {
       return res.status(409).json({ error: 'A newer approval request is pending; decide that one instead' });
+    }
+    // The operator approves the plan that was recorded, not whatever is pending now.
+    if (planDigest(pending) !== approval.planDigest) {
+      return res.status(409).json({ error: 'The pending plan changed since this approval was requested; request a fresh decision' });
     }
 
     // Decide first so two approvers cannot both start a job, then enqueue. If the

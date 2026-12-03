@@ -102,6 +102,7 @@ test('requestApproval is idempotent and lists/decides with owner scoping', async
   assert.equal(first.risk, 'medium');
   assert.ok(new Date(first.expiresAt).getTime() > now.getTime());
   assert.equal(first.status, 'pending');
+  assert.equal(first.planDigest, approvals.planDigest(pendingPlan));
 
   await approvals.requestApproval({ owner: 'u1', projectId: 'p1', pending: { ...pendingPlan, phase: 'validation' }, model, now });
   assert.equal(model.state.docs.length, 2);
