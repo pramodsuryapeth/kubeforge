@@ -2,7 +2,6 @@ name: Pre-merge checks
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
