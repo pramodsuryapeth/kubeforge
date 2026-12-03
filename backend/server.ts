@@ -12,6 +12,7 @@ import knowledgeRouter from './src/routes/knowledge.ts';
 import jobsRouter from './src/routes/jobs.ts';
 import { recoverDurableJobs } from './src/services/jobQueue.ts';
 import auditRouter from './src/routes/audit.ts';
+import keysRouter from './src/routes/keys.ts';
 import mod_1 from './src/middleware/auth.ts';
 import { auditMiddleware, readOnlySafeWrites } from './src/middleware/audit.ts';
 dotenv.config();
@@ -45,6 +46,7 @@ app.use('/api/vault/credentials', credentialsRouter);
 app.use('/api/knowledge', knowledgeRouter); // approval-gated dynamic repair knowledge
 app.use('/api/jobs', jobsRouter); // durable jobs + read-only SSE
 app.use('/api/audit', auditRouter); // append-only audit; admin read
+app.use('/api/keys', keysRouter); // key ring metadata + dry-run/apply rotation; admin only
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });
