@@ -23,9 +23,9 @@ function configuredSecret() {
 function secret() {
   const configured = configuredSecret();
   if (configured) return configured;
-  const master = process.env.CREDENTIAL_ENCRYPTION_KEY;
-  if (!master) throw new Error('Set JWT_SECRET (or CREDENTIAL_ENCRYPTION_KEY) in backend/.env');
-  return crypto.createHmac('sha256', Buffer.from(master, 'hex')).update('kubeforge-session-jwt').digest('hex');
+  // S4: do NOT derive the JWT signing key from the vault master key.
+  // One key must not protect both credentials and sessions.
+  throw new Error('Set a separate JWT_SECRET (unique random >=32 chars); CREDENTIAL_ENCRYPTION_KEY cannot sign sessions');
 }
 
 function scrypt(password: any, salt: any) {
@@ -46,7 +46,7 @@ async function verifyPassword(password: any, stored: any) {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
 
-const signSession = (user: any) => jwt.sign({ sub: String(user.id || user._id), name: user.name, email: user.email }, secret(), { expiresIn: `${SESSION_HOURS}h` });
+const signSession = (user: any) => jwt.sign({ sub: String(user.id || user._id), name: user.name, email: user.email, role: user.role || 'viewer' }, secret(), { expiresIn: `${SESSION_HOURS}h` });
 
 function readSession(req: any) {
   const header = req.headers.cookie || '';
@@ -54,7 +54,7 @@ function readSession(req: any) {
   if (!raw) return null;
   try {
     const p = jwt.verify(decodeURIComponent(raw.slice(COOKIE.length + 1)), secret());
-    return { id: p.sub, name: p.name, email: p.email };
+    return { id: p.sub, name: p.name, email: p.email, role: p.role || 'viewer' };
   } catch { return null; }
 }
 

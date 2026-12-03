@@ -1,5 +1,8 @@
 import mod_16 from 'winrm-client';
 import mod_17 from '../services/cryptoVault.ts';
+import fs from 'fs';
+import tls from 'tls';
+import https from 'https';
 const { runPowershell } = mod_16;
 const { getCredential } = mod_17;
 
@@ -49,11 +52,30 @@ function makeWinRemote(vm: any, credential: any) {
     : credential.domain
       ? `${credential.domain}\\${credential.username}`
       : `.\\${credential.username}`;
-  const conn = { host: vm.ip, port: vm.port || (vm.winrmHttps === false ? 5985 : 5986), https: vm.winrmHttps !== false, verifyTls: vm.winrmVerifyTls === true, username, password: credential.secret };
+  // Secure default. WinRM TLS verification is on; opt out explicitly for self-signed
+  // labs, or better pin winrmCertFingerprint / use winrmCaPath. winrm-client
+  // exposes only rejectUnauthorized; custom CA is wired through Node's agent.
+  const verifyTls = vm.winrmVerifyTls !== false;
+  const pinned = normaliseWinrmFingerprint(vm.winrmCertFingerprint || '');
+  const effectiveVerifyTls = verifyTls && !pinned; // pinned certs are verified manually
+  applyWinrmCustomCa(vm.winrmCaPath || '');
+  const conn = {
+    host: vm.ip,
+    port: vm.port || (vm.winrmHttps === false ? 5985 : 5986),
+    https: vm.winrmHttps !== false,
+    verifyTls: effectiveVerifyTls,
+    username,
+    password: credential.secret,
+    winrmVerifyTls: verifyTls,
+    winrmCertFingerprint: pinned,
+    winrmTlsServerName: vm.winrmTlsServerName || vm.ip,
+    winrmCaPath: vm.winrmCaPath || '',
+  };
 
   /** Runs a PowerShell snippet; resolves { code, stdout }. code 1 = the snippet threw. */
   async function ps(script: any) {
     if (executor) return executor(script, conn);
+    if (conn.winrmCertFingerprint) await verifyWinrmCertificatePin(conn);
     const raw = await runPowershell(bootstrap(script), conn.host, conn.username, conn.password, conn.port, conn.https, conn.verifyTls);
     return parse(raw);
   }
@@ -80,6 +102,49 @@ $fs=[IO.File]::Open($p,${psq(i === 0 ? 'Create' : 'Append')});try{$fs.Write($d,0
   return { ps, writeFile, readFile, conn, credential };
 }
 
+function normaliseWinrmFingerprint(value: any) {
+  return String(value || '').trim().replace(/^SHA256:/i, '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+}
+
+function applyWinrmCustomCa(caPath: string) {
+  if (!caPath) return;
+  try {
+    const ca = fs.readFileSync(caPath, 'utf8');
+    // winrm-client uses Node's https stack; give it a custom CA bundle.
+    const agent = (https as any).globalAgent;
+    const existing = agent.options && agent.options.ca;
+    const list = Array.isArray(existing) ? existing : (existing ? [existing] : []);
+    agent.options = { ...(agent.options || {}), ca: [...list, ca] };
+  } catch (err) {
+    throw new Error(`Could not read WinRM CA at ${caPath}: ${(err as Error).message}`);
+  }
+}
+
+async function verifyWinrmCertificatePin(conn: any) {
+  if (!conn.https) return;
+  const want = normaliseWinrmFingerprint(conn.winrmCertFingerprint);
+  if (!want) return;
+  await new Promise((resolve, reject) => {
+    const socket = tls.connect({
+      host: conn.host,
+      port: conn.port,
+      servername: conn.winrmTlsServerName || conn.host,
+      rejectUnauthorized: false, // we verify the exact pinned certificate ourselves
+    }, () => {
+      try {
+        const cert: any = socket.getPeerCertificate();
+        const raw = String(cert.fingerprint256 || cert.fingerprint || '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+        socket.end();
+        if (!raw) return reject(new Error('WinRM TLS certificate has no fingerprint'));
+        if (raw !== want) return reject(new Error(`WinRM TLS certificate pin mismatch for ${conn.host}: wanted ${want}, got ${raw}`));
+        return resolve(true);
+      } catch (err) { return reject(err); }
+    });
+    socket.on('error', reject);
+    socket.setTimeout(5000, () => { socket.destroy(new Error('WinRM TLS pin check timed out')); });
+  });
+}
+
 async function withWinVm(vm: any, fn: any) {
   const credential = await getCredential(vm.credentialRef);
   if (!credential) {
@@ -90,7 +155,7 @@ async function withWinVm(vm: any, fn: any) {
   return fn(makeWinRemote(vm, credential));
 }
 
-export default { withWinVm, makeWinRemote, setExecutor, psq, bootstrap, parse, wrapScript };
+export default { withWinVm, makeWinRemote, setExecutor, psq, bootstrap, parse, wrapScript, verifyWinrmCertificatePin, normaliseWinrmFingerprint, applyWinrmCustomCa };
 
 export { withWinVm };
 export { makeWinRemote };
@@ -99,3 +164,6 @@ export { psq };
 export { bootstrap };
 export { parse };
 export { wrapScript };
+export { verifyWinrmCertificatePin };
+export { normaliseWinrmFingerprint };
+export { applyWinrmCustomCa };

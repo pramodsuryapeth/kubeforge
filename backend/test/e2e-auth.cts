@@ -2,6 +2,8 @@
  * Accounts, ownership and project types, over HTTP, with in-memory models.   Run: node test/e2e-auth.cts
  */
 process.env.CREDENTIAL_ENCRYPTION_KEY = require('crypto').randomBytes(32).toString('hex');
+// S4: sessions must not share the vault master key.
+process.env.JWT_SECRET = require('crypto').randomBytes(48).toString('base64url');
 const assert = require('assert');
 const express = require('express');
 const { install } = require('./memoryModels.cts');

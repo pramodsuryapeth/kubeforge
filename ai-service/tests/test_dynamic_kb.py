@@ -32,7 +32,7 @@ def payload(signature="quartz-sync-marker-7781", commands=None, risk="medium"):
         "root_cause": "stale unit state after upgrade",
         "risk_level": risk,
         "context": {"os": "linux", "stage": "install", "software": "quartz"},
-        "commands": commands if commands is not None else ["systemctl restart quartz"],
+        "commands": commands if commands is not None else ["systemctl restart kubelet"],
     }
 
 
@@ -62,7 +62,7 @@ class DynamicKnowledgeTests(unittest.TestCase):
         self.assertIn(entry_id, [hit.entry["id"] for hit in after])
         match = next(hit for hit in after if hit.entry["id"] == entry_id)
         self.assertTrue(match.entry.get("verified_case"))
-        self.assertEqual(match.entry["remediation"][0]["command"], "systemctl restart quartz")
+        self.assertEqual(match.entry["remediation"][0]["command"], "systemctl restart kubelet")
 
     def test_rejected_idea_cannot_be_revived(self):
         entry_id = dynamic_kb.propose(payload(signature="rejected-marker-4412"))
@@ -72,7 +72,7 @@ class DynamicKnowledgeTests(unittest.TestCase):
         self.assertFalse(dynamic_kb.approve(entry_id, "admin@example.com"))
         self.assertNotIn(entry_id, dynamic_kb.known_ids())
 
-    def test_destructive_command_is_forced_high_risk(self):
+    def test_destructive_command_is_forced_high_risk_and_cannot_be_approved(self):
         entry_id = dynamic_kb.propose(payload(
             signature="destructive-marker-9903",
             commands=["rm -rf /var/lib/elsewhere"],
@@ -80,9 +80,9 @@ class DynamicKnowledgeTests(unittest.TestCase):
         ))
         record = next(item for item in dynamic_kb.list_entries() if item["id"] == entry_id)
         self.assertEqual(record["risk_level"], "high")
-        self.assertTrue(dynamic_kb.approve(entry_id, "admin@example.com"))
-        approved = next(item for item in dynamic_kb.approved_entries() if item["id"] == entry_id)
-        self.assertEqual(approved["risk_level"], "high")
+        # S3: re-run allow-list + destructive checks at approval time.
+        self.assertFalse(dynamic_kb.approve(entry_id, "admin@example.com"))
+        self.assertNotIn(entry_id, dynamic_kb.known_ids())
 
     def test_repeated_failures_disable_an_approved_entry(self):
         entry_id = dynamic_kb.propose(payload(signature="demote-marker-2255"))

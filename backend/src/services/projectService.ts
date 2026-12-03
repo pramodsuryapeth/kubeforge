@@ -108,10 +108,15 @@ function buildProject(payload: any) {
       role: vm.role,
       os: vm.os === 'windows' ? 'windows' : 'linux',
       port: Number(vm.port) > 0 ? Number(vm.port) : (vm.os === 'windows' ? 5986 : 22),
-      // WinRM settings (Windows VMs only): HTTPS on 5986 by default; TLS verification off by default
-      // because lab servers use self-signed certificates. Turn it on once a trusted certificate is installed.
+      // WinRM settings (Windows VMs only): HTTPS on 5986 by default; TLS verification on
+      // by default. Opt out explicitly for self-signed labs; prefer winrmCaPath/winrmCertFingerprint.
       winrmHttps: vm.winrmHttps !== false,
-      winrmVerifyTls: vm.winrmVerifyTls === true,
+      winrmVerifyTls: vm.winrmVerifyTls !== false,
+      winrmCaPath: vm.winrmCaPath || undefined,
+      winrmCertFingerprint: vm.winrmCertFingerprint || undefined,
+      winrmTlsServerName: vm.winrmTlsServerName || undefined,
+      sshHostKeyFingerprint: vm.sshHostKeyFingerprint || undefined,
+      sshHostKeyPolicy: vm.sshHostKeyPolicy === 'strict' ? 'strict' : 'tofu',
     })),
     status: 'Draft',
     discovery: {},

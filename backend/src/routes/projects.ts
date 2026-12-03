@@ -61,7 +61,12 @@ const cleanHost = (h: any, projectType = 'software') => {
     os,
     port: Number(h.port) > 0 ? Number(h.port) : (os === 'windows' ? 5986 : 22),
     winrmHttps: h.winrmHttps !== false,
-    winrmVerifyTls: h.winrmVerifyTls === true,
+    winrmVerifyTls: h.winrmVerifyTls !== false,
+    winrmCaPath: h.winrmCaPath || undefined,
+    winrmCertFingerprint: h.winrmCertFingerprint || undefined,
+    winrmTlsServerName: h.winrmTlsServerName || undefined,
+    sshHostKeyFingerprint: h.sshHostKeyFingerprint || undefined,
+    sshHostKeyPolicy: h.sshHostKeyPolicy === 'strict' ? 'strict' : 'tofu',
   };
 };
 
@@ -242,7 +247,7 @@ router.put('/:id/vms/:name', async (req, res, next) => {
     }
 
     const oldName = host.name;
-    for (const key of ['name', 'ip', 'credentialRef', 'username', 'role', 'os', 'port', 'winrmHttps', 'winrmVerifyTls']) {
+    for (const key of ['name', 'ip', 'credentialRef', 'username', 'role', 'os', 'port', 'winrmHttps', 'winrmVerifyTls', 'winrmCaPath', 'winrmCertFingerprint', 'winrmTlsServerName', 'sshHostKeyFingerprint', 'sshHostKeyPolicy']) {
       if (patch[key] !== undefined) host[key] = patch[key];
     }
     host.name = String(host.name).trim();

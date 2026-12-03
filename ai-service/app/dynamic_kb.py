@@ -18,6 +18,7 @@ import re
 import threading
 import time
 
+from app import local_model
 from app.kb_loader import KBValidationError, validate_entry
 
 _DESTRUCTIVE = [
@@ -192,8 +193,25 @@ def propose(payload):
     return entry_id
 
 
+def _command_safe_for_apply(command, os_name):
+    """S3: re-run allow-list + destructive checks before approval and apply."""
+    text = str(command or "").strip()
+    if not text:
+        return False
+    if any(pattern.search(text) for pattern in _DESTRUCTIVE):
+        return False
+    try:
+        return bool(local_model.valid_fix_command(text, "windows" if str(os_name).lower() == "windows" else "linux"))
+    except Exception:
+        return False
+
+
 def approve(entry_id, approved_by):
-    """Approves one candidate. Returns True only for a validated, verified entry."""
+    """Approves one candidate. Returns True only for a validated, verified entry.
+
+    Re-validates KB shape and every command against the reversible allow-list
+    and destructive patterns at approval time; backend re-checks at apply time.
+    """
     if not _ENABLED or not _clip(approved_by):
         return False
     with _lock:
@@ -202,9 +220,14 @@ def approve(entry_id, approved_by):
         if not entry or entry.get("status") not in {"candidate", "disabled"} or not entry.get("verified"):
             return False
         try:
-            validate_entry(entry, "dynamic")
+            normalised = validate_entry(entry, "dynamic")
         except KBValidationError:
             return False
+        os_name = (entry.get("os") or (entry.get("os_list") or ["linux"])[0] or "linux")
+        for step in normalised.get("remediation") or []:
+            command = step.get("command")
+            if command and not _command_safe_for_apply(command, os_name):
+                return False
         entry["status"] = "approved"
         entry["approved_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         entry["approved_by"] = _clip(approved_by, 120)
@@ -254,6 +277,20 @@ def approved_entries():
             entry = validate_entry(item, "dynamic")
         except KBValidationError:
             continue
+        # Re-check at apply time too. Unknown/destructive commands are not retrievable.
+        os_name = entry.get("os") or (entry.get("os_list") or ["linux"])[0] or "linux"
+        safe_steps = []
+        for step in entry.get("remediation") or []:
+            command = step.get("command")
+            if command and not _command_safe_for_apply(command, os_name):
+                safe_steps = []
+                break
+            if command:
+                step = {**step, "dynamic": True}
+            safe_steps.append(step)
+        if not safe_steps:
+            continue
+        entry["remediation"] = safe_steps
         entry["dynamic_entry"] = True
         entry["verified_case"] = True
         entries.append(entry)

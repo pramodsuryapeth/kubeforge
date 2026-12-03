@@ -53,11 +53,11 @@ function evaluateSafety(diagnosis: any) {
     return { classification: 'RISKY', reason: `Command matches a destructive pattern: ${destructiveCommand.command.slice(0, 160)}` };
   }
 
-  // SLM-written commands are untrusted. Only a known-reversible command may be
-  // auto-applied; anything else waits for a human even with autoApproveRisky.
-  const dynamicStep = executable.find((step: any) => step.dynamic === true);
-  if (dynamicStep) {
-    const os = (diagnosis && diagnosis.os) === 'windows' ? 'windows' : 'linux';
+  // SLM-written commands and approved dynamic-KB commands are untrusted.
+  // Only known-reversible commands may auto-apply; re-check EVERY dynamic step.
+  const os = (diagnosis && diagnosis.os) === 'windows' ? 'windows' : 'linux';
+  const dynamicSteps = executable.filter((step: any) => step.dynamic === true);
+  for (const dynamicStep of dynamicSteps) {
     if (!isAllowlistedDynamicCommand(dynamicStep.command, os)) {
       return { classification: 'RISKY', reason: `Dynamic command is not on the reversible allow-list: ${dynamicStep.command.slice(0, 160)}` };
     }

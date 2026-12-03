@@ -22,10 +22,17 @@ async function checkConnection(vm: any, onLog: any) {
       await winrm.withWinVm(vm, (r: any) => r.ps('"ok"'));
     } else {
       const conn = await sshClient.connect(vm, credential);
+      const fingerprint = (conn as any).kubeforgeHostKey || '';
+      // Trust on first use: pin the presented SHA-256 host key on the VM record.
+      // Callers that persist `project` keep it; a mismatch would have blocked above.
+      if (fingerprint && !vm.sshHostKeyFingerprint) {
+        vm.sshHostKeyFingerprint = fingerprint;
+        vm.sshHostKeyTrustedAt = new Date().toISOString();
+      }
       conn.end();
     }
     if (onLog) onLog({ time: checkedAt, host, command, output: '[OK] Connected', stage: 'connection' });
-    return { vmName: vm.name, ip: vm.ip, result: 'Connected', authType: credential.authType, checkedAt };
+    return { vmName: vm.name, ip: vm.ip, result: 'Connected', authType: credential.authType, checkedAt, ...(vm.sshHostKeyFingerprint ? { sshHostKeyFingerprint: vm.sshHostKeyFingerprint } : {}) };
   } catch (err) {
     if (onLog) onLog({ time: checkedAt, host, command, output: `[ERROR] ${err.message}`, stage: 'connection' });
     return { vmName: vm.name, ip: vm.ip, result: 'Failed', reason: err.message, checkedAt };
