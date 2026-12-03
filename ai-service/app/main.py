@@ -4,7 +4,8 @@ KubeForge AI service.
 Thin FastAPI wrapper around app.diagnose.diagnose(): validates the request,
 runs evidence-based retrieval + synthesis, and returns a typed response.
 Also exposes /feedback so verified outcomes can improve future ranking, and a
-small authenticated dynamic-KB review API for approved reusable fixes.
+small authenticated dynamic-KB review API for approved reusable fixes, and an
+inert intake for externally generated "teacher" proposals.
 """
 import hmac
 import os
@@ -13,11 +14,12 @@ from typing import Optional
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import cases, dynamic_kb, local_model, reasoning
+from app import cases, dynamic_kb, local_model, reasoning, teacher
 from app.schemas import (
     ApprovalRequest, DiagnoseRequest, DiagnoseResponse, DynamicCandidateRequest,
     DynamicOutcomeRequest, FeedbackRequest, ProbeRequest, ProbeResponse,
-    RejectRequest, VerifiedCaseRequest,
+    RejectRequest, TeacherProposalRequest, TeacherPromoteRequest,
+    TeacherRejectRequest, VerifiedCaseRequest,
 )
 from app.diagnose import diagnose as run_diagnosis
 from app.knowledge_base import KNOWLEDGE_BASE
@@ -82,6 +84,7 @@ def health():
         "reasoning": reasoning.status(),
         "cases": cases.status(),
         "dynamic_kb": dynamic_kb.status(),
+        "teacher_proposals": teacher.status(),
     }
 
 
@@ -262,3 +265,64 @@ def dynamic_kb_outcome(
     if not dynamic_kb.report_outcome(req.id, req.success):
         return {"status": "ignored", "reason": "not an approved dynamic entry"}
     return {"status": "recorded", "id": req.id}
+
+
+# ---- BYO teacher proposals (inert intake) --------------------------------
+# An operator runs a stronger model elsewhere and submits its proposal here.
+# Nothing in this section is retrieved or executable. Promotion creates an
+# unapproved dynamic-KB candidate; the normal approval and apply gates remain.
+
+@app.get("/teacher/proposals")
+def teacher_list(x_admin_token: Optional[str] = Header(default=None)):
+    _require_admin(x_admin_token)
+    return {"status": teacher.status(), "proposals": teacher.list_proposals()}
+
+
+@app.post("/teacher/proposals")
+def teacher_propose(
+    req: TeacherProposalRequest,
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    """Store an external teacher proposal as inert review material."""
+    _require_admin(x_admin_token)
+    result = teacher.propose({
+        "signature": req.signature,
+        "failure": req.failure,
+        "root_cause": req.root_cause,
+        "matched_id": req.matched_id,
+        "kb_id": req.kb_id,
+        "risk_level": req.risk_level,
+        "context": req.context,
+        "commands": req.commands,
+        "model": req.model,
+        "notes": req.notes,
+    })
+    if not result:
+        return {"status": "ignored", "id": None}
+    return result
+
+
+@app.post("/teacher/proposals/{entry_id}/promote")
+def teacher_promote(
+    entry_id: str,
+    req: TeacherPromoteRequest,
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    """Attest host verification and create an inert dynamic-KB candidate."""
+    _require_admin(x_admin_token)
+    candidate_id, reason = teacher.promote(entry_id, req.verified_by)
+    if not candidate_id:
+        raise HTTPException(status_code=409, detail=reason or "proposal cannot be promoted")
+    return {"status": "promoted", "id": entry_id, "candidate_id": candidate_id}
+
+
+@app.post("/teacher/proposals/{entry_id}/reject")
+def teacher_reject(
+    entry_id: str,
+    req: TeacherRejectRequest,
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    _require_admin(x_admin_token)
+    if not teacher.reject(entry_id, req.reason):
+        raise HTTPException(status_code=404, detail="No rejectable proposal with that id")
+    return {"status": "rejected", "id": entry_id}

@@ -206,6 +206,15 @@ def _command_safe_for_apply(command, os_name):
         return False
 
 
+def command_safe_for_apply(command, os_name="linux"):
+    """Public read-only check used by the teacher proposal intake.
+
+    A teacher proposal is inert regardless; this only reports whether its
+    commands could ever pass the existing approval and apply-time gates.
+    """
+    return _command_safe_for_apply(command, os_name)
+
+
 def approve(entry_id, approved_by):
     """Approves one candidate. Returns True only for a validated, verified entry.
 

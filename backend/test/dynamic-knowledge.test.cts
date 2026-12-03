@@ -78,6 +78,47 @@ test('dynamic knowledge helpers use the admin token and exact routes', async () 
   });
 });
 
+test('teacher proposal helpers use the admin token and inert intake routes', async () => {
+  await withFetch(() => okResponse, async (calls) => {
+    assert.ok(await aiClient.listTeacherProposals());
+    assert.ok(await aiClient.proposeTeacherProposal({
+      signature: 'teacher marker 7781',
+      failure: 'service did not start',
+      root_cause: 'stale state',
+      risk_level: 'medium',
+      context: { os: 'linux', stage: 'install' },
+      commands: ['systemctl restart kubelet'],
+      model: 'teacher-large-v1',
+      notes: 'from an external model',
+    }));
+    assert.ok(await aiClient.promoteTeacherProposal('tea-abc', 'Operator'));
+    assert.ok(await aiClient.rejectTeacherProposal('tea-abc', 'duplicate'));
+
+    assert.deepEqual(calls.map((call) => [call.options.method, new URL(call.url).pathname]), [
+      ['GET', '/teacher/proposals'],
+      ['POST', '/teacher/proposals'],
+      ['POST', '/teacher/proposals/tea-abc/promote'],
+      ['POST', '/teacher/proposals/tea-abc/reject'],
+    ]);
+    assert.equal(calls[1].body.signature, 'teacher marker 7781');
+    assert.deepEqual(calls[1].body.commands, ['systemctl restart kubelet']);
+    assert.equal(calls[1].body.model, 'teacher-large-v1');
+    assert.deepEqual(calls[2].body, { verified_by: 'Operator' });
+    assert.deepEqual(calls[3].body, { reason: 'duplicate' });
+    for (const call of calls) {
+      assert.equal(call.options.headers['X-Admin-Token'], 'node-admin-token');
+    }
+  });
+});
+
+test('teacher proposal helper refuses empty signatures and commands without a request', async () => {
+  await withFetch(() => okResponse, async (calls) => {
+    assert.equal(await aiClient.proposeTeacherProposal({ signature: '', commands: ['systemctl restart kubelet'] }), null);
+    assert.equal(await aiClient.proposeTeacherProposal({ signature: 'sig', commands: [] }), null);
+    assert.equal(calls.length, 0);
+  });
+});
+
 test('harness builds a case even when AI returned no matched id', async () => {
   const project = { vms: [{ name: 'vm1', os: 'linux' }], discovery: {}, desiredState: {} };
   const diagnosis = { root_cause: 'No static pattern matched', risk_level: 'medium' };

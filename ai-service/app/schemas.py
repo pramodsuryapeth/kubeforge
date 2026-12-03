@@ -135,3 +135,25 @@ class RejectRequest(BaseModel):
 class DynamicOutcomeRequest(BaseModel):
     id: str = Field(default="", min_length=1, max_length=120)
     success: bool
+
+
+class TeacherProposalRequest(BaseModel):
+    signature: str = Field(default="", max_length=240)
+    failure: str = Field(default="", max_length=240)
+    root_cause: str = Field(default="", max_length=400)
+    matched_id: Optional[str] = Field(default=None, max_length=120)
+    kb_id: Optional[str] = Field(default=None, max_length=120)
+    risk_level: str = Field(default="medium", max_length=20)
+    context: Dict[str, str] = {}
+    commands: List[str] = Field(default=[], max_length=4)
+    model: str = Field(default="", max_length=120)
+    notes: str = Field(default="", max_length=400)
+
+
+class TeacherPromoteRequest(BaseModel):
+    # Attestation that the operator actually ran this on a host.
+    verified_by: str = Field(default="", min_length=1, max_length=120)
+
+
+class TeacherRejectRequest(BaseModel):
+    reason: str = Field(default="", max_length=240)

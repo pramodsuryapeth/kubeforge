@@ -323,6 +323,53 @@ async function reportDynamicOutcome(entryId: any, success: any) {
   return result.ok ? result.data : null;
 }
 
+function teacherPayload(payload: any) {
+  const body = {
+    signature: asText(payload && payload.signature, 240),
+    failure: asText(payload && payload.failure, 240),
+    root_cause: asText(payload && payload.root_cause, 400),
+    matched_id: payload && payload.matched_id ? asText(payload.matched_id, 120) : null,
+    kb_id: payload && payload.kb_id ? asText(payload.kb_id, 120) : null,
+    risk_level: asText(payload && (payload.risk_level || 'medium'), 20),
+    context: payload && typeof payload.context === 'object' && payload.context ? payload.context : {},
+    commands: Array.isArray(payload && payload.commands)
+      ? payload.commands.slice(0, 4).map((c: any) => asText(c, 240)).filter(Boolean)
+      : [],
+    model: asText(payload && payload.model, 120),
+    notes: asText(payload && payload.notes, 400),
+  };
+  if (!body.signature || !body.commands.length) return null;
+  return body;
+}
+
+async function listTeacherProposals() {
+  const result = await request('/teacher/proposals');
+  return result.ok ? result.data : null;
+}
+
+async function proposeTeacherProposal(payload: any) {
+  const body = teacherPayload(payload);
+  if (!body) return null;
+  const result = await request('/teacher/proposals', { method: 'POST', body });
+  return result.ok ? result.data : null;
+}
+
+async function promoteTeacherProposal(entryId: any, verifiedBy: any) {
+  const result = await request(`/teacher/proposals/${encodeURIComponent(asText(entryId, 120))}/promote`, {
+    method: 'POST',
+    body: { verified_by: asText(verifiedBy, 120) },
+  });
+  return result.ok ? result.data : null;
+}
+
+async function rejectTeacherProposal(entryId: any, reason = '') {
+  const result = await request(`/teacher/proposals/${encodeURIComponent(asText(entryId, 120))}/reject`, {
+    method: 'POST',
+    body: { reason: asText(reason, 240) },
+  });
+  return result.ok ? result.data : null;
+}
+
 export default {
   diagnose,
   suggestProbes,
@@ -332,6 +379,10 @@ export default {
   approveDynamicKnowledge,
   rejectDynamicKnowledge,
   reportDynamicOutcome,
+  listTeacherProposals,
+  proposeTeacherProposal,
+  promoteTeacherProposal,
+  rejectTeacherProposal,
   AI_SERVICE_URL,
   AI_TIMEOUT_MS,
   DYNAMIC_INVESTIGATION_ENABLED,
@@ -346,6 +397,10 @@ export { proposeDynamicCandidate };
 export { approveDynamicKnowledge };
 export { rejectDynamicKnowledge };
 export { reportDynamicOutcome };
+export { listTeacherProposals };
+export { proposeTeacherProposal };
+export { promoteTeacherProposal };
+export { rejectTeacherProposal };
 export { AI_SERVICE_URL };
 export { AI_TIMEOUT_MS };
 export { DYNAMIC_INVESTIGATION_ENABLED };
