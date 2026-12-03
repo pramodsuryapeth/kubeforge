@@ -3,6 +3,10 @@ const EncryptedBlobSchema = new mongoose.Schema({
   ciphertext: { type: String, required: true },
   iv: { type: String, required: true },
   authTag: { type: String, required: true },
+  // Added for key rotation. Legacy blobs omit these and are read with key id "k1".
+  keyId: { type: String, default: undefined },
+  algorithm: { type: String, default: undefined },
+  version: { type: Number, default: undefined },
 }, { _id: false });
 
 const CredentialSchema = new mongoose.Schema(
