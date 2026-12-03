@@ -69,6 +69,9 @@ services:
       DYNAMIC_KB_ENABLED: ${DYNAMIC_KB_ENABLED:-true}
       DYNAMIC_KB_PATH: /data/dynamic_kb.json
       MAX_DYNAMIC_KB_ENTRIES: ${MAX_DYNAMIC_KB_ENTRIES:-200}
+      TEACHER_PROPOSALS_ENABLED: ${TEACHER_PROPOSALS_ENABLED:-true}
+      TEACHER_PROPOSALS_PATH: /data/teacher_proposals.json
+      TEACHER_MAX_PROPOSALS: ${TEACHER_MAX_PROPOSALS:-200}
       AI_ADMIN_TOKEN: ${AI_ADMIN_TOKEN:-}
     volumes:
       - ai-data:/data          # learned cases + approved dynamic knowledge survive restarts
