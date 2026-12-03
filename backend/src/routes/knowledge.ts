@@ -1,6 +1,6 @@
 import express from 'express';
 import mod_24 from '../services/aiClient.ts';
-import { hasRole } from '../middleware/auth.ts';
+import { hasRole, requireRole } from '../middleware/auth.ts';
 import { isAllowlistedDynamicCommand, containsSecretMaterial } from '../services/dynamicAiGuard.ts';
 import { isHardBlocked } from '../services/safetyEngine.ts';
 const {
@@ -168,7 +168,9 @@ router.post('/dynamic/:id/reject', async (req, res, next) => {
 });
 
 // POST /api/knowledge/dynamic/:id/outcome — demote a repeatedly failing entry
-router.post('/dynamic/:id/outcome', async (req, res, next) => {
+// Security: a reviewer/approver role (admin, or a configured KNOWLEDGE_ADMIN_EMAILS / KNOWLEDGE_REVIEWER_ROLES
+// reviewer with approver/reviewer role) is required; a plain viewer/operator is rejected with 403.
+router.post('/dynamic/:id/outcome', requireRole(['approver', 'reviewer', 'admin']), async (req, res, next) => {
   try {
     if (denyIfNotReviewer(req, res)) return;
     const success = Boolean(req.body && req.body.success);
