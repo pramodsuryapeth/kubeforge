@@ -10,6 +10,7 @@ import mod_60 from './validationEngine.ts';
 import mod_61 from './cryptoVault.ts';
 import sshClient from './sshClient.ts';
 import type { AppError } from '../types.ts';
+import { notePendingApproval } from './approvals.ts';
 const { ensureDesiredState } = mod_54;
 const { generateDiff } = mod_55;
 const { collectEvidence } = mod_56;
@@ -169,6 +170,7 @@ async function runPreflightRepairLoop(project: any, usableDiscovery: any, emit: 
         }
         setStatus(project, emit, 'Awaiting Approval');
         project.pendingApproval = pendingFromResult('preflight', issue, result);
+        await notePendingApproval(project, project.pendingApproval);
         return { blocked: true };
       }
       touchedVMs.add(issue.vmName);
@@ -274,6 +276,7 @@ async function runProvisioningWithRepair(project: any, usableVMs: any, emit: any
     if (['awaiting_approval', 'manual_action', 'ai_unavailable', 'failed'].includes(result.status)) {
       setStatus(project, emit, 'Awaiting Approval');
       project.pendingApproval = pendingFromResult('provisioning', firstFailure.issue, result);
+      await notePendingApproval(project, project.pendingApproval);
       return { blocked: true };
     }
   }
@@ -377,6 +380,7 @@ async function runValidationWithRepair(project: any, usableVMs: any, emit: any) 
   if (['awaiting_approval', 'manual_action', 'ai_unavailable', 'failed'].includes(result.status)) {
     setStatus(project, emit, 'Awaiting Approval');
     project.pendingApproval = pendingFromResult('validation', initial.issue, result);
+    await notePendingApproval(project, project.pendingApproval);
     return { blocked: true };
   }
   setStatus(project, emit, 'Failed');

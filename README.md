@@ -50,7 +50,9 @@ Each provisioning run validates the selected method/CNI pair and records it in t
 - **Connection snapshots** — Check Connection performs the live read once and saves the result on the project. Opening a project later is a database read, not a host scan.
 - **Read-only discovery** — inspects hosts before Kubernetes or Kerberos setup.
 - **Drift detection** — compares a later read-only discovery against an accepted baseline, records severity-scored changes in durable reports, and never contacts hosts just to open a page. Baseline acceptance uses the stored snapshot; it does not re-scan. A deterministic maintenance score cites its evidence instead of predicting a specific failure.
+- **Structured approvals** — each paused fix is recorded as a durable, per-project approval with a stable plan digest, expiry, risk level and the deciding user. Approving replays the exact plan that was recorded; rejecting or expiring it never starts a job. A read-only pre-flight endpoint returns a go/no-go verdict from stored evidence only.
 - **Signed template registry** — project templates and declarative workflow plugins. Bundled content ships with the app; an external registry is accepted only when its Ed25519 signature matches `KF_REGISTRY_PUBLIC_KEYS`. Plugin steps name bounded actions; the registry never carries executable code.
+- **HMAC webhook notifications** — optional outbound endpoints receive bounded, secret-free JSON for approval and job/drift events. Each delivery is signed (`X-KubeForge-Signature: sha256=...`) over the timestamp and canonical body; a test button sends one to a chosen endpoint.
 - **Software lifecycle** — prepare, install, inspect and uninstall; a failed uninstall stays retryable and a successful one removes only that product's files.
 - **Automated repair** — a local AI service diagnoses failed steps from bounded evidence; a safety gate decides whether a fix is applied automatically or paused for approval.
 - **Verifiable output** — streamed logs over SSE, install details, status files on the host, and an internal execution log used for rollback.
@@ -150,6 +152,8 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY`, a separate `JWT_SECRET` and, for
 | `CREDENTIAL_KMS_COMMAND` | With `CREDENTIAL_KEY_PROVIDER=exec`, an operator-owned bridge command that prints a JSON key ring. No cloud SDK is bundled. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Optional OTLP/HTTP trace export. JSON access logs and Prometheus metrics are always local. |
 | `KF_REGISTRY_DIR`, `KF_REGISTRY_PUBLIC_KEYS` | External signed template/plugin registry and its trusted Ed25519 public key(s). External registries fail closed without a valid signature. |
+| `APPROVAL_TTL_HOURS` | How long a pending approval stays actionable before it expires (default `72`, max `8760`). Expired requests never auto-approve. |
+| `WEBHOOK_TIMEOUT_MS`, `WEBHOOK_ALLOWED_HOSTS` | Outbound webhook timeout and an optional comma-separated host allowlist. Without a list, any non-metadata `http(s)` host is accepted. |
 | `JWT_SECRET` | Required long random value used to sign sessions. Separate from `CREDENTIAL_ENCRYPTION_KEY`. Placeholder values are rejected. |
 | `MONGODB_URI` | MongoDB connection string (Compose supplies its own). |
 | `PUBLIC_BASE_URL` | HTTPS origin reachable from hosts for Kerberos callbacks. No trailing slash. |

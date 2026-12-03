@@ -3,6 +3,7 @@ import Job from '../models/Job.ts';
 import Project from '../models/Project.ts';
 import { recordAudit } from './audit.ts';
 import { increment, observe } from './metrics.ts';
+import { deliverEvent } from './webhooks.ts';
 
 const TERMINAL = ['succeeded', 'cancelled', 'resumable'];
 
@@ -111,6 +112,9 @@ export async function runJob(jobId: string, runner: (job: any, emit: (e: any) =>
     } else {
       await Job.updateOne({ _id: jobId }, { $set: { status: 'resumable', error: err?.message || String(err), finishedAt: new Date() } });
       await appendJobEvent(jobId, { type: 'error', jobId, message: err?.message || String(err) });
+      void deliverEvent('job.failed', {
+        jobId: String(jobId), projectId, type: job.type, error: err?.message || String(err),
+      }).catch(() => {});
     }
     return Job.findById(jobId).lean();
   } finally {

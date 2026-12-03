@@ -2,6 +2,7 @@ import kerberos from '../install/kerberos.ts';
 import installer from '../install/installer.ts';
 import drivers from '../install/drivers.ts';
 import harness from './repairHarness.ts';
+import { notePendingApproval } from './approvals.ts';
 const WORKER_TIMEOUT_MS = 5 * 60 * 1000;
 const POLL_MS = 4000;
 const sleep = (ms: any) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -191,6 +192,7 @@ async function runSetup(project: any, emit: any) {
     if (repaired.status !== 'success') {
       setStatus(project, emit, 'Awaiting Approval');
       project.pendingApproval = pendingDc(dc, repaired, dcResult);
+      await notePendingApproval(project, project.pendingApproval);
       return { state: 'Awaiting Approval', workers: {} };
     }
     log(emit, host, '[KERBEROS]', 'The DC failure was repaired and the domain controller script completed');

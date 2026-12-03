@@ -5,6 +5,7 @@ import { enqueueJob, runJob } from '../services/jobQueue.ts';
 import { recordAudit } from '../services/audit.ts';
 import { requireRole } from '../middleware/auth.ts';
 import { acceptBaseline, predictMaintenance } from '../services/driftEngine.ts';
+import { deliverEvent } from '../services/webhooks.ts';
 
 const router = express.Router();
 
@@ -25,6 +26,12 @@ export async function runDriftJob(job: any, emit: any) {
   const drift = await import('../services/driftEngine.ts');
   const onLog = async (entry: any) => { await emit({ type: 'log', entry }); };
   const { report, record } = await drift.runDriftCheck(project, onLog);
+  if (report.status === 'drift') {
+    void deliverEvent('drift.detected', {
+      projectId: String(project._id), reportId: String(record._id),
+      severity: report.severity, summary: report.summary,
+    }).catch(() => {});
+  }
   return { reportId: String(record._id), status: report.status, severity: report.severity, summary: report.summary };
 }
 
