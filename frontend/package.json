@@ -19,13 +19,13 @@
     "lucide-react": "^1.84.0",
     "react": "^19.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.26.2"
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^18.3.7",
-    "@vitejs/plugin-react": "^4.3.1",
+    "@vitejs/plugin-react": "^6.3.0",
     "autoprefixer": "^10.7.1",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
