@@ -1,5 +1,5 @@
 fastapi>=0.165.0
 uvicorn[standard]>=0.30
 pydantic>=2.14.4
-httpx>=0.27
+httpx>=0.29.0
 coverage>=7.18.0
