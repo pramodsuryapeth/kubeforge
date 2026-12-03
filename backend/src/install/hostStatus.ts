@@ -40,7 +40,7 @@ function row(project: any, vmName: any) {
  * `fresh: false` reuses a recent snapshot (opt-in "cached" check) and opens no host sessions.
  * Live checks read all hosts in parallel and use one session per host for all installations.
  */
-async function snapshot(project: any, { only = null, results = null, fresh = true } = {}) {
+async function snapshot(project: any, { only = null, results = null, fresh = true }: { only?: string[] | null; results?: any; fresh?: boolean } = {}) {
   const cache = { ...(project.hostStatus || {}) };
   const vms = (project.vms || []).filter((vm: any) => !only || only.includes(vm.name));
   const now = Date.now();
@@ -77,7 +77,7 @@ function details(project: any, vmName: any, software: any) {
 }
 
 /** Keep the cache truthful after a user-triggered action. Pass `details` to save a fresh host read. Caller saves. */
-function update(project: any, vmName: any, software: any, { meta = null, remove = false, details: freshDetails = null } = {}) {
+function update(project: any, vmName: any, software: any, { meta = null, remove = false, details: freshDetails = null }: { meta?: any; remove?: boolean; details?: any } = {}) {
   const cache = { ...(project.hostStatus || {}) };
   const vm = (project.vms || []).find((v: any) => v.name === vmName);
   const entry = cache[vmName] || emptyRow(vm || { name: vmName });

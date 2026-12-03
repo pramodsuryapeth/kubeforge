@@ -7,7 +7,7 @@ const UserSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-    toJSON: { virtuals: true, transform: (doc, ret) => { delete ret.passwordHash; delete ret.__v; return ret; } },
+    toJSON: { virtuals: true, transform: (doc, ret) => { delete (ret as { passwordHash?: unknown }).passwordHash; delete (ret as { __v?: unknown }).__v; return ret; } },
   },
 );
 

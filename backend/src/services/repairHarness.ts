@@ -14,6 +14,12 @@ const MIN_ADAPTIVE_CONFIDENCE = 0.62;
 const MAX_ADAPTIVE_PROBES = 2;
 const noop = () => {};
 
+/** Result of `prepareFix`. `status` discriminates; extra fields carry details for callers. */
+export interface PreparedFix {
+  status: string;
+  [key: string]: any;
+}
+
 function emitStep(emit: any, message: any) {
   if (emit) emit({ type: 'step', message });
 }
@@ -65,7 +71,7 @@ function manualNote(diagnosis: any) {
  * Records an outcome only when there is something real to credit: either a
  * matched knowledge entry or a verified fix payload. Best-effort by design.
  */
-async function recordOutcome(diagnosis: any, success: any, details = {}) {
+async function recordOutcome(diagnosis: any, success: any, details: { verifiedCase?: any } = {}) {
   const matchedId = diagnosis && diagnosis.matched_id ? diagnosis.matched_id : null;
   const verifiedCase = details.verifiedCase || null;
   if (!matchedId && !verifiedCase) return false;
@@ -85,7 +91,7 @@ const MAX_HISTORY_TEXT_LENGTH = 200;
 
 const clipHistory = (value: any, limit = MAX_HISTORY_TEXT_LENGTH) => String(value === undefined || value === null ? '' : value).slice(0, limit);
 
-function caseContext(project: any, vmName: any, stage: any, issue = {}, currentState: any, desiredState: any) {
+function caseContext(project: any, vmName: any, stage: any, issue: Record<string, any> = {}, currentState: any, desiredState: any) {
   const vm = (project && project.vms || []).find((v: any) => v.name === vmName);
   const discovered = currentState || (project && project.discovery && project.discovery[vmName]) || {};
   const desired = desiredState || (project && project.desiredState) || {};
@@ -126,6 +132,8 @@ function verifiedCommands(entries: any) {
 function buildVerifiedCase(project: any, vmName: any, {
   issue = {}, investigation = {}, diagnosis = {}, entries = [], stage = 'repair',
   currentState, desiredState,
+}: {
+  issue?: any; investigation?: any; diagnosis?: any; entries?: any; stage?: any; currentState?: any; desiredState?: any;
 } = {}) {
   const commands = verifiedCommands(entries);
   if (!commands.length) return null;
@@ -152,6 +160,8 @@ function buildVerifiedCase(project: any, vmName: any, {
  */
 function rememberVerifiedFix(project: any, vmName: any, {
   issue = {}, investigation = {}, diagnosis = {}, entries = [], stage = 'repair', verification,
+}: {
+  issue?: any; investigation?: any; diagnosis?: any; entries?: any; stage?: any; verification?: any;
 } = {}) {
   const vm = (project && project.vms || []).find((v: any) => v.name === vmName);
   if (!vm) return false;
@@ -190,11 +200,11 @@ async function diagnoseFailure({
   emit,
   stage = 'repair',
   enableAdaptiveProbes = true,
-}: any) {
+}: any): Promise<any> {
   const investigation = investigate({ ...issue, vmName, os });
   emitStep(emit, `[${stage}] Investigating failure${investigation.key ? ` as ${investigation.key}` : ''}${investigation.signatures.length ? `: ${investigation.signatures.slice(0, 2).join(' | ')}` : ''}`);
 
-  let dynamicEvidence = [];
+  let dynamicEvidence: any[] = [];
   if (investigation.evidenceCommands.length) {
     const vm = (project.vms || []).find((v: any) => v.name === vmName);
     dynamicEvidence = await collectDynamicEvidence({
@@ -250,7 +260,7 @@ async function diagnoseFailure({
       // Dynamic investigation: the local SLM may write its own read-only probes
       // from the evidence we already have. Its output is re-validated in the
       // AI client; if it is absent or unsafe we fall back to the fixed catalog.
-      let probes = [];
+      let probes: any[] = [];
       if (typeof aiClient.suggestProbes === 'function') {
         try {
           // eslint-disable-next-line no-await-in-loop
@@ -340,7 +350,7 @@ async function diagnoseFailure({
  * control of verification and outcome reporting (see runRepairLoop for the
  * fully automated version).
  */
-async function prepareFix(options: any) {
+async function prepareFix(options: any): Promise<PreparedFix> {
   const emit = options.emit || noop;
   const stage = options.stage || 'repair';
   const diagnosed = await diagnoseFailure(options);
@@ -461,8 +471,8 @@ async function prepareFix(options: any) {
   }
 
   const commands = (diagnosis.remediation_plan || [])
-    .map((step) => step && step.command)
-    .filter((command) => typeof command === 'string' && command.trim());
+    .map((step: any) => step && step.command)
+    .filter((command: any) => typeof command === 'string' && command.trim());
 
   // Destructive actions are never auto-applied, even when a project opts into
   // automatic high-risk fixes. The approval card still shows the exact command.

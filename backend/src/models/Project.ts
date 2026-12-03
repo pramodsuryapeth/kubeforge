@@ -107,8 +107,8 @@ const ProjectSchema = new mongoose.Schema(
           ret.kerberosSetup = { ...rest, dsrmSaved: Boolean(dsrm) };
         }
         // credential refs are stored namespaced per user ("<userId>:<ref>"); the browser only ever sees the plain ref
-        if (Array.isArray(ret.vms)) ret.vms = ret.vms.map((v) => ({ ...v, credentialRef: String(v.credentialRef).replace(/^[a-f0-9]{24}:/, '') }));
-        delete ret.owner;
+        if (Array.isArray(ret.vms)) ret.vms = ret.vms.map((v) => ({ ...v, credentialRef: String(v.credentialRef).replace(/^[a-f0-9]{24}:/, '') })) as unknown as typeof ret.vms;
+        delete (ret as { owner?: unknown }).owner;
         return ret;
       },
     },

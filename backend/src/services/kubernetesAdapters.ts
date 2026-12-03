@@ -24,7 +24,7 @@ const CNI_OPTIONS = ['Calico', 'Cilium', 'Flannel', 'Weave', 'Canal'];
  *   manifest — kubeadm/RKE2 applies a manifest after kubeconfig exists
  *   external — Kubespray runs with no plugin, then KubeForge applies a manifest
  */
-const CNI_MATRIX = {
+const CNI_MATRIX: Record<string, Record<string, { mode: string; value: string; warning?: string }>> = {
   RKE2: {
     Calico: { mode: 'builtin', value: 'calico' },
     Cilium: { mode: 'builtin', value: 'cilium' },
@@ -69,7 +69,7 @@ const CNI_MATRIX = {
 };
 
 /** Kubectl label selector used by post-install health verification. */
-const CNI_SELECTORS = {
+const CNI_SELECTORS: Record<string, string> = {
   Calico: 'k8s-app=calico-node',
   Canal: 'k8s-app=calico-node',
   Cilium: 'k8s-app=cilium',
@@ -77,7 +77,7 @@ const CNI_SELECTORS = {
   Weave: 'name=weave-net',
 };
 
-const KUBECONFIG_CANDIDATES = {
+const KUBECONFIG_CANDIDATES: Record<string, string[]> = {
   RKE2: ['/etc/rancher/rke2/rke2.yaml', '/root/.kube/config'],
   kubeadm: ['/root/.kube/config', '/etc/kubernetes/admin.conf'],
   Kubespray: ['/etc/kubernetes/admin.conf', '/root/.kube/config'],
@@ -96,8 +96,8 @@ function cniNamespace(method: any, cni: any) {
   return 'kube-system';
 }
 
-function cniHealthQuery(project = {}) {
-  const selector = CNI_SELECTORS[project.cni];
+function cniHealthQuery(project: Record<string, any> = {}) {
+  const selector = CNI_SELECTORS[String(project.cni)];
   if (!selector) return null;
   return `-n ${cniNamespace(project.provisioningMethod, project.cni)} get pods -l ${selector} --no-headers`;
 }
@@ -108,8 +108,8 @@ function cniSupport(method: any, cni: any) {
   return { ...entry };
 }
 
-function validateDistribution(project = {}) {
-  const errors = [];
+function validateDistribution(project: Record<string, any> = {}) {
+  const errors: string[] = [];
   if (!PROVISIONING_METHODS.includes(project.provisioningMethod)) {
     errors.push(`Provisioning method must be one of ${PROVISIONING_METHODS.join(', ')}`);
   }
@@ -127,12 +127,12 @@ function validateDistribution(project = {}) {
  * must not become a fake "cluster" VM that has no credential and cannot be
  * repaired; every other method prefers the VM named in the ProvisionError.
  */
-function repairTarget({ method, err = {}, vms = [] } = {}) {
+function repairTarget({ method, err = {}, vms = [] }: { method?: string; err?: { vm?: { name?: string } }; vms?: any[] } = {}) {
   const usable = (vms || []).filter(Boolean);
-  const fallback = usable.find((v) => v.role === 'Control Plane') || usable[0] || null;
+  const fallback = usable.find((v: any) => v.role === 'Control Plane') || usable[0] || null;
   if (method === 'Kubespray') return fallback;
   const named = err.vm && err.vm.name;
-  return usable.find((v) => v.name === named) || fallback;
+  return usable.find((v: any) => v.name === named) || fallback;
 }
 
 /**
@@ -146,7 +146,7 @@ function repairTarget({ method, err = {}, vms = [] } = {}) {
  * else maps to a bounded generic playbook so validation still enters the same
  * evidence -> AI -> safety -> verify loop.
  */
-const VALIDATION_ISSUE_KEYS = {
+const VALIDATION_ISSUE_KEYS: Record<string, string> = {
   'control-plane-reachable': 'cluster-control-plane-unreachable',
   'kubeconfig-selected': 'cluster-kubeconfig-missing',
   'distribution-service': 'cluster-service-not-running',
@@ -156,15 +156,15 @@ const VALIDATION_ISSUE_KEYS = {
   'service-networking': 'cluster-service-networking-failed',
 };
 
-function validationIssueKey({ method, cni, key, detail = '' } = {}) {
+function validationIssueKey({ method, cni, key, detail = '' }: { method?: string | undefined; cni?: string | undefined; key?: string | undefined; detail?: string } = {}) {
   if (key === 'cni-health') {
     return repairIssueKey({ method, cni, output: detail })
       || 'cluster-cni-not-ready';
   }
-  return VALIDATION_ISSUE_KEYS[key] || 'cluster-validation-failed';
+  return VALIDATION_ISSUE_KEYS[key ?? ''] || 'cluster-validation-failed';
 }
 
-function repairIssueKey({ method, cni, output = '', command = '' } = {}) {
+function repairIssueKey({ method, cni, output = '', command = '' }: { method?: string | undefined; cni?: string | undefined; output?: string; command?: string } = {}) {
   const text = `${command || ''}\n${output || ''}`.toLowerCase();
 
   if (method === 'RKE2') {
@@ -197,7 +197,7 @@ function repairIssueKey({ method, cni, output = '', command = '' } = {}) {
  * UI. A silent fallback is never acceptable: if a CNI is emulated or needs an
  * extra manifest, the user is told which path is running.
  */
-function describeProvisioning(project = {}) {
+function describeProvisioning(project: Record<string, any> = {}) {
   const support = cniSupport(project.provisioningMethod, project.cni);
   if (!support) return `${project.provisioningMethod || 'unknown'} with ${project.cni || 'unknown CNI'}`;
   const label = support.mode === 'builtin' ? support.value : `${support.value} (${support.mode})`;

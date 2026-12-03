@@ -82,7 +82,7 @@ function makeRemote(conn: any, credential: any) {
 }
 
 /** Opens one SSH connection to the VM, runs fn(remote), and always closes it. */
-async function withVm(vm: any, fn: any, opts: any) {
+async function withVm(vm: any, fn: any, opts: any = {}) {
   const credential = await getCredential(vm.credentialRef);
   if (!credential) {
     const err: AppError = new Error(`No credential registered for "${vm.credentialRef}" — add it on the Vault page`);

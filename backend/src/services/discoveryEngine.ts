@@ -39,7 +39,7 @@ async function runDiscovery(vm: any, onLog: any) {
     throw err;
   }
 
-  const log = [];
+  const log: any[] = [];
   const host = `${vm.name} (${vm.ip})`;
 
   const data = await sshClient.withConnection(vm, credential, async (conn: any) => {
@@ -116,8 +116,8 @@ async function runDiscovery(vm: any, onLog: any) {
 }
 
 async function runDiscoveryForProject(project: any, onLog: any) {
-  const results = {};
-  const combinedLog = [];
+  const results: Record<string, any> = {};
+  const combinedLog: any[] = [];
 
   for (const vm of project.vms) {
     const host = `${vm.name} (${vm.ip})`;

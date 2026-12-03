@@ -25,7 +25,7 @@ ApiTokenSchema.index({ owner: 1, createdAt: -1 });
 ApiTokenSchema.set('toJSON', {
   virtuals: true,
   transform: (_doc, ret) => {
-    delete ret.tokenHash;
+    delete (ret as { tokenHash?: unknown }).tokenHash;
     return ret;
   },
 });

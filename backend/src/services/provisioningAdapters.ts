@@ -20,6 +20,9 @@ const {
 } = distribution;
 
 class ProvisionError extends Error {
+  vm: any;
+  command: any;
+  result: any;
   constructor(vm: any, command: any, result: any) {
     super(`Command failed on ${(vm && vm.name) || 'cluster'}: ${command}`);
     this.name = 'ProvisionError';
@@ -40,9 +43,9 @@ const COMMON_PREP = [
 
 /** The 10th address in the Service CIDR range (10.96.0.0/12 -> 10.96.0.10). */
 function deriveClusterDNS(serviceCidr: any) {
-  const base = String(serviceCidr || '10.96.0.0').split('/')[0];
+  const base = String(serviceCidr || '10.96.0.0').split('/')[0] ?? '10.96.0.0';
   const octets = base.split('.').map(Number);
-  let n = ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+  let n = (((octets[0] ?? 0) << 24) | ((octets[1] ?? 0) << 16) | ((octets[2] ?? 0) << 8) | (octets[3] ?? 0)) >>> 0;
   n = (n + 10) >>> 0;
   return [24, 16, 8, 0].map((shift) => (n >>> shift) & 255).join('.');
 }
@@ -103,7 +106,7 @@ async function applyManifestCni(project: any, vm: any, runOn: any, kubeconfig: a
 }
 
 function runOnFactory(onLog: any) {
-  return async (vm: any, command: any, { sudo = true, description } = {}) => {
+  return async (vm: any, command: any, { sudo = true, description }: { sudo?: boolean; description?: string } = {}) => {
     const credential = await getCredential(vm.credentialRef);
     if (!credential) throw new ProvisionError(vm, command, { stdout: '', stderr: `No credential for "${vm.credentialRef}"`, code: 1 });
 
@@ -268,9 +271,9 @@ async function provisionKubeadm(project: any, vms: any, runOn: any) {
     { description: 'kubeadm init' },
   );
   await runOn(primaryCP, 'mkdir -p /root/.kube && cp -f /etc/kubernetes/admin.conf /root/.kube/config', { description: 'Write kubeconfig' });
-  await writeKubeconfigForUser(primaryCP, '/etc/kubernetes/admin.conf', runOn);
+  await writeKubeconfigForUser(primaryCP as any, '/etc/kubernetes/admin.conf', runOn as any);
 
-  for (const step of buildKubeadmCniCommands(project)) {
+  for (const step of buildKubeadmCniCommands(project) || []) {
     // eslint-disable-next-line no-await-in-loop
     await runOn(primaryCP, step.command, { description: step.description });
   }
@@ -479,7 +482,7 @@ const ADAPTERS = {
 };
 
 function getAdapter(method: any) {
-  return ADAPTERS[method] || null;
+  return (ADAPTERS as Record<string, any>)[method] || null;
 }
 
 function warnFactory(onLog: any) {
@@ -493,7 +496,7 @@ function warnFactory(onLog: any) {
 }
 
 /** Entry point: validates the pair, states it in the log, prepares hosts, then delegates to the adapter. */
-async function provisionCluster(project: any, { onLog = () => {}, vms = project.vms } = {}) {
+async function provisionCluster(project: any, { onLog = () => {}, vms = project.vms }: { onLog?: (e: any) => void; vms?: any[] } = {}) {
   const configErrors = validateDistribution(project);
   if (configErrors.length) {
     throw new ProvisionError(vms[0] || { name: 'cluster' }, 'validate Kubernetes distribution', {
@@ -546,7 +549,7 @@ async function provisionCluster(project: any, { onLog = () => {}, vms = project.
   onLog({ time: new Date().toISOString(), host: 'cluster', command: '[PROVISION]', output: 'Kubernetes cluster provisioning completed successfully', stage: 'provisioning' });
 }
 
-async function uninstallCluster(project: any, { onLog = () => {}, vms = project.vms } = {}) {
+async function uninstallCluster(project: any, { onLog = () => {}, vms = project.vms }: { onLog?: (e: any) => void; vms?: any[] } = {}) {
   const adapter = getAdapter(project.provisioningMethod);
   if (!adapter) throw new Error(`Unknown provisioning method "${project.provisioningMethod}"`);
   await adapter.uninstall(project, { vms, onLog, runOn: runOnFactory(onLog) });

@@ -20,7 +20,7 @@ async function applyRemediation(issue: any, diagnosis: any, project: any) {
   const credential = await getCredential(vm.credentialRef);
   if (!credential) throw new Error(`No credential registered for "${vm.credentialRef}"`);
 
-  const entries = [];
+  const entries: any[] = [];
   const steps = (diagnosis.remediation_plan || []).filter((s: any) => s.command);
 
   if (steps.length === 0) {

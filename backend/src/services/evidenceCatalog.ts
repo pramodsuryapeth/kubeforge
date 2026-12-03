@@ -80,7 +80,7 @@ const CATALOG = [
   },
 ];
 
-const TAGS = [
+const TAGS: Array<[string, RegExp]> = [
   ['cni', /cni|calico|cilium|flannel|weave|canal|pod ?cidr|ipam|kube-proxy/i],
   ['kubernetes', /kube|rke2|kubeadm|kubespray|cluster|node|pod|etcd/i],
   ['validation', /validation|not ready|crashloop|unhealthy/i],
@@ -96,14 +96,14 @@ const TAGS = [
   ['windows', /powershell|winrm|scheduled task|execution policy|iis/i],
 ];
 
-function tagsFor(investigation = {}, issue = {}, context = {}) {
+function tagsFor(investigation: Record<string, any> = {}, issue: Record<string, any> = {}, context: Record<string, any> = {}) {
   const text = [
     investigation.key, investigation.label, investigation.playbookId,
     issue.key, issue.label, issue.description,
     ...(investigation.signatures || []),
     context.method, context.stage, context.software,
   ].filter(Boolean).join('\n');
-  const tags = new Set();
+  const tags = new Set<string>();
   for (const [tag, pattern] of TAGS) {
     if (pattern.test(text)) tags.add(tag);
   }
@@ -116,11 +116,11 @@ function tagsFor(investigation = {}, issue = {}, context = {}) {
 /** Chooses up to `limit` probes that have not already been collected. */
 function selectProbes({
   investigation = {}, issue = {}, context = {}, evidence = [], limit = 2,
-} = {}) {
+}: { investigation?: Record<string, any>; issue?: Record<string, any>; context?: Record<string, any>; evidence?: any[]; limit?: number } = {}) {
   const tags = tagsFor(investigation, issue, context);
   const os = context.os === 'windows' ? 'windows' : 'linux';
-  const seen = new Set((evidence || []).map((item) => String(item && item.command || '').trim()));
-  const chosen = [];
+  const seen = new Set((evidence || []).map((item: any) => String(item && item.command || '').trim()));
+  const chosen: string[] = [];
 
   for (const group of CATALOG) {
     if (group.os && group.os !== os) continue; // eslint-disable-line no-continue

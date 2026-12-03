@@ -7,10 +7,10 @@ const ZERO_SPAN = '0'.repeat(16);
 
 export function normalizeRoute(req: any) {
   if (req.route && req.route.path) {
-    const joined = `${req.baseUrl || ''}${req.route.path}`.replace(/\/+/g, '/') || '/';
+    const joined = `${req.baseUrl || ''}${req.route?.path ?? ''}`.replace(/\/+/g, '/') || '/';
     return (joined.length > 1 ? joined.replace(/\/+$/, '') : joined).slice(0, 200);
   }
-  const path = String((req.originalUrl || req.url || '/')).split('?')[0];
+  const path = String((req.originalUrl || req.url || '/')).split('?')[0] ?? '/';
   return path
     .replace(/\/[a-f0-9]{24}(?=\/|$)/gi, '/:id')
     .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/:id')
@@ -58,7 +58,7 @@ export function tracing(req: any, res: any, next: any) {
 const SECRET_QUERY = /([?&](?:token|password|secret|key|authorization)=)[^&]*/gi;
 
 export function accessLogEntry(req: any, res: any, durationMs: number) {
-  const user = req.user || {};
+  const user: { id?: unknown; role?: unknown; viaToken?: unknown } = (req.user || {}) as { id?: unknown; role?: unknown; viaToken?: unknown };
   return {
     time: new Date().toISOString(),
     level: Number(res.statusCode) >= 500 ? 'error' : Number(res.statusCode) >= 400 ? 'warn' : 'info',
@@ -67,7 +67,7 @@ export function accessLogEntry(req: any, res: any, durationMs: number) {
     traceId: req.trace ? req.trace.traceId : null,
     spanId: req.trace ? req.trace.spanId : null,
     method: String(req.method || '').slice(0, 12),
-    path: String(req.originalUrl || req.url || '').split('?')[0].replace(SECRET_QUERY, '$1[redacted]').slice(0, 300),
+    path: (String(req.originalUrl || req.url || '').split('?')[0] ?? '').replace(SECRET_QUERY, '$1[redacted]').slice(0, 300),
     route: normalizeRoute(req),
     status: Number(res.statusCode) || 0,
     durationMs: Math.round(durationMs * 1000) / 1000,
@@ -124,11 +124,11 @@ export async function exportSpan(req: any, res: any, durationMs: number) {
     ...(req.trace.parentSpanId ? { parentSpanId: req.trace.parentSpanId } : {}),
     name: `${req.method} ${normalizeRoute(req)}`,
     kind: 2,
-    startTimeUnixNano: ns(req.trace.startedAt || end - durationMs),
+    startTimeUnixNano: ns(req.trace?.startedAt || end - durationMs),
     endTimeUnixNano: ns(end),
     attributes: [
       { key: 'http.request.method', value: { stringValue: String(req.method || '') } },
-      { key: 'url.path', value: { stringValue: String(req.originalUrl || req.url || '').split('?')[0].slice(0, 300) } },
+      { key: 'url.path', value: { stringValue: (String(req.originalUrl || req.url || '').split('?')[0] ?? '').slice(0, 300) } },
       { key: 'http.response.status_code', value: { intValue: String(res.statusCode || 0) } },
     ],
     status: { code: Number(res.statusCode) >= 500 ? 2 : 1 },

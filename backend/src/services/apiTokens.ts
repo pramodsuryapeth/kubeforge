@@ -65,19 +65,19 @@ export function hashToken(raw: any): string {
 export function bearerToken(req: any): string | null {
   const header = String((req && req.headers && req.headers.authorization) || '');
   const match = /^Bearer\s+(.+)$/i.exec(header);
-  return match ? match[1].trim() : null;
+  return match ? (match[1] ?? '').trim() || null : null;
 }
 
 export function tokenAllows(scopes: any, needed: string): boolean {
   const list = Array.isArray(scopes) ? scopes : [];
   if (list.includes('*') || list.includes(needed)) return true;
   const [resource] = String(needed).split(':');
-  return list.includes(`${resource}:*`);
+  return list.includes(`${resource ?? 'unknown'}:*`);
 }
 
 /** Maps `/api/<resource>/...` + HTTP method to the scope a token needs. */
 export function scopeForRequest(method: any, originalUrl: any): string {
-  const path = String(originalUrl || '').split('?')[0].replace(/^\/api\/?/, '');
+  const path = (String(originalUrl || '').split('?')[0] ?? '').replace(/^\/api\/?/, '');
   const resource = path.split('/')[0] || 'unknown';
   const write = !['GET', 'HEAD', 'OPTIONS'].includes(String(method || '').toUpperCase());
   return `${resource}:${write ? 'write' : 'read'}`;

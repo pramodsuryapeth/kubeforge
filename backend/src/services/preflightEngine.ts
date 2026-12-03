@@ -11,12 +11,12 @@ const { CHECKS } = mod_41;
  * not all have the same prerequisites, so the diff must not run a generic
  * list that has nothing to do with the selected installer.
  */
-function generateDiff(discoveryByVm: any, desiredState = {}) {
-  const issues = [];
+function generateDiff(discoveryByVm: any, desiredState: Record<string, any> = {}) {
+  const issues: any[] = [];
   const allowed = Array.isArray(desiredState.checks) ? new Set(desiredState.checks) : null;
   const checks = CHECKS.filter((check) => !allowed || allowed.has(check.key));
 
-  for (const [vmName, d] of Object.entries(discoveryByVm || {})) {
+  for (const [vmName, d] of Object.entries(discoveryByVm || {}) as Array<[string, any]>) {
     if (d.connection === 'Failed') {
       // Unreachable VMs are excluded from the cluster upstream (see
       // setupOrchestrator's getUsableVMs) rather than being treated as a

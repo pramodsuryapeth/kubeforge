@@ -36,7 +36,7 @@ function sshHostKeyPolicy(vm: any) {
   return globalPolicy === 'strict' || vmPolicy === 'strict' ? 'strict' : 'tofu';
 }
 
-function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
+function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}): Promise<any> {
   return new Promise((resolve, reject) => {
     const conn = new Client();
     const pinned = normaliseSshFingerprint(vm && (vm.sshHostKeyFingerprint || vm.hostKeyFingerprint));
@@ -102,8 +102,8 @@ function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}
  * on the remote user having passwordless (NOPASSWD) sudo configured for
  * automation — see README.md.
  */
-function exec(conn: any, command: any, { sudo = false, password = null } = {}) {
-  return new Promise((resolve, reject) => {
+function exec(conn: any, command: any, { sudo = false, password = null }: { sudo?: boolean; password?: string | null } = {}): Promise<{ stdout: string; stderr: string; code: number }> {
+  return new Promise<{ stdout: string; stderr: string; code: number }>((resolve, reject) => {
     const finalCommand = sudo
       ? `sudo -S -p '' bash -c ${shellSingleQuote(command)}`
       : command;
@@ -128,7 +128,7 @@ function exec(conn: any, command: any, { sudo = false, password = null } = {}) {
 }
 
 /** Opens a connection, runs `fn(conn)`, and always closes the connection afterward. */
-async function withConnection(vm: any, credential: any, fn: any, opts: any) {
+async function withConnection(vm: any, credential: any, fn: any, opts: any = {}) {
   const conn = await connect(vm, credential, opts);
   try {
     // TOFU: pin the presented SHA-256 key on the VM record on first successful connect.

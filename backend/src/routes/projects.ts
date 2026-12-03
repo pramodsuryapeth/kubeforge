@@ -115,7 +115,7 @@ router.get('/', async (req, res, next) => {
       stats: {
         total: projects.length,
         completed: projects.filter((p) => p.status === 'Ready').length,
-        inProgress: projects.filter((p) => IN_PROGRESS_STATUSES.includes(p.status)).length,
+        inProgress: projects.filter((p) => IN_PROGRESS_STATUSES.includes(String(p.status))).length,
         issues: projects.filter((p) => p.status === 'Failed' || p.status === 'Awaiting Approval').length,
         byType: {
           kubernetes: projects.filter((p) => (p.type || 'kubernetes') === 'kubernetes').length,
@@ -216,9 +216,10 @@ router.post('/:id/vms', async (req, res, next) => {
     const project = await findOwned(req.params.id, req.user.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     if (project.type === 'kubernetes') return res.status(400).json({ error: 'Kubernetes projects define their nodes when the project is created' });
+    const projectType = String(project.type || 'software');
     const hosts = (req.body || {}).hosts;
-    const errors = projectService.validateHosts(hosts, project.vms, project.type);
-    const prepared = errors.length === 0 ? await resolveCredentials(hosts.map((h: any) => cleanHost(h, project.type)), req.user.id, errors) : [];
+    const errors = projectService.validateHosts(hosts, project.vms as any[], projectType);
+    const prepared = errors.length === 0 ? await resolveCredentials(hosts.map((h: any) => cleanHost(h, projectType)), req.user.id, errors) : [];
     if (errors.length > 0) return res.status(400).json({ error: 'Host validation failed', details: errors });
     project.vms.push(...prepared);
     await project.save();
@@ -237,10 +238,10 @@ router.put('/:id/vms/:name', async (req, res, next) => {
     if (!host) return res.status(404).json({ error: 'Host not found' });
 
     const patch = { ...(req.body || {}) };
-    const errors = projectService.validateHostPatch(patch, project.type, project.vms, host.name);
+    const errors = projectService.validateHostPatch(patch, project.type, project.vms as any[], host.name);
     if (errors.length > 0) return res.status(400).json({ error: 'Host validation failed', details: errors });
     if (patch.credentialRef && patch.credentialRef !== host.credentialRef) {
-      const credentialErrors = [];
+      const credentialErrors: string[] = [];
       const [resolved] = await resolveCredentials([{ credentialRef: patch.credentialRef }], req.user.id, credentialErrors);
       if (credentialErrors.length > 0) return res.status(400).json({ error: 'Host validation failed', details: credentialErrors });
       patch.credentialRef = resolved.credentialRef;
@@ -308,7 +309,7 @@ router.patch('/:id', async (req, res, next) => {
         vms: project.vms,
       };
       errors.push(...projectService.validateProjectConfig(candidate));
-      configChanged = configKeys.some((key) => patch[key] !== undefined && String(patch[key]) !== String(project[key] || ''));
+      configChanged = configKeys.some((key) => patch[key] !== undefined && String(patch[key]) !== String((project as unknown as Record<string, unknown>)[key] || ''));
     }
     if (errors.length > 0) return res.status(400).json({ error: 'Project validation failed', details: errors });
 
@@ -318,7 +319,7 @@ router.patch('/:id', async (req, res, next) => {
     if (patch.autoApproveRisky !== undefined) project.autoApproveRisky = Boolean(patch.autoApproveRisky);
     if (project.type === 'kubernetes') {
       for (const key of configKeys) {
-        if (patch[key] !== undefined) project[key] = patch[key];
+        if (patch[key] !== undefined) (project as unknown as Record<string, unknown>)[key] = patch[key];
       }
       if (configChanged) {
         // A different installer/CNI/CIDR invalidates any prior cluster state.

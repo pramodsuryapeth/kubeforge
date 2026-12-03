@@ -4,18 +4,18 @@ const { shellSingleQuote } = mod_15;
 const BASE = '/opt/kubeforge';
 const rootOf = (id: any) => `${BASE}/${id}`;
 
-function parseJson(text: any, fallback = null) {
+function parseJson(text: any, fallback: any = null) {
   try { return JSON.parse(text); } catch { return fallback; }
 }
 
 /** Splits "@@KF:name\n...body..." output into { name: body }. */
 function sections(text: any) {
-  const out = {};
-  let name = null;
-  let buf = [];
+  const out: Record<string, string> = {};
+  let name: string | null = null;
+  let buf: string[] = [];
   for (const line of text.split('\n')) {
     const m = /^@@KF:(.+)$/.exec(line);
-    if (m) { if (name) out[name] = buf.join('\n').trim(); name = m[1]; buf = []; } else buf.push(line);
+    if (m) { if (name) out[name] = buf.join('\n').trim(); name = m[1] ?? null; buf = []; } else buf.push(line);
   }
   if (name) out[name] = buf.join('\n').trim();
   return out;
@@ -41,8 +41,8 @@ function parseHistory(text: any) {
   return (text || '').split('\n').map((l: any) => parseJson(l.trim())).filter(Boolean);
 }
 
-function listeningPorts(text: any) {
-  const set = new Set();
+function listeningPorts(text: any): Set<number> {
+  const set = new Set<number>();
   for (const l of (text || '').split('\n')) {
     const m = /:(\d+)\s*$/.exec(l.trim());
     if (m) set.add(Number(m[1]));

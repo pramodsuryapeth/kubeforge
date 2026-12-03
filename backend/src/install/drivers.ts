@@ -55,7 +55,7 @@ const linux = {
   readInstallation: (r: any, id: any) => store.readInstallation(r, id),
   listInstallations: (r: any) => store.listInstallations(r),
   writeMeta: (r: any, id: any, meta: any) => store.writeMeta(r, id, meta),
-  appendHistory: (r: any, id: any, type: any, message: any, data: any) => store.appendHistory(r, id, type, message, data),
+  appendHistory: (r: any, id: any, type: any, message: any, data: any = {}) => store.appendHistory(r, id, type, message, data),
   writeSolution: (r: any, id: any, record: any) => store.writeSolution(r, id, record),
 
   /** Remove ONLY the script directory (installer, uninstaller, helpers). All JSON/state stays. */
@@ -79,7 +79,7 @@ const linux = {
     let stdin = `KFKEY:${pass}\n`;
     for (const [k, v] of Object.entries(env)) stdin += `KFENV:${k}:${Buffer.from(String(v)).toString('base64')}\n`;
     stdin += 'KFEND\n';
-    const tail = [];
+    const tail: string[] = [];
     const res = await r.sh(`bash ${store.rootOf(id)}/kf-run.sh`, {
       stdin,
       onLine: (raw: any) => { const line = redact(raw); tail.push(line); if (tail.length > 300) tail.shift(); emit({ type: 'log', line }); },
@@ -93,7 +93,7 @@ const linux = {
 /* ================================================================== Windows */
 const BASE = process.env.KF_WIN_BASE || 'C:\\ProgramData\\KubeForge';
 const SEP = BASE.includes('\\') ? '\\' : '/'; // '/' only in tests that run the generated PowerShell on Linux
-const j = (...p) => p.join(SEP);
+const j = (...p: string[]) => p.join(SEP);
 const winRoot = (id: any) => j(BASE, id);
 
 const winOptions = { startMode: 'task', pollMs: 3000, maxMinutes: 120, exe: 'powershell.exe' }; // tests override
@@ -130,7 +130,7 @@ if(Test-Path -LiteralPath $B){ foreach($d in Get-ChildItem -LiteralPath $B -Dire
     $o += [ordered]@{ software=$d.Name; meta=[IO.File]::ReadAllText($m); runner=$(if(Test-Path -LiteralPath $r){ [IO.File]::ReadAllText($r) } else { '' }) } } } }
 [ordered]@{ items=@($o); ports=$ports } | ConvertTo-Json -Compress -Depth 5`;
 
-const parseJson = (t: any, f = null) => { try { return JSON.parse(String(t).replace(/^\uFEFF/, '')); } catch { return f; } };
+const parseJson = (t: any, f: any = null) => { try { return JSON.parse(String(t).replace(/^\uFEFF/, '')); } catch { return f; } };
 
 const windows = {
   os: 'windows',
@@ -181,7 +181,7 @@ try { icacls $ud /grant 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
   },
 
   async listInstallations(r: any) {
-    const x = await r.ps(listScript());
+    const x = await r.ps(listScript(undefined));
     if (x.code !== 0) throw new Error(`Could not list installations: ${x.stdout}`);
     const o = parseJson(x.stdout, { items: [], ports: [] });
     const listening = new Set(o.ports || []);
@@ -234,7 +234,7 @@ if(Test-Path -LiteralPath $ul){ Get-ChildItem -LiteralPath $ul -Filter ${psq(`${
   },
 
   /** Starts kf-run.ps1 detached (SYSTEM scheduled task) and follows its log until it writes status\runner.json. */
-  async execute(r: any, vm: any, id: any, entry: any, built: any, pass: any, emit: any, redact: any, env: any, opts = {}) {
+  async execute(r: any, vm: any, id: any, entry: any, built: any, pass: any, emit: any, redact: any, env: any, opts: { uninstall?: boolean } = {}) {
     const R = winRoot(id);
     // An uninstall removes R before the runner finishes; keep its log/status in a shared
     // sibling directory that both the SYSTEM task and the WinRM poll can read.
@@ -259,7 +259,7 @@ ${start}`);
     // diagnose a task that could not start (stale task, access denied, etc.).
     if (st.code !== 0) return { code: 1, tail: [`ERROR: Could not start the install task: ${st.stdout}`] };
 
-    const tail = [];
+    const tail: string[] = [];
     let offset = 0;
     let missing = 0;
     const deadline = Date.now() + winOptions.maxMinutes * 60000;
@@ -275,7 +275,7 @@ $ts='';try{ $ts=[string](Get-ScheduledTask -TaskName ${psq(`KubeForge-${id}`)} -
       if (!o.text) return;
       pending.text += Buffer.from(o.text, 'base64').toString('utf8');
       const lines = pending.text.split(/\r?\n/);
-      pending.text = lines.pop();
+      pending.text = lines.pop() ?? '';
       for (const raw of lines) { const line = redact(raw); tail.push(line); if (tail.length > 300) tail.shift(); emit({ type: 'log', line }); }
     };
     while (Date.now() < deadline) {

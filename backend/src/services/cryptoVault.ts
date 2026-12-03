@@ -40,7 +40,7 @@ function decrypt(blob: any) {
 const internalRef = (ownerId: any, ref: any) => (ownerId ? `${ownerId}:${ref}` : ref);
 const publicRef = (ref: any) => String(ref).replace(/^[a-f0-9]{24}:/, '');
 
-async function storeCredential(ref: any, { username, authType, secret, passphrase, domain }: any, ownerId = null) {
+async function storeCredential(ref: any, { username, authType, secret, passphrase, domain }: any, ownerId: any = null) {
   const encrypted = {
     ref,
     username,
@@ -54,7 +54,7 @@ async function storeCredential(ref: any, { username, authType, secret, passphras
 }
 
 /** Safe metadata for the Vault edit form. Never returns encrypted blobs or plaintext secrets. */
-async function getCredentialMeta(ref: any, ownerId = null) {
+async function getCredentialMeta(ref: any, ownerId: any = null) {
   const doc = await Credential.findOne({ ref: internalRef(ownerId, ref) });
   if (!doc) return null;
   return {
@@ -67,13 +67,13 @@ async function getCredentialMeta(ref: any, ownerId = null) {
  * Partial update of a credential. A blank secret/passphrase keeps the existing encrypted value,
  * so the UI never has to echo a secret back to the browser. Changing auth type requires a new secret.
  */
-async function updateCredential(ref: any, patch: any, ownerId = null) {
+async function updateCredential(ref: any, patch: any, ownerId: any = null) {
   const stored = internalRef(ownerId, ref);
   const doc = await Credential.findOne({ ref: stored });
   if (!doc) return null;
 
   const authType = patch.authType || doc.authType;
-  const next = {
+  const next: { username: any; authType: any; domain: any; secret: any; passphrase: any } = {
     username: patch.username || doc.username,
     authType,
     domain: authType === 'windows-password' ? String(patch.domain || '').trim() : '',
@@ -87,7 +87,7 @@ async function updateCredential(ref: any, patch: any, ownerId = null) {
   return true;
 }
 
-async function deleteCredential(ref: any, ownerId = null) {
+async function deleteCredential(ref: any, ownerId: any = null) {
   const stored = internalRef(ownerId, ref);
   if (!await Credential.findOne({ ref: stored })) return false;
   await Credential.deleteOne({ ref: stored });
@@ -112,7 +112,7 @@ async function credentialExists(ref: any) {
 }
 
 /** Safe for API responses — usernames and refs only, never secrets. */
-async function listCredentialRefs(ownerId = null) {
+async function listCredentialRefs(ownerId: any = null) {
   const docs = await Credential.find(ownerId ? { owner: ownerId } : {}).sort({ createdAt: -1 });
   return docs.map((d) => ({
     ref: publicRef(d.ref), username: d.username, authType: d.authType,

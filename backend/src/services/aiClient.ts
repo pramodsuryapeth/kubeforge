@@ -123,7 +123,7 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
       throw err;
     }
 
-    const data = await res.json();
+    const data = (await res.json()) as Record<string, any>;
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('AI service returned an invalid response');
 
     const confidence = Number(data.confidence);
@@ -160,14 +160,14 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
   }
 }
 
-function requestHeaders() {
-  const headers = { 'Content-Type': 'application/json' };
+function requestHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (AI_ADMIN_TOKEN) headers['X-Admin-Token'] = AI_ADMIN_TOKEN;
   return headers;
 }
 
 /** Best-effort JSON call. Learning/review must never break a running workflow. */
-async function request(path: any, { method = 'GET', body } = {}) {
+async function request(path: any, { method = 'GET', body }: { method?: string; body?: unknown } = {}) {
   const timeout = Number.isFinite(AI_TIMEOUT_MS) && AI_TIMEOUT_MS > 0 ? AI_TIMEOUT_MS : 10000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -197,17 +197,18 @@ async function request(path: any, { method = 'GET', body } = {}) {
 
 function casePayload(verifiedCase: any, matchedId: any, success: any) {
   if (!verifiedCase || typeof verifiedCase !== 'object') return null;
+  const vc = verifiedCase as Record<string, any>;
   return {
-    signature: asText(verifiedCase.signature || verifiedCase.failure, 240),
-    failure: asText(verifiedCase.failure, 240),
-    root_cause: asText(verifiedCase.rootCause || verifiedCase.root_cause, 240),
+    signature: asText(vc.signature || vc.failure, 240),
+    failure: asText(vc.failure, 240),
+    root_cause: asText(vc.rootCause || vc.root_cause, 240),
     matched_id: matchedId ? asText(matchedId, 200) : null,
-    risk_level: ['low', 'medium', 'high'].includes(verifiedCase.riskLevel || verifiedCase.risk_level)
-      ? (verifiedCase.riskLevel || verifiedCase.risk_level) : 'medium',
-    context: verifiedCase.context && typeof verifiedCase.context === 'object'
-      ? verifiedCase.context : {},
-    commands: Array.isArray(verifiedCase.commands)
-      ? verifiedCase.commands.slice(0, 4).map((command: any) => asText(command, 240)) : [],
+    risk_level: ['low', 'medium', 'high'].includes(vc.riskLevel || vc.risk_level)
+      ? (vc.riskLevel || vc.risk_level) : 'medium',
+    context: vc.context && typeof vc.context === 'object'
+      ? vc.context : {},
+    commands: Array.isArray(vc.commands)
+      ? vc.commands.slice(0, 4).map((command: any) => asText(command, 240)) : [],
     success: Boolean(success),
   };
 }
@@ -253,7 +254,7 @@ async function suggestProbes({
       }),
     });
     if (!res.ok) return [];
-    const data = await res.json();
+    const data = (await res.json()) as Record<string, any>;
     return validProbeCommands(data && data.commands, os === 'windows' ? 'windows' : 'linux', 2);
   } catch (err) {
     // A probe is an enhancement, never a reason to fail a repair.

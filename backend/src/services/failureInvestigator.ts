@@ -360,8 +360,8 @@ function taskFamily(input: any) {
  * @param {object} failure - { issueKey?, trustedKey?, label?, description?, command?, output?, os?, root?, task?, software? }
  * @returns {{key: string|null, label: string|null, signatures: string[], evidenceCommands: string[], fingerprint: string|null}}
  */
-function investigate(failure = {}) {
-  const input = failure || {};
+function investigate(failure: Record<string, any> = {}) {
+  const input: Record<string, any> = failure || {};
   // Callers use both names: diff/preflight issues carry `key`, provisioning and
   // install failures carry `issueKey`. Accept either so a trusted canonical
   // check key is never lost just because of the field name.

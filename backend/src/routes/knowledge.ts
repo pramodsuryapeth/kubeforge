@@ -89,7 +89,7 @@ function commandListProblem(commands: any, os: string) {
 /** Re-run allow-list + destructive checks at approval time. */
 async function revalidateCandidateForApproval(id: string) {
   const data = await listDynamicKnowledge();
-  const entries = (data && (data.entries || data)) || [];
+  const entries = (data && ((data as { entries?: unknown }).entries || data)) || [];
   const candidate = Array.isArray(entries) ? entries.find((e: any) => String(e.id) === String(id)) : null;
   if (!candidate) return { ok: false, status: 404, error: 'No approvable candidate with that id' };
   const commands = Array.isArray(candidate.commands)
@@ -106,7 +106,7 @@ async function revalidateCandidateForApproval(id: string) {
  */
 async function revalidateTeacherProposalForPromotion(id: string) {
   const data = await listTeacherProposals();
-  const proposals = (data && data.proposals) || [];
+  const proposals = (data && (data as { proposals?: unknown }).proposals) || [];
   const proposal = Array.isArray(proposals) ? proposals.find((p: any) => String(p.id) === String(id)) : null;
   if (!proposal) return { ok: false, status: 404, error: 'No teacher proposal with that id' };
   if (proposal.status !== 'proposed') return { ok: false, status: 409, error: `Proposal is already ${proposal.status}` };

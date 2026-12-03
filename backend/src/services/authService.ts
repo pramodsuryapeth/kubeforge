@@ -28,8 +28,8 @@ function secret() {
   throw new Error('Set a separate JWT_SECRET (unique random >=32 chars); CREDENTIAL_ENCRYPTION_KEY cannot sign sessions');
 }
 
-function scrypt(password: any, salt: any) {
-  return new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => (err ? reject(err) : resolve(key))));
+function scrypt(password: any, salt: any): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => crypto.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => (err ? reject(err) : resolve(key))));
 }
 
 async function hashPassword(password: any) {
@@ -53,7 +53,7 @@ function readSession(req: any) {
   const raw = header.split(';').map((s: any) => s.trim()).find((s: any) => s.startsWith(`${COOKIE}=`));
   if (!raw) return null;
   try {
-    const p = jwt.verify(decodeURIComponent(raw.slice(COOKIE.length + 1)), secret());
+    const p = jwt.verify(decodeURIComponent(raw.slice(COOKIE.length + 1)), secret()) as jwt.JwtPayload;
     return { id: p.sub, name: p.name, email: p.email, role: p.role || 'viewer' };
   } catch { return null; }
 }

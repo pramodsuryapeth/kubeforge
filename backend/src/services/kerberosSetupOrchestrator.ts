@@ -11,7 +11,7 @@ function logEntry(host: any, command: any, output: any, stage = 'setup') {
   return { time: new Date().toISOString(), host, command, output, stage };
 }
 
-function log(emit: any, host: any, command: any, output: any, stage: any) {
+function log(emit: any, host: any, command: any = '', output: any = '', stage = 'setup') {
   if (emit) emit({ type: 'log', entry: logEntry(host, command, output, stage) });
 }
 
@@ -107,7 +107,7 @@ function chooseHosts(project: any) {
 }
 
 async function workerStates(project: any, workers: any) {
-  const states = {};
+  const states: Record<string, string> = {};
   for (const w of workers) {
     try {
       // eslint-disable-next-line no-await-in-loop
@@ -123,7 +123,7 @@ async function workerStates(project: any, workers: any) {
 
 async function waitForWorkers(project: any, workers: any, emit: any, host: any) {
   const deadline = Date.now() + WORKER_TIMEOUT_MS;
-  let states = {};
+  let states: Record<string, string> = {};
   while (Date.now() < deadline) {
     // eslint-disable-next-line no-await-in-loop
     states = await workerStates(project, workers);
@@ -147,12 +147,13 @@ async function runSetup(project: any, emit: any) {
   }
 
   const required = [dc, ...workers];
-  const missing = required.filter((vm) => !(project.discovery || {})[vm.name]);
+  const discovery = (project.discovery || {}) as Record<string, any>;
+  const missing = required.filter((vm) => !discovery[vm.name]);
   if (missing.length) throw new Error(`Run Discover before starting setup (${missing.map((v) => v.name).join(', ')} not inspected)`);
-  const unreachable = required.filter((vm) => (project.discovery || {})[vm.name].connection !== 'Connected');
+  const unreachable = required.filter((vm) => discovery[vm.name]?.connection !== 'Connected');
   if (unreachable.length) throw new Error(`Discovery failed for ${unreachable.map((v) => v.name).join(', ')}. Fix those hosts and run Discover again.`);
 
-  const setup = project.kerberosSetup || {};
+  const setup: Record<string, any> = project.kerberosSetup || {};
   const baseUrl = setup.baseUrl || process.env.PUBLIC_BASE_URL || '';
   const host = dc.name;
 
@@ -186,7 +187,7 @@ async function runSetup(project: any, emit: any) {
     const repaired = await repairDcFailure(project, dc, dcResult, emit);
     if (repaired.status === 'terminal') {
       setStatus(project, emit, 'Awaiting Reboot');
-      log(emit, host, '[KERBEROS]', repaired.message || 'The domain controller is rebooting');
+      log(emit, host, '[KERBEROS]', (repaired as { message?: string }).message || 'The domain controller is rebooting');
       return { state: 'Awaiting Reboot', workers: {} };
     }
     if (repaired.status !== 'success') {
@@ -207,10 +208,10 @@ async function runSetup(project: any, emit: any) {
 }
 
 /** Applies an approved Kerberos DC fix, then resumes the full setup so the fix is verified. */
-async function approveAndResume(project: any, emit = () => {}) {
+async function approveAndResume(project: any, emit: (e: any) => void | Promise<void> = () => {}) {
   const pending = project.pendingApproval;
   if (!pending) {
-    const err = new Error('Nothing is pending approval on this project');
+    const err = new Error('Nothing is pending approval on this project') as Error & { status?: number };
     err.status = 400;
     throw err;
   }
@@ -220,7 +221,7 @@ async function approveAndResume(project: any, emit = () => {}) {
     || project.vms.find((v: any) => v.name === (project.kerberos && project.kerberos.dcVm));
   if (!vm) throw new Error('The host for the approved Kerberos fix is no longer on this project');
 
-  let entries = [];
+  let entries: any[] = [];
   if (pending.external) {
     log(emit, { phase: 'kerberos-dc', vmName: vm.name, note: 'External change confirmed by user; KubeForge will re-verify' });
   } else {

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import catalog from './catalog.ts';
+import type { HttpError } from './catalog.ts';
 import mod_9 from './crypto.ts';
 import drivers from './drivers.ts';
 import detailCache from './detailCache.ts';
@@ -43,7 +44,7 @@ async function writeManualWorkerConfig(r: any, id: any, vm: any, driver: any, bu
 
 function findVm(project: any, name: any) {
   const vm = (project.vms || []).find((v: any) => v.name === name);
-  if (!vm) { const e = new Error(`VM "${name}" is not part of this project`); e.status = 404; throw e; }
+  if (!vm) { const e = new Error(`VM "${name}" is not part of this project`); (e as HttpError).status = 404; throw e; }
   return vm;
 }
 
@@ -72,7 +73,7 @@ const ALREADY_INSTALLED_RE = /KF_ALREADY_INSTALLED:\s*(.+)/i;
 function alreadyInstalledNote(tail: any) {
   for (let i = (tail || []).length - 1; i >= 0; i -= 1) {
     const match = ALREADY_INSTALLED_RE.exec(String(tail[i] || '').trim());
-    if (match) return match[1].trim().slice(0, 1000);
+    if (match) return match[1]?.trim().slice(0, 1000) ?? null;
   }
   return null;
 }
@@ -97,8 +98,8 @@ async function portPromptFor({ id, os, vmName, label, values, prepared, diagnosi
   if (!fields.length) return null;
   const many = fields.length > 1;
   // Read-only. A failure here must not hide the "change port" choice.
-  let holders = [];
-  let holderInspectError = null;
+  let holders: any[] = [];
+  let holderInspectError: string | null = null;
   try {
     holders = await portHolders.inspect(driver, r, vm, fields.map((f) => f.value).filter((p) => Number.isInteger(p)));
   } catch (err) {
@@ -122,7 +123,7 @@ function context(project: any, vmName: any, id: any) {
 }
 
 /* ------------------------------------------------------------------ prepare */
-async function prepare(project: any, vmName: any, id: any, rawValues: any, note = null) {
+async function prepare(project: any, vmName: any, id: any, rawValues: any, note: string | null = null) {
   const { vm, driver, entry } = context(project, vmName, id);
   const values = catalog.normalize(id, rawValues, vm.os);
   const built = entry.build(values);
@@ -132,9 +133,10 @@ async function prepare(project: any, vmName: any, id: any, rawValues: any, note 
   return driver.withRemote(vm, async (r: any) => {
     const existing = await driver.readInstallation(r, id);
     if (existing && existing.meta.state === 'running') {
-      const e = new Error(`${entry.label} is currently being installed on ${vmName}`); e.status = 409; throw e;
+      const e = new Error(`${entry.label} is currently being installed on ${vmName}`); (e as HttpError).status = 409; throw e;
     }
     const scriptName = entry.script;
+    if (!scriptName) throw new Error(`${entry.label} has no install script`);
     const script = fs.readFileSync(path.join(driver.scriptDir(), scriptName), 'utf8');
 
     await driver.ensureDirs(r, id);
@@ -184,7 +186,7 @@ async function executeScript(driver: any, r: any, vm: any, id: any, entry: any, 
   // The login of the host itself is handed to the script as KF_HOST_USER / KF_HOST_PASSWORD, over the same stdin/payload channel as
   // the other secrets (never on a command line, never written to disk, masked in logs), for scripts that need to authenticate as that user.
   const cred = r.credential || {};
-  const hostEnv = {};
+  const hostEnv: Record<string, string> = {};
   if (cred.username) hostEnv.KF_HOST_USER = cred.username;
   if (['password', 'windows-password'].includes(cred.authType) && cred.secret) hostEnv.KF_HOST_PASSWORD = cred.secret;
   const env = { DEBIAN_FRONTEND: 'noninteractive', ...hostEnv, ...built.env, ...built.secrets };
@@ -241,19 +243,19 @@ function fixSummary(results: any) {
 async function run(project: any, vmName: any, id: any, emit: any, { approve = false, restart = false } = {}) {
   const { vm, driver, entry } = context(project, vmName, id);
   const lockKey = `${vm.ip}:${id}`;
-  if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); e.status = 409; throw e; }
+  if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); (e as HttpError).status = 409; throw e; }
   detailCache.invalidate(project.id, vmName, id);
   running.add(lockKey);
   try {
     return await driver.withRemote(vm, async (r: any) => {
       const info = await driver.readInstallation(r, id);
-      if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}; submit the install form first`); e.status = 404; throw e; }
+      if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}; submit the install form first`); (e as HttpError).status = 404; throw e; }
       const meta = info.meta;
       // A saved "running" state can outlive the process that started it (restart, lost SSE, killed script).
       // Require the explicit Re-run action so an old state cannot silently start a second installation.
       if (meta.state === 'running' && !approve && !restart) {
         const e = new Error(`${entry.label} is marked as running on ${vmName}. Use Re-run only if the script is no longer active.`);
-        e.status = 409;
+        (e as HttpError).status = 409;
         throw e;
       }
       if (restart && meta.state === 'running') {
@@ -272,8 +274,8 @@ async function run(project: any, vmName: any, id: any, emit: any, { approve = fa
       // http://127.0.0.1:9/kubeforge-unused), which causes a guaranteed-failing callback and
       // misleading "Unable to connect" warnings. This makes stale VM state self-heal.
       const built = entry.build(values);
-      const scriptText = fs.readFileSync(path.join(driver.scriptDir(), entry.script), 'utf8');
-      await driver.putFile(r, id, `script/${entry.script}`, scriptText, '0700');
+      const scriptText = fs.readFileSync(path.join(driver.scriptDir(), entry.script!), 'utf8');
+      await driver.putFile(r, id, `script/${entry.script!}`, scriptText, '0700');
       await writeManualWorkerConfig(r, id, vm, driver, built);
       await driver.putFile(r, id, driver.runnerName, driver.runner(id, entry, built), '0700');
       const currentCommand = driver.describeCommand(id, entry, built);
@@ -281,7 +283,7 @@ async function run(project: any, vmName: any, id: any, emit: any, { approve = fa
 
       const finish = async (state: any, message: any, extra = {}) => {
         await save({ state, ...extra });
-        await driver.appendHistory(r, id, state, message);
+        await driver.appendHistory(r, id, state, message, {});
         emit({ type: 'status', state, message });
         return { state, message, ...extra };
       };
@@ -311,14 +313,14 @@ async function run(project: any, vmName: any, id: any, emit: any, { approve = fa
       };
 
       let lastFix = null;
-      let lastFixIssue = {};
+      let lastFixIssue: { key?: string; output?: string; description?: string } = {};
       let lastFixEntries = [];
       let lastSig = null;
       let fixes = 0;
 
       if (approve) {
-        if (!driver.fixes) { const e = new Error('Automatic fixes are not available for this VM'); e.status = 409; throw e; }
-        if (!meta.pendingFix) { const e = new Error('There is no fix waiting for approval'); e.status = 409; throw e; }
+        if (!driver.fixes) { const e = new Error('Automatic fixes are not available for this VM'); (e as HttpError).status = 409; throw e; }
+        if (!meta.pendingFix) { const e = new Error('There is no fix waiting for approval'); (e as HttpError).status = 409; throw e; }
         const diag = meta.pendingFix.diagnosis;
         solution = {
           attempt: meta.attempts, command: meta.command, error: meta.lastError, exitCode: null,
@@ -432,7 +434,7 @@ async function run(project: any, vmName: any, id: any, emit: any, { approve = fa
           autoApproveRisky: project.autoApproveRisky,
           stage: `install:${id}`,
           emit,
-          applyFix: async (diagnosis: any) => (await applyFix(driver, project, vm, id, entry, diagnosis, emit)).results,
+          applyFix: async (diagnosis: any) => (await applyFix(driver, project, vm, id, entry, diagnosis, emit, undefined)).results,
         });
 
         if (prepared.status === 'ai_unavailable') {
@@ -503,12 +505,12 @@ async function retryPorts(project: any, vmName: any, id: any, ports: any) {
   const { vm, driver, entry } = context(project, vmName, id);
   const values = await driver.withRemote(vm, async (r: any) => {
     const info = await driver.readInstallation(r, id);
-    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
+    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); (e as HttpError).status = 404; throw e; }
     if (!info.meta?.portPrompt) {
-      const e = new Error(`KubeForge did not ask for a new ${entry.label} port on ${vmName}`); e.status = 409; throw e;
+      const e = new Error(`KubeForge did not ask for a new ${entry.label} port on ${vmName}`); (e as HttpError).status = 409; throw e;
     }
     const encrypted = await driver.getFile(r, id, 'config/values.json.enc');
-    if (!encrypted) { const e = new Error('Encrypted values file is missing on the VM; re-submit the install form'); e.status = 404; throw e; }
+    if (!encrypted) { const e = new Error('Encrypted values file is missing on the VM; re-submit the install form'); (e as HttpError).status = 404; throw e; }
     return JSON.parse(decrypt(encrypted, passFor(vm, id)));
   });
   const applied = catalog.applyPortValues(id, vm.os || 'linux', values, ports);
@@ -526,18 +528,18 @@ async function retryPorts(project: any, vmName: any, id: any, ports: any) {
  */
 async function clearPort(project: any, vmName: any, id: any, holders: any, { confirmed = false } = {}) {
   if (confirmed !== true) {
-    const e = new Error('Explicit confirmation is required before stopping the process using the port'); e.status = 400; throw e;
+    const e = new Error('Explicit confirmation is required before stopping the process using the port'); (e as HttpError).status = 400; throw e;
   }
   const { vm, driver, entry } = context(project, vmName, id);
   const lockKey = `${vm.ip}:${id}`;
-  if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); e.status = 409; throw e; }
+  if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); (e as HttpError).status = 409; throw e; }
 
   detailCache.invalidate(project.id, vmName, id);
   return driver.withRemote(vm, async (r: any) => {
     const info = await driver.readInstallation(r, id);
-    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
-    if (!info.meta?.portPrompt) { const e = new Error(`KubeForge did not ask for a port decision on ${vmName}`); e.status = 409; throw e; }
-    if (info.meta.alreadyInstalled) { const e = new Error(`${entry.label} is already installed; no process was stopped`); e.status = 409; throw e; }
+    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); (e as HttpError).status = 404; throw e; }
+    if (!info.meta?.portPrompt) { const e = new Error(`KubeForge did not ask for a port decision on ${vmName}`); (e as HttpError).status = 409; throw e; }
+    if (info.meta.alreadyInstalled) { const e = new Error(`${entry.label} is already installed; no process was stopped`); (e as HttpError).status = 409; throw e; }
 
     const ports = (info.meta.portPrompt.fields || []).map((f: any) => f.value).filter((p: any) => Number.isInteger(p));
     const fresh = await portHolders.inspect(driver, r, vm, ports);
@@ -548,26 +550,26 @@ async function clearPort(project: any, vmName: any, id: any, holders: any, { con
     // user never saw.
     if (!chosen.length && fresh.length) {
       const e = new Error('The process using the port changed since KubeForge asked. Refresh the page and confirm the new PID.');
-      e.status = 409; throw e;
+      (e as HttpError).status = 409; throw e;
     }
     const protectedHolder = chosen.find((h) => h.protected);
     if (protectedHolder) {
       const e = new Error(`KubeForge will not stop ${protectedHolder.name || `PID ${protectedHolder.pid}`}: ${protectedHolder.protectedReason}. Choose a different port.`);
-      e.status = 409; throw e;
+      (e as HttpError).status = 409; throw e;
     }
 
-    const results = chosen.length ? await portHolders.stop(driver, r, vm, chosen) : [];
+    const results = chosen.length ? await portHolders.stop(driver, r, vm, chosen, undefined) : [];
     const commands = results.flatMap((x) => (x.commands || []).map((c: any) => c.command)).filter(Boolean);
     if (!results.every((x) => x.success)) {
       await driver.appendHistory(r, id, 'port_takeover_failed', 'The user chose to keep the port, but stopping the holder failed', { commands, approvedBy: 'user', ok: false });
       const e = new Error(`KubeForge could not stop the process using the port. Commands: ${commands.join(' ; ')}`);
-      e.status = 500; throw e;
+      (e as HttpError).status = 500; throw e;
     }
     if (chosen.length) {
       const still = await portHolders.inspect(driver, r, vm, ports);
       if (still.length) {
         await driver.appendHistory(r, id, 'port_takeover_failed', 'The port is still in use after stopping the confirmed process', { commands, approvedBy: 'user', ok: false });
-        const e = new Error(`Port ${still.map((h) => h.port).join(', ')} is still in use; choose a different port.`); e.status = 409; throw e;
+        const e = new Error(`Port ${still.map((h) => h.port).join(', ')} is still in use; choose a different port.`); (e as HttpError).status = 409; throw e;
       }
     }
 
@@ -616,20 +618,20 @@ async function clearPort(project: any, vmName: any, id: any, holders: any, { con
  */
 async function acknowledgeManual(project: any, vmName: any, id: any, { confirmed = false } = {}) {
   if (confirmed !== true) {
-    const e = new Error('Explicit confirmation is required before continuing'); e.status = 400; throw e;
+    const e = new Error('Explicit confirmation is required before continuing'); (e as HttpError).status = 400; throw e;
   }
   const { vm, driver, entry } = context(project, vmName, id);
   const lockKey = `${vm.ip}:${id}`;
-  if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); e.status = 409; throw e; }
+  if (running.has(lockKey)) { const e = new Error(`${entry.label} is already running on ${vmName}`); (e as HttpError).status = 409; throw e; }
 
   detailCache.invalidate(project.id, vmName, id);
   return driver.withRemote(vm, async (r: any) => {
     const info = await driver.readInstallation(r, id);
-    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
+    if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); (e as HttpError).status = 404; throw e; }
     const prompt = info.meta?.manualPrompt;
-    if (!prompt) { const e = new Error(`KubeForge did not ask for a manual action on ${vmName}`); e.status = 409; throw e; }
+    if (!prompt) { const e = new Error(`KubeForge did not ask for a manual action on ${vmName}`); (e as HttpError).status = 409; throw e; }
     if (info.meta.alreadyInstalled || prompt.external !== true) {
-      const e = new Error('This prompt does not represent an external change'); e.status = 409; throw e;
+      const e = new Error('This prompt does not represent an external change'); (e as HttpError).status = 409; throw e;
     }
 
     const at = new Date().toISOString();
@@ -676,7 +678,7 @@ async function readDetails(project: any, vmName: any, id: any, { reveal = false,
     if (cfgEnc) out.config = JSON.parse(decrypt(cfgEnc, pass));
     if (valEnc) {
       const values = JSON.parse(decrypt(valEnc, pass));
-      out.values = Object.fromEntries(entry.fields.filter((f: any) => !f.secret).map((f: any) => [f.key, values[f.key]]));
+      (out as { values?: Record<string, unknown> }).values = Object.fromEntries(entry.fields.filter((f: any) => !f.secret).map((f: any) => [f.key, values[f.key]]));
       const built = entry.build(values);
       out.accounts = built.accounts.map((a: any) => ({ label: a.label, username: a.username, database: a.database || null, password: reveal ? built.secrets[a.secretEnv] || null : null, passwordSet: Boolean(built.secrets[a.secretEnv]) }));
     }
@@ -724,7 +726,7 @@ async function snapshot(project: any, vmName: any, { reveal = false } = {}) {
   const driver = drivers.forVm(vm);
   return driver.withRemote(vm, async (r: any) => {
     const installations = await readOverview(project, vmName, r);
-    const details = {};
+    const details: Record<string, unknown> = {};
     await mapLimit(installations.map((i: any) => i.software), 4, async (id: any) => {
       try { details[id] = await readDetails(project, vmName, id, { reveal, remote: r }); } catch { /* the overview is still useful */ }
     });
@@ -745,12 +747,12 @@ async function uninstall(project: any, vmName: any, id: any, emit: any, { purgeD
   const driver = drivers.forVm(vm);
   const script = catalog.uninstallScript(id, vm.os);
   const installed = await driver.withRemote(vm, (r: any) => driver.readInstallation(r, id));
-  if (!installed || installed.meta?.software !== id) { const e = new Error(`${id} is not installed on ${vmName}`); e.status = 409; throw e; }
+  if (!installed || installed.meta?.software !== id) { const e = new Error(`${id} is not installed on ${vmName}`); (e as HttpError).status = 409; throw e; }
   // A failed uninstall leaves the software installed. Keep that record actionable so the
   // user can retry after fixing the cause (e.g. a missing temp dir on Windows).
   const retryable = installed.meta.state === 'completed' || installed.meta.uninstallFailed === true;
-  if (!retryable) { const e = new Error(`Only a completed ${id} installation (or a failed uninstall to retry) can be uninstalled (current state: ${installed.meta.state})`); e.status = 409; throw e; }
-  if (running.has(`${vm.ip}:${id}`)) { const e = new Error(`${id} is busy on ${vmName}`); e.status = 409; throw e; }
+  if (!retryable) { const e = new Error(`Only a completed ${id} installation (or a failed uninstall to retry) can be uninstalled (current state: ${installed.meta.state})`); (e as HttpError).status = 409; throw e; }
+  if (running.has(`${vm.ip}:${id}`)) { const e = new Error(`${id} is busy on ${vmName}`); (e as HttpError).status = 409; throw e; }
 
   const windows = vm.os === 'windows';
   // The Kerberos DC script is launched with noDecrypt (it gets its settings from
