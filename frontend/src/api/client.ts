@@ -1,6 +1,6 @@
 const BASE_URL = '/api';
 
-async function request(path: any, options = {}) {
+async function request(path: any, options: RequestInit = {}): Promise<any> {
   const res = await fetch(`${BASE_URL}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin', // the session lives in an httpOnly cookie
@@ -11,9 +11,9 @@ async function request(path: any, options = {}) {
   if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('kf:unauthorized'));
   if (res.status === 204) return null;
 
-  const body = await res.json().catch(() => ({}));
+  const body = (await res.json().catch(() => ({}))) as { error?: string; details?: unknown };
   if (!res.ok) {
-    const err = new Error(body.error || `Request failed with ${res.status}`);
+    const err = new Error(body.error || `Request failed with ${res.status}`) as Error & { details?: unknown };
     err.details = body.details; // validation messages from the install forms
     throw err;
   }
@@ -28,17 +28,19 @@ async function request(path: any, options = {}) {
  * onDone/onError both close the connection for you. Returns the EventSource so
  * the caller can close it early (e.g. on unmount).
  */
-export function streamAction(id: any, action: any, { onLog, onStep, onStatus, onDone, onError } = {}, params = {}) {
+interface StreamCallbacks { onLog?: (x: any) => void; onStep?: (x: any) => void; onStatus?: (x: any) => void; onDone?: (x: any) => void; onError?: (x: any, y?: any) => void; }
+
+export function streamAction(id: any, action: any, { onLog, onStep, onStatus, onDone, onError }: StreamCallbacks = {}, params: Record<string, unknown> = {}) {
   const query = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
     if (value === undefined || value === null || value === '') return;
-    query.set(key, Array.isArray(value) ? value.join(',') : value);
+    query.set(key, Array.isArray(value) ? value.join(',') : String(value));
   });
   const suffix = query.toString();
   const es = new EventSource(`${BASE_URL}/projects/${id}/${action}/stream${suffix ? `?${suffix}` : ''}`);
 
   es.onmessage = (event) => {
-    let msg;
+    let msg: any;
     try {
       msg = JSON.parse(event.data);
     } catch {
@@ -68,10 +70,10 @@ export function streamAction(id: any, action: any, { onLog, onStep, onStatus, on
  * SSE stream for software installs / Kerberos (GET .../run, .../approve). Events: log {line}, step {message},
  * status {state,message}, done {result}, error {message,details}. Closes itself on done/error.
  */
-export function streamInstall(path: any, { onLog, onStep, onStatus, onDone, onError } = {}) {
+export function streamInstall(path: any, { onLog, onStep, onStatus, onDone, onError }: StreamCallbacks = {}) {
   const es = new EventSource(`${BASE_URL}${path}`);
   es.onmessage = (event) => {
-    let msg;
+    let msg: any;
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === 'log') onLog?.(msg.line);
     else if (msg.type === 'step') onStep?.(msg.message);

@@ -5,7 +5,7 @@ import { TYPE_META, TypeBadge } from './ui.jsx';
 
 export default function ProjectCard({ project }: any) {
   const type = project.type || 'kubernetes';
-  const meta = TYPE_META[type] || TYPE_META.kubernetes;
+  const meta = (TYPE_META as Record<string, typeof TYPE_META.kubernetes>)[type] || TYPE_META.kubernetes;
   const Icon = meta.icon;
 
   return (

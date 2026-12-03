@@ -2,12 +2,12 @@ import { Check, Loader2, X } from 'lucide-react';
 
 /** Shared step-style action used by the Kubernetes, Kerberos and software project pages. */
 export default function StepButton({ number, label, description, state = 'pending', disabled, onClick, className = 'flex-1' }: any) {
-  const circle = {
+  const circle = ({
     pending: 'border-2 border-gray-300 text-gray-400',
     active: 'border-2 border-brand-600 text-brand-600',
     done: 'bg-green-500 text-white',
     failed: 'bg-red-500 text-white',
-  }[state];
+  } as Record<string, string>)[state] ?? '';
 
   return (
     <button

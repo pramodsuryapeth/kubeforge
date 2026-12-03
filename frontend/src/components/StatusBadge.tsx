@@ -1,4 +1,4 @@
-const STYLES = {
+const STYLES: Record<string, string> = {
   Ready: 'bg-green-50 text-green-700 ring-green-200',
   Connected: 'bg-blue-50 text-blue-700 ring-blue-200',
   Discovered: 'bg-blue-50 text-blue-700 ring-blue-200',
@@ -17,7 +17,7 @@ const STYLES = {
   uninstalled: 'bg-green-50 text-green-700 ring-green-200',
 };
 
-const DOT = {
+const DOT: Record<string, string> = {
   Ready: 'bg-green-500',
   Connected: 'bg-blue-500',
   Discovered: 'bg-blue-500',

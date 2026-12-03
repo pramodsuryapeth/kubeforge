@@ -33,7 +33,7 @@
         "src/*"
       ]
     },
-    "useUnknownInCatchVariables": false
+    "useUnknownInCatchVariables": true
   },
   "include": [
     "src",

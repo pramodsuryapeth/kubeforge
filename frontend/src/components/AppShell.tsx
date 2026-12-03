@@ -26,11 +26,11 @@ export default function AppShell({ children }: any) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
-  const userRef = useRef(null);
+  const userRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
-    const close = (e: any) => { if (userRef.current && !userRef.current.contains(e.target)) setUserOpen(false); };
+    const close = (e: any) => { if (userRef.current && !userRef.current.contains(e.target as Node)) setUserOpen(false); };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
@@ -59,10 +59,10 @@ export default function AppShell({ children }: any) {
       <nav className="mt-2 space-y-1 px-3" aria-label="Main">
         <p className={`px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-platinum-400 ${desktopCollapsed ? 'lg:hidden' : ''}`}>Workspace</p>
         {NAV.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={navClass} title={desktopCollapsed ? label : undefined}>
+          <NavLink key={to} to={to} end={end ?? false} className={navClass} {...(desktopCollapsed ? { title: label } : {})}>
             <Icon size={17} className="shrink-0 opacity-90" />
             <span className={`flex-1 ${desktopCollapsed ? 'lg:hidden' : ''}`}>{label}</span>
-            {!desktopCollapsed && <ChevronRight size={14} className="opacity-0 transition group-hover:opacity-60" />}
+            {!desktopCollapsed ? <ChevronRight size={14} className="opacity-0 transition group-hover:opacity-60" /> : null}
           </NavLink>
         ))}
       </nav>

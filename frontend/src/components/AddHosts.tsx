@@ -10,12 +10,12 @@ const blank = (n: any, role: any) => ({ name: `host-${n}`, ip: '', role });
  */
 export default function AddHosts({ existing, credentials, onAdd, onClose, roles = null }: any) {
   const room = MAX - existing;
-  const [mode, setMode] = useState('rows');
+  const [mode, setMode] = useState<string>('rows');
   const [rows, setRows] = useState([blank(existing + 1, roles?.[0])]);
   const [paste, setPaste] = useState('');
   const [common, setCommon] = useState({ credentialRef: credentials[0]?.ref || '', os: 'linux', port: '', winrmHttps: true, role: roles?.[0] || '' });
   const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState([]);
+  const [errors, setErrors] = useState<string[]>([]);
 
   const parsed = useMemo(() => paste.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => {
     const parts = l.split(/[,\s;]+/).filter(Boolean);
@@ -28,9 +28,9 @@ export default function AddHosts({ existing, credentials, onAdd, onClose, roles 
     setBusy(true); setErrors([]);
     try {
       const { role: defaultRole, ...shared } = common;
-      await onAdd(list.map((h) => ({ ...h, ...shared, role: h.role || defaultRole || 'Host', os: common.os, port: common.port || undefined })));
+      await onAdd(list.map((h) => ({ ...h, ...shared, role: (h as { role?: string }).role || defaultRole || 'Host', os: common.os, port: common.port || undefined })));
       onClose();
-    } catch (err) { setErrors(err.details?.length ? err.details : [err.message]); } finally { setBusy(false); }
+    } catch (err) { const e = err as { details?: unknown[]; message?: string }; setErrors(Array.isArray(e.details) && e.details.length ? e.details.map((x) => String(x)) : [e.message || String(err)]); } finally { setBusy(false); }
   }
 
   return (
@@ -74,7 +74,7 @@ export default function AddHosts({ existing, credentials, onAdd, onClose, roles 
 
             <div className="mt-5 inline-flex rounded-lg bg-platinum-100 p-1 text-sm" role="tablist">
               {[['rows', 'One by one'], ['paste', 'Paste a list']].map(([k, l]) => (
-                <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={`rounded-md px-3 py-1 font-medium ${mode === k ? 'bg-white text-mocha-800 shadow-sm' : 'text-platinum-600'}`}>{l}</button>
+                <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k ?? '')} className={`rounded-md px-3 py-1 font-medium ${mode === k ? 'bg-white text-mocha-800 shadow-sm' : 'text-platinum-600'}`}>{l}</button>
               ))}
             </div>
 

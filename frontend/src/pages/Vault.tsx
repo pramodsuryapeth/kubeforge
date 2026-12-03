@@ -8,9 +8,20 @@ const KINDS = [
   { value: 'windows', label: 'Windows / WinRM' },
 ];
 
-const emptyForm = { ref: '', username: '', authType: 'password', domain: '', secret: '', passphrase: '', clearPassphrase: false };
+export interface Credential {
+  ref: string;
+  username: string;
+  authType: string;
+  domain?: string;
+  createdAt?: string;
+  [key: string]: unknown;
+}
 
-function formFrom(credential: any) {
+interface CredentialForm { ref: string; username: string; authType: string; domain: string; secret: string; passphrase: string; clearPassphrase: boolean; }
+
+const emptyForm: CredentialForm = { ref: '', username: '', authType: 'password', domain: '', secret: '', passphrase: '', clearPassphrase: false };
+
+function formFrom(credential: any): CredentialForm {
   if (!credential) return { ...emptyForm };
   return {
     ...emptyForm,
@@ -36,10 +47,10 @@ const authClass = (authType: any) => (
 function CredentialDialog({ credential, onSave, onClose }: any) {
   const editing = Boolean(credential);
   const [kind, setKind] = useState(credential?.authType === 'windows-password' ? 'windows' : 'linux');
-  const [form, setForm] = useState(() => formFrom(credential));
+  const [form, setForm] = useState<CredentialForm>(() => formFrom(credential));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const set = (field: any) => (e: any) => setForm((f) => ({ ...f, [field]: e.target.value }));
+  const set = (field: keyof CredentialForm) => (e: any) => setForm((f) => ({ ...f, [field]: e.target.value }) as CredentialForm);
 
   useEffect(() => {
     const onKey = (e: any) => { if (e.key === 'Escape') onClose(); };
@@ -68,7 +79,7 @@ function CredentialDialog({ credential, onSave, onClose }: any) {
     }
     setBusy(true);
     try {
-      const payload = {
+      const payload: { username: string; authType: string; secret: string; passphrase?: string; clearPassphrase?: boolean; domain?: string; ref?: string } = {
         username: form.username.trim(),
         authType: form.authType,
         secret: form.secret,
@@ -79,7 +90,7 @@ function CredentialDialog({ credential, onSave, onClose }: any) {
       await onSave(payload);
       onClose();
     } catch (err) {
-      setError(err.details?.length ? err.details.join(' · ') : err.message);
+      setError(((err as { details?: any }).details)?.length ? ((err as { details?: any }).details).join(' · ') : (err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -173,10 +184,10 @@ function CredentialDialog({ credential, onSave, onClose }: any) {
 }
 
 export default function Vault() {
-  const [credentials, setCredentials] = useState([]);
+  const [credentials, setCredentials] = useState<Credential[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
-  const [dialog, setDialog] = useState(null); // null | { credential?: object }
+  const [dialog, setDialog] = useState<{ credential?: Credential } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [deleting, setDeleting] = useState('');
@@ -189,7 +200,7 @@ export default function Vault() {
       const data = await api.listCredentials();
       setCredentials(data.credentials);
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? (err instanceof Error ? err.message : String(err)) : String(err));
     } finally {
       setLoading(false);
     }
@@ -223,7 +234,7 @@ export default function Vault() {
       setNotice(`Credential "${credential.ref}" deleted.`);
       await load();
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? (err instanceof Error ? err.message : String(err)) : String(err));
     } finally {
       setDeleting('');
     }

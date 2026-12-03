@@ -9,11 +9,11 @@ import { MoreVertical } from 'lucide-react';
 export default function Menu({ items, label = 'Actions' }: any) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
-  const ref = useRef(null);
+  const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e: any) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onDown = (e: any) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     const onKey = (e: any) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);

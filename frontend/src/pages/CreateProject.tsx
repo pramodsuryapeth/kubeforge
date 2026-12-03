@@ -57,7 +57,7 @@ export default function CreateProject({ embedded = false }) {
       const project = await api.createProject(payload);
       navigate(`/projects/${project.id}`);
     } catch (err) {
-      setErrors(err.details && err.details.length ? err.details : [err.message]);
+      setErrors(((err as { details?: any }).details) && ((err as { details?: any }).details).length ? ((err as { details?: any }).details) : [(err instanceof Error ? err.message : String(err))]);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setSubmitting(false);

@@ -63,7 +63,7 @@ export default function EditHost({ host, type, credentials, onSave, onClose }: a
       await onSave({ ...form, port: Number(form.port) });
       onClose();
     } catch (err) {
-      setErrors(err.details?.length ? err.details : [err.message]);
+      setErrors(((err as { details?: any }).details)?.length ? ((err as { details?: any }).details) : [(err instanceof Error ? err.message : String(err))]);
     } finally { setBusy(false); }
   }
 

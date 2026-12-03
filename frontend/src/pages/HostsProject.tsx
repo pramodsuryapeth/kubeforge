@@ -32,32 +32,32 @@ const OsChip = ({ os }: any) => <span className="rounded bg-platinum-200 px-1.5 
 export default function HostsProject({ project, onProject }: any) {
   const isSoftware = project.type === 'software';
   const navigate = useNavigate();
-  const [catalog, setCatalog] = useState({ software: [], publicBaseUrl: '' });
-  const [credentials, setCredentials] = useState([]);
-  const [hostInfo, setHostInfo] = useState({});
-  const [selected, setSelected] = useState(new Set());
+  const [catalog, setCatalog] = useState<{ software: any[]; publicBaseUrl: string }>({ software: [], publicBaseUrl: '' });
+  const [credentials, setCredentials] = useState<unknown[]>([]);
+  const [hostInfo, setHostInfo] = useState<Record<string, any>>({});
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [addOpen, setAddOpen] = useState(false);
-  const [drawer, setDrawer] = useState(null);
-  const [editingHost, setEditingHost] = useState(null);
+  const [drawer, setDrawer] = useState<any | null>(null);
+  const [editingHost, setEditingHost] = useState<any | null>(null);
   const [editingProject, setEditingProject] = useState(false);
   const [software, setSoftware] = useState('');
-  const [values, setValues] = useState({});
-  const [runs, setRuns] = useState({});
-  const [logHost, setLogHost] = useState(null); // { host, software }
+  const [values, setValues] = useState<Record<string, any>>({});
+  const [runs, setRuns] = useState<Record<string, any>>({});
+  const [logHost, setLogHost] = useState<{ host: string; software: string } | null>(null); // { host, software }
   const [error, setError] = useState('');
   const [connectionBusy, setConnectionBusy] = useState('');
-  const [connectionLog, setConnectionLog] = useState([]);
+  const [connectionLog, setConnectionLog] = useState<any[]>([]);
   const [stepBusy, setStepBusy] = useState('');
-  const streams = useRef(new Set());
-  const connectionStream = useRef(null);
-  const stepStream = useRef(null);
+  const streams = useRef<Set<EventSource>>(new Set());
+  const connectionStream = useRef<EventSource | null>(null);
+  const stepStream = useRef<EventSource | null>(null);
 
   const vms = project.vms;
   const busy = Object.values(runs).some((r) => !r.finished);
 
   useEffect(() => {
-    api.installCatalog().then(setCatalog).catch((e) => setError(e.message));
+    api.installCatalog().then(setCatalog).catch((e) => setError(e instanceof Error ? (e instanceof Error ? e.message : String(e)) : String(e)));
     api.listCredentials().then((d) => setCredentials(d.credentials)).catch(() => {});
     const open = streams.current;
     return () => open.forEach((es) => es.close());
@@ -72,15 +72,15 @@ export default function HostsProject({ project, onProject }: any) {
   // Re-read saved data (no host contact) after an action or when the user asks for it.
   const loadHost = useCallback(async (name: any) => {
     api.clearInstallCache(project.id, name);
-    try { const r = await api.hostInstallations(project.id, name); setHostInfo((h) => ({ ...h, [name]: r })); } catch (e) { setHostInfo((h) => ({ ...h, [name]: { reachable: false, error: e.message, installations: [], loading: false } })); }
+    try { const r = await api.hostInstallations(project.id, name); setHostInfo((h) => ({ ...h, [name]: r })); } catch (e) { setHostInfo((h) => ({ ...h, [name]: { reachable: false, error: (e instanceof Error ? e.message : String(e)), installations: [], loading: false } })); }
   }, [project.id]);
   const loadAll = useCallback(() => pool(project.vms.map((v: any) => v.name), 6, loadHost), [project.vms, loadHost]);
 
   const filtered = useMemo(() => vms.filter((v: any) => !query.trim() || `${v.name} ${v.ip}`.toLowerCase().includes(query.toLowerCase())), [vms, query]);
   const catalogById = useMemo(() => Object.fromEntries(catalog.software.map((s) => [s.id, s])), [catalog]);
   const selectedVms = vms.filter((v: any) => selected.has(v.name));
-  const osSet = new Set(selectedVms.map((v: any) => v.os || 'linux'));
-  const selOs = osSet.size === 1 ? [...osSet][0] : null;
+  const osSet = new Set<string>(selectedVms.map((v: any) => v.os || 'linux'));
+  const selOs = osSet.size === 1 ? ([...osSet][0] ?? null) : null;
   const available = selOs ? catalog.software.filter((s) => !s.special && s.os.includes(selOs)) : [];
   const entry = catalogById[software];
 
@@ -95,7 +95,7 @@ export default function HostsProject({ project, onProject }: any) {
   });
 
   function stream(name: any, sw: any, action: any) {
-    return new Promise((resolve) => {
+    return new Promise<void>((resolve) => {
       const es = streamInstall(`/projects/${project.id}/vms/${encodeURIComponent(name)}/installations/${sw}/${action}`, {
         onLog: (line: any) => patchRun(name, sw, (r: any) => ({ ...r, lines: [...r.lines.slice(-600), line] })),
         onStep: (m: any) => patchRun(name, sw, (r: any) => ({ ...r, lines: [...r.lines, `» ${m}`] })),
@@ -115,7 +115,7 @@ export default function HostsProject({ project, onProject }: any) {
     await pool(targets, 3, async (name: any) => {
       patchRun(name, software, (r: any) => ({ ...r, state: 'preparing' }));
       try { await api.prepareInstall(project.id, name, software, values); } catch (err) {
-        patchRun(name, software, (r: any) => ({ ...r, state: 'failed', finished: true, message: [err.message, ...(err.details || [])].join(' — '), lines: [`ERROR: ${[err.message, ...(err.details || [])].join(' — ')}`] }));
+        patchRun(name, software, (r: any) => ({ ...r, state: 'failed', finished: true, message: [(err instanceof Error ? err.message : String(err)), ...(((err as { details?: any }).details) || [])].join(' — '), lines: [`ERROR: ${[(err instanceof Error ? err.message : String(err)), ...(((err as { details?: any }).details) || [])].join(' — ')}`] }));
         return;
       }
       await stream(name, software, 'run');
@@ -141,7 +141,7 @@ export default function HostsProject({ project, onProject }: any) {
       const changes = (meta.portsChanged || []).map((c: any) => `${c.label}: ${c.from} → ${c.to}`).join(', ');
       if (changes) patchRun(name, sw, (r: any) => ({ ...r, lines: [...r.lines, `» Using your port choice — ${changes}`] }));
     } catch (err) {
-      const message = [err.message, ...(err.details || [])].join(' — ');
+      const message = [(err instanceof Error ? err.message : String(err)), ...(((err as { details?: any }).details) || [])].join(' — ');
       patchRun(name, sw, (r: any) => ({ ...r, state: 'failed', finished: true, message, lines: [...r.lines, `ERROR: ${message}`] }));
       return;
     }
@@ -164,7 +164,7 @@ export default function HostsProject({ project, onProject }: any) {
         lines: [...r.lines, cleared ? `» You chose to keep the port — stopped ${cleared}` : '» You chose to keep the port; it was already free'],
       }));
     } catch (err) {
-      const message = [err.message, ...(err.details || [])].join(' — ');
+      const message = [(err instanceof Error ? err.message : String(err)), ...(((err as { details?: any }).details) || [])].join(' — ');
       patchRun(name, sw, (r: any) => ({ ...r, state: 'failed', finished: true, message, lines: [...r.lines, `ERROR: ${message}`] }));
       return;
     }
@@ -183,7 +183,7 @@ export default function HostsProject({ project, onProject }: any) {
       await api.ackManualAction(project.id, name, sw);
       patchRun(name, sw, (r: any) => ({ ...r, lines: [...r.lines, '» External change confirmed by user; KubeForge will verify automatically'] }));
     } catch (err) {
-      const message = [err.message, ...(err.details || [])].join(' — ');
+      const message = [(err instanceof Error ? err.message : String(err)), ...(((err as { details?: any }).details) || [])].join(' — ');
       patchRun(name, sw, (r: any) => ({ ...r, state: 'failed', finished: true, message, lines: [...r.lines, `ERROR: ${message}`] }));
       return;
     }
@@ -205,7 +205,7 @@ export default function HostsProject({ project, onProject }: any) {
 
   // Connection checks start from the step button. Ticked hosts are checked when
   // there is a selection, otherwise every host in the project is checked.
-  function checkConnections(names = null) {
+  function checkConnections(names: string[] | null = null) {
     if (connectionBusy) return;
     const only = names && names.length ? names : null;
     const targets = only || vms.map((v: any) => v.name);
@@ -213,7 +213,7 @@ export default function HostsProject({ project, onProject }: any) {
 
     if (connectionStream.current) {
       connectionStream.current.close();
-      streams.current.delete(connectionStream.current);
+      streams.current.delete(connectionStream.current as EventSource);
       connectionStream.current = null;
     }
     setError('');
@@ -223,7 +223,7 @@ export default function HostsProject({ project, onProject }: any) {
     const es = streamAction(project.id, 'connection/check', {
       onLog: (entry: any) => setConnectionLog((prev) => [...prev.slice(-300), entry]),
       onDone: (updated: any) => {
-        streams.current.delete(connectionStream.current);
+        streams.current.delete(connectionStream.current as EventSource);
         connectionStream.current = null;
         // The stream result includes the newly saved, project-scoped host snapshot.
         setHostInfo(Object.fromEntries(Object.entries(updated.hostStatus || {}).map(([name, row]) => [name, row])));
@@ -231,7 +231,7 @@ export default function HostsProject({ project, onProject }: any) {
         setConnectionBusy('');
       },
       onError: (message: any) => {
-        streams.current.delete(connectionStream.current);
+        streams.current.delete(connectionStream.current as EventSource);
         connectionStream.current = null;
         setError(message);
         setConnectionBusy('');
@@ -246,7 +246,7 @@ export default function HostsProject({ project, onProject }: any) {
     if (stepBusy) return;
     if (stepStream.current) {
       stepStream.current.close();
-      streams.current.delete(stepStream.current);
+      streams.current.delete(stepStream.current as EventSource);
       stepStream.current = null;
     }
     setError('');
@@ -255,13 +255,13 @@ export default function HostsProject({ project, onProject }: any) {
     const es = streamAction(project.id, path, {
       onLog: () => {},
       onDone: (updated: any) => {
-        streams.current.delete(stepStream.current);
+        streams.current.delete(stepStream.current as EventSource);
         stepStream.current = null;
         onProject(updated);
         setStepBusy('');
       },
       onError: (message: any) => {
-        streams.current.delete(stepStream.current);
+        streams.current.delete(stepStream.current as EventSource);
         stepStream.current = null;
         setError(message);
         setStepBusy('');
@@ -292,7 +292,7 @@ export default function HostsProject({ project, onProject }: any) {
 
   const editingVm = editingHost && vms.find((v: any) => v.name === editingHost);
   const drawerVm = drawer && vms.find((v: any) => v.name === drawer);
-  const connectionEntries = Object.entries(project.connection || {});
+  const connectionEntries = Object.entries((project.connection || {}) as Record<string, { result?: string; reason?: string; checkedAt?: string }>);
   const connectedCount = connectionEntries.filter(([, c]) => c.result === 'Connected').length;
   const hasConnection = connectionEntries.length > 0;
   const anyConnectionFailed = connectionEntries.some(([, c]) => c.result !== 'Connected');
@@ -482,7 +482,7 @@ export default function HostsProject({ project, onProject }: any) {
                     const [n, sw] = key.split('::');
                     const active = logHost && logHost.host === n && logHost.software === sw;
                     return (
-                      <button key={key} onClick={() => setLogHost({ host: n, software: sw })} className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs ${active ? 'bg-mocha-600 text-white' : 'bg-platinum-100 text-mocha-800 hover:bg-lavender-100'}`}>
+                      <button key={key} onClick={() => setLogHost({ host: n ?? '', software: sw ?? '' })} className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs ${active ? 'bg-mocha-600 text-white' : 'bg-platinum-100 text-mocha-800 hover:bg-lavender-100'}`}>
                         {!r.finished && <Spinner size={10} />} {n} · {sw} <span className="opacity-80">{r.state.replace(/_/g, ' ')}</span>
                       </button>
                     );

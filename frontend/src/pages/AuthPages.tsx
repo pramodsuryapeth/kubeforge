@@ -58,12 +58,12 @@ export function Login() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(true);
-  useEffect(() => { api.authConfig().then((c) => setOpen(c.registrationOpen)).catch(() => {}); }, []);
+  useEffect(() => { api.authConfig().then((c: any) => setOpen(Boolean(c && c.registrationOpen))).catch(() => {}); }, []);
 
   async function submit(e: any) {
     e.preventDefault();
     setBusy(true); setError('');
-    try { await login(form.email, form.password); navigate('/', { replace: true }); } catch (err) { setError(err.message); } finally { setBusy(false); }
+    try { await login(form.email, form.password); navigate('/', { replace: true }); } catch (err) { setError((err instanceof Error ? err.message : String(err))); } finally { setBusy(false); }
   }
 
   return (
@@ -91,7 +91,7 @@ export function Register() {
     e.preventDefault();
     if (form.password !== form.confirm) { setError('The two passwords do not match'); return; }
     setBusy(true); setError('');
-    try { await register(form.name, form.email, form.password); navigate('/', { replace: true }); } catch (err) { setError([err.message, ...(err.details || [])].join(' — ')); } finally { setBusy(false); }
+    try { await register(form.name, form.email, form.password); navigate('/', { replace: true }); } catch (err) { setError([(err instanceof Error ? err.message : String(err)), ...(((err as { details?: any }).details) || [])].join(' — ')); } finally { setBusy(false); }
   }
   const set = (k: any) => (e: any) => setForm({ ...form, [k]: e.target.value });
 

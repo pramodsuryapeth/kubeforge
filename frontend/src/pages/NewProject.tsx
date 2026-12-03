@@ -10,11 +10,11 @@ import { AI_MODELS, KERBEROS_HOST_ROLES } from '../config/options.js';
 export default function NewProject() {
   const [searchParams] = useSearchParams();
   const requestedType = searchParams.get('type');
-  const [type, setType] = useState(TYPE_META[requestedType] ? requestedType : null);
+  const [type, setType] = useState<string | null>((TYPE_META as Record<string, unknown>)[requestedType ?? ''] ? requestedType : null);
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [aiModel, setAiModel] = useState(AI_MODELS[0]);
+  const [aiModel, setAiModel] = useState<string>(AI_MODELS[0] ?? '');
   const [hosts, setHosts] = useState([]);
   const [credentialOptions, setCredentialOptions] = useState([]);
   const [kerberosSetup, setKerberosSetup] = useState({ domain_fqdn: 'corp.example.com', netbios_name: 'CORP', dsrm_password: '', backend_url: '' });
@@ -36,11 +36,11 @@ export default function NewProject() {
     try {
       // Software/Kerberos hosts are entered here, the same way Kubernetes nodes
       // are entered on the Create Project form. They can still be added later.
-      const payload = { type, name, description, aiModel, vms: hosts };
+      const payload: { type: string | null; name: string; description: string; aiModel: string; vms: unknown[]; kerberosSetup?: typeof kerberosSetup } = { type, name, description, aiModel, vms: hosts };
       if (type === 'kerberos') payload.kerberosSetup = kerberosSetup;
       const p = await api.createProject(payload);
       navigate(`/projects/${p.id}`);
-    } catch (err) { setError([err.message, ...(err.details || [])].join(' — ')); } finally { setBusy(false); }
+    } catch (err) { setError([(err instanceof Error ? err.message : String(err)), ...(((err as { details?: any }).details) || [])].join(' — ')); } finally { setBusy(false); }
   }
 
   return (
