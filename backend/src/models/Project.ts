@@ -58,6 +58,9 @@ const ProjectSchema = new mongoose.Schema(
     // 'Draft' -> 'Connected' -> 'Discovered' -> 'Setting Up' -> 'Awaiting Approval' -> 'Ready' | 'Failed'
     status: { type: String, default: 'Draft' },
 
+    // Per-project durable run lock. One queued/running Job per project.
+    activeJob: { type: String, default: null },
+
     // Live/derived state — Mixed because shapes come from the discovery/AI/provisioning
     // engines rather than being modeled field-by-field here.
     connection: { type: mongoose.Schema.Types.Mixed, default: {} },
