@@ -10,6 +10,7 @@ import authRouter from './src/routes/auth.ts';
 import kerberosPublicRouter from './src/routes/kerberosPublic.ts';
 import knowledgeRouter from './src/routes/knowledge.ts';
 import jobsRouter from './src/routes/jobs.ts';
+import { recoverDurableJobs } from './src/services/jobQueue.ts';
 import auditRouter from './src/routes/audit.ts';
 import mod_1 from './src/middleware/auth.ts';
 import { auditMiddleware, readOnlySafeWrites } from './src/middleware/audit.ts';
@@ -58,6 +59,8 @@ const PORT = process.env.PORT || 5000;
 
 connectDB()
   .then(() => {
+    // Do not mark in-flight work done after restart; mark resumable + release locks.
+    void recoverDurableJobs().catch((err) => console.error('Could not recover durable jobs', err));
     app.listen(PORT, () => {
       console.log(`KubeForge backend listening on http://localhost:${PORT}`);
     });
