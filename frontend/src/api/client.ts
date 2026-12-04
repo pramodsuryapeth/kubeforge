@@ -13,8 +13,10 @@ async function request(path: any, options = {}) {
 
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(body.error || `Request failed with ${res.status}`);
+    const err: any = new Error(body.error || `Request failed with ${res.status}`);
     err.details = body.details; // validation messages from the install forms
+    err.code = body.code; // machine-readable auth outcomes (e.g. LINK_REQUIRED)
+    err.email = body.email;
     throw err;
   }
   return body;
@@ -105,6 +107,8 @@ export const api = {
   me: () => request('/auth/me'),
   login: (email: any, password: any) => request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   register: (name: any, email: any, password: any) => request('/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password }) }),
+  // `credential` is the ID token issued by Google Identity Services. The backend verifies it.
+  googleSignIn: (credential: any, password?: any) => request('/auth/google', { method: 'POST', body: JSON.stringify({ credential, password }) }),
   logout: () => request('/auth/logout', { method: 'POST' }),
 
   addHosts: (id: any, hosts: any) => request(`/projects/${id}/vms`, { method: 'POST', body: JSON.stringify({ hosts }) }),

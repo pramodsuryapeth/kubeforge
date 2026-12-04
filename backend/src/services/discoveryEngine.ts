@@ -3,6 +3,14 @@ import mod_35 from './cryptoVault.ts';
 import type { AppError } from '../types.ts';
 const { getCredential } = mod_35;
 
+interface DiscoveryLogEntry {
+  time: string;
+  host: string;
+  command: string;
+  output: string;
+  stage: string;
+}
+
 const COMMANDS = {
   os: "cat /etc/os-release | grep PRETTY_NAME | cut -d'\"' -f2",
   kernel: 'uname -r',

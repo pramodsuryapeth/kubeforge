@@ -7,7 +7,7 @@ import drivers from './drivers.ts';
 import detailCache from './detailCache.ts';
 import portHolders from './portHolders.ts';
 import harness from '../services/repairHarness.ts';
-const { derivePassphrase, encrypt, decrypt } = mod_9;
+const { derivePassphrase, encryptCbc, decrypt } = mod_9;
 const MAX_FIX_ATTEMPTS = 3;
 const running = new Set();
 
@@ -141,8 +141,8 @@ async function prepare(project: any, vmName: any, id: any, rawValues: any, note 
     await driver.putFile(r, id, `script/${scriptName}`, script, '0700');
     await driver.putFile(r, id, driver.runnerName, driver.runner(id, entry, built), '0700');
     for (const f of built.files) await driver.putAbs(r, f.path, f.content, f.mode || '0644');
-    await driver.putFile(r, id, 'config/worker-config.json.enc', encrypt(JSON.stringify(built.config, null, 2), pass), '0600');
-    await driver.putFile(r, id, 'config/values.json.enc', encrypt(JSON.stringify(values), pass), '0600');
+    await driver.putFile(r, id, 'config/worker-config.json.enc', encryptCbc(JSON.stringify(built.config, null, 2), pass), '0600');
+    await driver.putFile(r, id, 'config/values.json.enc', encryptCbc(JSON.stringify(values), pass), '0600');
     await writeManualWorkerConfig(r, id, vm, driver, built);
 
     const meta = {

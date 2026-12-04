@@ -1,5 +1,5 @@
 # KubeForge AI service (FastAPI). Build context: ./ai-service
-FROM python:3.15-slim
+FROM python:3.13.18-slim-trixie
 WORKDIR /srv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OUTCOMES_PATH=/data/outcomes.json CASES_PATH=/data/cases.json
 COPY requirements.txt .

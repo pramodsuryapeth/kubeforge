@@ -144,6 +144,8 @@ router.post('/dynamic/:id/reject', async (req, res, next) => {
 // POST /api/knowledge/dynamic/:id/outcome — demote a repeatedly failing entry
 router.post('/dynamic/:id/outcome', async (req, res, next) => {
   try {
+    // Only privileged roles may demote/promote a global approved entry.
+    if (!canPropose(req)) { res.status(403).json({ error: 'This account cannot record dynamic-knowledge outcomes' }); return; }
     const success = Boolean(req.body && req.body.success);
     const data = await reportDynamicOutcome(req.params.id, success);
     if (!data) return res.status(502).json({ error: 'KubeForge AI could not record that outcome' });

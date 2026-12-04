@@ -16,7 +16,8 @@
     "test:install": "node --experimental-strip-types test/e2e-install.cts",
     "test:windows": "node --experimental-strip-types test/e2e-windows.cts",
     "test:linux-scripts": "node --experimental-strip-types --test test/linux-uninstall.test.cts",
-    "test:auth": "node --experimental-strip-types --experimental-test-module-mocks test/e2e-auth.cts && node --experimental-strip-types --experimental-test-module-mocks --test test/auth-jwt.test.cts",
+    "test:auth": "node --experimental-strip-types --experimental-test-module-mocks test/e2e-auth.cts && node --experimental-strip-types --experimental-test-module-mocks test/e2e-google-auth.cts && node --experimental-strip-types --experimental-test-module-mocks --test test/auth-jwt.test.cts",
+    "test:google-auth": "node --experimental-strip-types --experimental-test-module-mocks test/e2e-google-auth.cts",
     "test:jwt": "node --experimental-strip-types --test test/auth-jwt.test.cts",
     "test:ai-engine": "node --experimental-strip-types --test test/ai-engine.test.cts",
     "test:harness": "node --experimental-strip-types --experimental-test-module-mocks --test test/repair-harness.test.mts test/manual-playbooks.test.cts test/port-holders.test.cts test/dynamic-knowledge.test.cts",
@@ -30,7 +31,7 @@
     "test:unit": "node --experimental-strip-types --experimental-test-module-mocks --test test/*.test.cts test/*.test.mts",
     "test:coverage": "node --experimental-strip-types scripts/check-coverage-floors.mts",
     "test:ai-benchmark": "cd ../ai-service && python3 scripts/benchmark_latency.py",
-    "test:integration:ci": "node --experimental-strip-types --experimental-test-module-mocks test/e2e-auth.cts && node --experimental-strip-types --experimental-test-module-mocks test/e2e-projects.cts && node --experimental-strip-types --experimental-test-module-mocks test/e2e-kerberos-steps.cts && node --experimental-strip-types --experimental-test-module-mocks test/e2e-routes.cts",
+    "test:integration:ci": "node --experimental-strip-types --experimental-test-module-mocks test/e2e-auth.cts && node --experimental-strip-types --experimental-test-module-mocks test/e2e-google-auth.cts && node --experimental-strip-types --experimental-test-module-mocks test/e2e-projects.cts && node --experimental-strip-types --experimental-test-module-mocks test/e2e-kerberos-steps.cts && node --experimental-strip-types --experimental-test-module-mocks test/e2e-routes.cts",
     "test:live:ai": "node --experimental-strip-types test/e2e-install.cts",
     "test:live:windows": "node --experimental-strip-types test/e2e-windows.cts",
     "test:live:sandbox": "node --experimental-strip-types --experimental-test-module-mocks test/ui-sandbox.cts",
@@ -45,10 +46,11 @@
     "cors": "^2.8.5",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "google-auth-library": "^11.3.4",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1",
     "ssh2": "^1.15.0",
-    "winrm-client": "0.0.12"
+    "winrm-client": "file:vendor/winrm-client"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
@@ -57,7 +59,10 @@
     "@types/node": "^26.6.11",
     "@types/ssh2": "^1.15.6",
     "c8": "^12.0.0",
-    "typescript": "^7.0.2"
+    "typescript": "^5.9.3"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "fast-xml-parser": "^5.12.1"
+  }
 }

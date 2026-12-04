@@ -16,9 +16,10 @@ export function AuthProvider({ children }: any) {
 
   const login = useCallback(async (email: any, password: any) => { const d = await api.login(email, password); setUser(d.user); }, []);
   const register = useCallback(async (name: any, email: any, password: any) => { const d = await api.register(name, email, password); setUser(d.user); }, []);
+  const googleSignIn = useCallback(async (credential: any, password?: any) => { const d = await api.googleSignIn(credential, password); setUser(d.user); }, []);
   const logout = useCallback(async () => { try { await api.logout(); } finally { setUser(null); } }, []);
 
-  const value = useMemo(() => ({ user, login, register, logout }), [user, login, register, logout]);
+  const value = useMemo(() => ({ user, login, register, googleSignIn, logout }), [user, login, register, googleSignIn, logout]);
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 

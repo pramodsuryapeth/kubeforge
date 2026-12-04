@@ -137,6 +137,52 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY`, a separate `JWT_SECRET` and, for
 5. Start the setup or install action and watch the live output.
 6. Review the result in the host rows, project panels and host drawer.
 
+### Sign in with Google (official Google Identity Services)
+
+KubeForge uses Google's official [Google Identity Services](https://developers.google.com/identity/gsi/web/guides/overview)
+button and verifies the returned ID token on the backend with Google's
+[official Node.js auth library](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
+No client secret, access token or Google API data access is needed — the only
+scopes are the default `openid`, `email` and `profile` used to identify the user.
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/) and create or select a project.
+2. Configure the **OAuth consent screen** (Google Auth Platform → Branding):
+   application name, support email, authorized domains, home page and privacy
+   policy links. On **Data Access**, keep only the default `openid`, `email` and
+   `profile` scopes; do not add sensitive scopes. Add your own account as a
+   **test user** while the app is in *Testing*.
+3. Open **Clients** (or APIs & Services → Credentials) → **Create client** →
+   **Web application**. Under **Authorized JavaScript origins**, add every
+   origin the UI is served from, e.g. `http://localhost:8080`, plus
+   `http://localhost:5173` for local Vite development and your HTTPS domain
+   in production. No redirect URI is required for the JavaScript callback flow.
+4. Copy the client ID (it looks like `1234567890-abc123.apps.googleusercontent.com`) into `.env`:
+   ```bash
+   GOOGLE_CLIENT_ID=1234567890-abc123.apps.googleusercontent.com
+   ```
+   Optionally restrict access to one or more Workspace domains:
+   ```bash
+   GOOGLE_ALLOWED_HD=example.com,another.example.com
+   ```
+5. Restart (`docker compose up -d --build`). The **Sign in with Google** button
+   appears on the login and registration pages only when `GOOGLE_CLIENT_ID` is set.
+
+How account matching works: the immutable Google `sub` claim identifies returning
+users. A brand-new Google Account gets a KubeForge account with no password —
+but only when Google is authoritative for the email (`@gmail.com`, or a verified
+Google Workspace account with `hd`), matching Google's guidance. A third-party
+email address can't squat a KubeForge account. If the email already belongs to a
+local password account, the user must enter that account's password **once** to
+link it — email alone is never trusted for linking. `GOOGLE_ALLOWED_HD` checks
+the `hd` claim for Workspace accounts; personal Gmail accounts have no `hd` and
+are rejected when this is set. `ALLOW_REGISTRATION=false` still blocks creating
+new accounts via Google.
+
+The nginx config already allows the GIS script, frames, fonts and styles
+through the Content Security Policy and sets `Cross-Origin-Opener-Policy:
+same-origin-allow-popups` so the Google popup works. If you serve KubeForge
+behind another proxy, copy those settings.
+
 ---
 
 ## Configuration
@@ -148,7 +194,9 @@ Set `MONGODB_URI`, `CREDENTIAL_ENCRYPTION_KEY`, a separate `JWT_SECRET` and, for
 | `MONGODB_URI` | MongoDB connection string (Compose supplies its own). |
 | `PUBLIC_BASE_URL` | HTTPS origin reachable from hosts for Kerberos callbacks. No trailing slash. |
 | `KUBEFORGE_PORT` | Published web port for Compose (default `8080`). |
-| `ALLOW_REGISTRATION` | Set `false` to close sign-ups. |
+| `ALLOW_REGISTRATION` | Set `false` to close sign-ups. Existing accounts can still sign in with Google and link their account, but Google cannot create new KubeForge accounts. |
+| `GOOGLE_CLIENT_ID` | Optional OAuth Web application client ID that enables the official Sign in with Google button. Public value; no client secret needed. |
+| `GOOGLE_ALLOWED_HD` | Optional comma-separated Google Workspace domains (`hd` claim) allowed to sign in. |
 | `COOKIE_SECURE`, `SESSION_HOURS` | Cookie security and session lifetime. |
 | `LOCAL_MODEL_ENABLED`, `LOCAL_MODEL`, `LOCAL_MODEL_TIMEOUT` | Optional local Ollama-compatible planner. |
 | `DYNAMIC_INVESTIGATION_ENABLED`, `DYNAMIC_APPLY_ENABLED` | Let the local SLM write read-only probes and evidence-adaptive fix commands (both gated). Set `false` for retrieval-only planning. |

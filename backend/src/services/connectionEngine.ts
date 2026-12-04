@@ -44,12 +44,12 @@ async function checkConnection(vm: any, onLog: any) {
  * Unknown names are ignored so a stale selection never aborts the whole check. Hosts are checked
  * with bounded parallelism; a slow/unreachable machine no longer blocks every other host.
  */
-async function checkConnectionForProject(project: any, onLog: any, names = null) {
+async function checkConnectionForProject(project: any, onLog: any, names: string[] | null = null) {
   const requested = Array.isArray(names) ? names : null;
   const vms = requested && requested.length
     ? (project.vms || []).filter((vm: any) => requested.includes(vm.name))
     : (project.vms || []);
-  const results = {};
+  const results: Record<string, Awaited<ReturnType<typeof checkConnection>>> = {};
   const limit = Number(process.env.KF_CONNECTION_PARALLEL || 6);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(limit, vms.length) }, async () => {

@@ -8,7 +8,7 @@ import installer from './installer.ts';
 import hostStatus from './hostStatus.ts';
 import drivers from './drivers.ts';
 import catalog from './catalog.ts';
-const { derivePassphrase, encrypt, decrypt } = mod_10;
+const { derivePassphrase, encrypt, encryptCbc, decrypt } = mod_10;
 const { withVm } = mod_11;
 const { getCredential } = mod_12;
 const WORKER_DEST = '/opt/kubeforge/kerberos/config/worker-config.enc';
@@ -96,7 +96,7 @@ function configResponse(project: any) {
   const k = project.kerberos;
   const dsrm = decrypt(Buffer.from(k.dsrm, 'base64'), derivePassphrase(`kerberos-dsrm:${project.id}`));
   const dcCred = k.dc && k.dc.ip;
-  const pkg = encrypt(JSON.stringify({ domain_fqdn: k.domain_fqdn, netbios_name: k.netbios_name, dc_ip: dcCred || null, issued_at: new Date().toISOString() }), derivePassphrase(`kerberos-package:${project.id}`));
+  const pkg = encryptCbc(JSON.stringify({ domain_fqdn: k.domain_fqdn, netbios_name: k.netbios_name, dc_ip: dcCred || null, issued_at: new Date().toISOString() }), derivePassphrase(`kerberos-package:${project.id}`));
   return {
     domain_fqdn: k.domain_fqdn,
     netbios_name: k.netbios_name,

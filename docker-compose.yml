@@ -5,7 +5,7 @@
 # Only the web port is published. MongoDB, the backend and the AI service stay on the private compose network.
 services:
   mongo:
-    image: mongo:7
+    image: mongo:7.0.48
     restart: unless-stopped
     volumes:
       - mongo-data:/data/db
@@ -17,7 +17,7 @@ services:
 
   # Optional local model. It runs on the private compose network; no cloud API is used.
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.21
     restart: unless-stopped
     environment:
       OLLAMA_HOST: 0.0.0.0
@@ -32,7 +32,7 @@ services:
   # Pulls the configured small model once. Without it the AI service falls back
   # to deterministic retrieval automatically.
   ollama-init:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.21
     restart: "no"
     depends_on:
       ollama:
@@ -82,7 +82,7 @@ services:
   # Clones a pinned Kubespray release into a named volume that the backend
   # mounts at /kubespray. Re-runs are idempotent.
   kubespray-init:
-    image: python:3.11-alpine
+    image: python:3.13.18-alpine3.24
     restart: "no"
     environment:
       KUBESPRAY_VERSION: ${KUBESPRAY_VERSION:-v2.26.0}
@@ -116,6 +116,9 @@ services:
       CREDENTIAL_ENCRYPTION_KEY: "${CREDENTIAL_ENCRYPTION_KEY:?Set CREDENTIAL_ENCRYPTION_KEY in .env (run: openssl rand -hex 32)}"
       JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env (separate random value, e.g. openssl rand -base64 48)}"
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      # Optional Sign in with Google: OAuth 2.0 Web application client ID (public).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_ALLOWED_HD: ${GOOGLE_ALLOWED_HD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}      # set true when you serve the UI over HTTPS
       SESSION_HOURS: ${SESSION_HOURS:-12}
       # how the Kerberos domain controller reaches this app, e.g. http://192.168.1.20:8080 (requests go through the web container)

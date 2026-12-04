@@ -123,7 +123,7 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
       throw err;
     }
 
-    const data = await res.json();
+    const data: any = await res.json();
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('AI service returned an invalid response');
 
     const confidence = Number(data.confidence);
@@ -182,7 +182,7 @@ async function request(path: any, { method = 'GET', body } = {}) {
       const text = await res.text().catch(() => '');
       throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
     }
-    return { ok: true, data: await res.json().catch(() => null) };
+    return { ok: true, data: await res.json().catch(() => null) as any };
   } catch (err) {
     const reason = err && err.name === 'AbortError'
       ? `timed out after ${timeout}ms`
@@ -253,7 +253,7 @@ async function suggestProbes({
       }),
     });
     if (!res.ok) return [];
-    const data = await res.json();
+    const data: any = await res.json();
     return validProbeCommands(data && data.commands, os === 'windows' ? 'windows' : 'linux', 2);
   } catch (err) {
     // A probe is an enhancement, never a reason to fail a repair.

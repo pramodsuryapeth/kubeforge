@@ -69,7 +69,7 @@ const CNI_MATRIX = {
 };
 
 /** Kubectl label selector used by post-install health verification. */
-const CNI_SELECTORS = {
+const CNI_SELECTORS: Record<string, string> = {
   Calico: 'k8s-app=calico-node',
   Canal: 'k8s-app=calico-node',
   Cilium: 'k8s-app=cilium',
@@ -96,20 +96,20 @@ function cniNamespace(method: any, cni: any) {
   return 'kube-system';
 }
 
-function cniHealthQuery(project = {}) {
-  const selector = CNI_SELECTORS[project.cni];
+function cniHealthQuery(project: any = {}) {
+  const selector = CNI_SELECTORS[project.cni as string];
   if (!selector) return null;
   return `-n ${cniNamespace(project.provisioningMethod, project.cni)} get pods -l ${selector} --no-headers`;
 }
 
 function cniSupport(method: any, cni: any) {
-  const entry = (CNI_MATRIX[method] || {})[cni];
+  const entry = ((CNI_MATRIX as any)[method] || {})[cni];
   if (!entry) return null;
   return { ...entry };
 }
 
-function validateDistribution(project = {}) {
-  const errors = [];
+function validateDistribution(project: any = {}) {
+  const errors: string[] = [];
   if (!PROVISIONING_METHODS.includes(project.provisioningMethod)) {
     errors.push(`Provisioning method must be one of ${PROVISIONING_METHODS.join(', ')}`);
   }
@@ -127,12 +127,12 @@ function validateDistribution(project = {}) {
  * must not become a fake "cluster" VM that has no credential and cannot be
  * repaired; every other method prefers the VM named in the ProvisionError.
  */
-function repairTarget({ method, err = {}, vms = [] } = {}) {
+function repairTarget({ method, err = {}, vms = [] }: any = {}) {
   const usable = (vms || []).filter(Boolean);
-  const fallback = usable.find((v) => v.role === 'Control Plane') || usable[0] || null;
+  const fallback = usable.find((v: any) => v.role === 'Control Plane') || usable[0] || null;
   if (method === 'Kubespray') return fallback;
   const named = err.vm && err.vm.name;
-  return usable.find((v) => v.name === named) || fallback;
+  return usable.find((v: any) => v.name === named) || fallback;
 }
 
 /**
@@ -156,15 +156,15 @@ const VALIDATION_ISSUE_KEYS = {
   'service-networking': 'cluster-service-networking-failed',
 };
 
-function validationIssueKey({ method, cni, key, detail = '' } = {}) {
+function validationIssueKey({ method, cni, key, detail = '' }: any = {}) {
   if (key === 'cni-health') {
     return repairIssueKey({ method, cni, output: detail })
       || 'cluster-cni-not-ready';
   }
-  return VALIDATION_ISSUE_KEYS[key] || 'cluster-validation-failed';
+  return (VALIDATION_ISSUE_KEYS as any)[key] || 'cluster-validation-failed';
 }
 
-function repairIssueKey({ method, cni, output = '', command = '' } = {}) {
+function repairIssueKey({ method, cni, output = '', command = '' }: any = {}) {
   const text = `${command || ''}\n${output || ''}`.toLowerCase();
 
   if (method === 'RKE2') {
@@ -197,7 +197,7 @@ function repairIssueKey({ method, cni, output = '', command = '' } = {}) {
  * UI. A silent fallback is never acceptable: if a CNI is emulated or needs an
  * extra manifest, the user is told which path is running.
  */
-function describeProvisioning(project = {}) {
+function describeProvisioning(project: any = {}) {
   const support = cniSupport(project.provisioningMethod, project.cni);
   if (!support) return `${project.provisioningMethod || 'unknown'} with ${project.cni || 'unknown CNI'}`;
   const label = support.mode === 'builtin' ? support.value : `${support.value} (${support.mode})`;

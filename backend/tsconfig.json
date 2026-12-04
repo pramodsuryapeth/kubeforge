@@ -24,7 +24,6 @@
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true,
-    "baseUrl": ".",
     "useUnknownInCatchVariables": false
   },
   "include": [

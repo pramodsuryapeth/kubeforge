@@ -45,7 +45,7 @@ const instanceSymlink = (i: any, windows = false) => {
   return { enabled: Boolean(source && link), source_path: source, link_path: link };
 };
 const isAbsolutePath = (p: any) => p.startsWith('/') || /^[A-Za-z]:\\/.test(p);
-function symlinkErrors(v: any) {
+function symlinkErrors(v: any, _windows = false) {
   const source = String(v.symlink_source || '').trim();
   const link = String(v.symlink_link || '').trim();
   const errors = [];
@@ -71,7 +71,7 @@ function portErrors(list: any, portKey: any, min: any, label: any) {
   return errs;
 }
 
-const CATALOG = {
+const CATALOG: Record<string, any> = {
   // ------------------------------------------------------------------ Tomcat
   tomcat: {
     label: 'Apache Tomcat',
@@ -209,7 +209,7 @@ const CATALOG = {
     },
     build(v: any) {
       const instances = v.instances.map((i: any) => ({ name: i.name, port: num(i.port), data_directory: i.data_directory || `/var/lib/postgresql/kf-${i.name}` }));
-      const secrets = { KF_PG_APP_PASSWORD: v.db_password };
+      const secrets: Record<string, any> = { KF_PG_APP_PASSWORD: v.db_password };
       if (v.admin_password) secrets.KF_PG_ADMIN_PASSWORD = v.admin_password;
       return {
         config: {
@@ -264,7 +264,7 @@ const CATALOG = {
       return e;
     },
     build(v: any) {
-      const secrets = { KF_MYSQL_APP_PASSWORD: v.app_password };
+      const secrets: Record<string, any> = { KF_MYSQL_APP_PASSWORD: v.app_password };
       if (v.root_password) secrets.KF_MYSQL_ROOT_PASSWORD = v.root_password;
       return {
         config: {
@@ -650,7 +650,7 @@ function get(id: any) {
 /** Applies defaults, trims strings, returns the cleaned values or throws a 400 with details. */
 function normalize(id: any, raw: any, os = 'linux') {
   const entry = resolve(id, os);
-  const values = {};
+  const values: Record<string, any> = {};
   const errors = [];
   for (const f of entry.fields) {
     let val = raw ? raw[f.key] : undefined;
@@ -718,10 +718,11 @@ const PORT_PATH_RE = /^([A-Za-z_][A-Za-z0-9_-]*)\[(\d+)\]\.([A-Za-z_][A-Za-z0-9_
  */
 function portFields(id: any, os = 'linux', values = {}) {
   const entry = resolve(id, os);
-  const out = [];
+  const out: any[] = [];
+  const valuesAny: any = values;
   for (const f of entry.fields) {
     if (f.type === 'instances' && f.portKey) {
-      const rows = Array.isArray(values[f.key]) ? values[f.key] : (Array.isArray(f.default) ? f.default : []);
+      const rows = Array.isArray((values as any)[f.key]) ? (values as any)[f.key] : (Array.isArray(f.default) ? f.default : []);
       rows.forEach((row: any, i: any) => out.push({
         key: `${f.key}[${i}].${f.portKey}`,
         label: `${row?.name || `${f.label || 'Instance'} ${i + 1}`} · ${f.portLabel || 'Port'}`,
@@ -731,7 +732,7 @@ function portFields(id: any, os = 'linux', values = {}) {
       }));
     } else if (f.type === 'number' && /port/i.test(f.key)) {
       out.push({
-        key: f.key, label: f.label, value: values[f.key] === undefined ? f.default : values[f.key],
+        key: f.key, label: f.label, value: (values as any)[f.key] === undefined ? f.default : (values as any)[f.key],
         min: f.min === undefined ? 1 : f.min,
         max: f.max === undefined ? 65535 : f.max,
       });
@@ -749,8 +750,8 @@ function applyPortValues(id: any, os: any, values: any, ports: any) {
   if (unknown.length) {
     const e = new Error(`Unknown port field(s): ${unknown.join(', ')}`); e.status = 400; throw e;
   }
-  const next = JSON.parse(JSON.stringify(values || {}));
-  const changed = [];
+  const next: any = JSON.parse(JSON.stringify(values || {}));
+  const changed: any[] = [];
   for (const f of fields) {
     if (!Object.prototype.hasOwnProperty.call(supplied, f.key)) continue;
     const port = num(supplied[f.key]);
@@ -758,14 +759,14 @@ function applyPortValues(id: any, os: any, values: any, ports: any) {
       const e = new Error(`${f.label} must be a whole number between ${f.min} and ${f.max}`); e.status = 400; throw e;
     }
     const match = PORT_PATH_RE.exec(f.key);
-    const from = match ? next[match[1]]?.[Number(match[2])]?.[match[3]] : next[f.key];
+    const from = match ? next[match[1] || '']?.[Number(match[2])]?.[match[3] || ''] : next[f.key];
     if (num(from) === port) continue;
     if (match) {
-      const [, group, index, key] = match;
-      if (!Array.isArray(next[group]) || !next[group][Number(index)]) {
+      const group = match[1] || ''; const index = Number(match[2]); const key = match[3] || '';
+      if (!Array.isArray(next[group]) || !next[group][index]) {
         const e = new Error(`Saved settings no longer contain ${f.label}`); e.status = 400; throw e;
       }
-      next[group][Number(index)][key] = port;
+      next[group][index][key] = port;
     } else {
       next[f.key] = port;
     }
@@ -790,11 +791,11 @@ const UNINSTALL_SCRIPTS = {
   },
 };
 
-const canUninstall = (id: any, os = 'linux') => Boolean((os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux)[id]);
+const canUninstall = (id: any, os = 'linux') => Boolean(((os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux) as any)[id]);
 
 /** The matching uninstaller for a completed install, or a 400 when no script exists for that OS. */
 function uninstallScript(id: any, os = 'linux') {
-  const script = (os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux)[id];
+  const script = ((os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux) as any)[id];
   if (!script) { const e = new Error(`No uninstall script is available for "${id}" on ${os === 'windows' ? 'Windows' : 'Linux'}`); e.status = 400; throw e; }
   return script;
 }

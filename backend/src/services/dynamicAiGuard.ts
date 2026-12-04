@@ -118,8 +118,8 @@ function allowedPath(path: any) {
 }
 
 /** Rejects model JSON with fields outside the published contract. */
-function validateModelShape(value: any, kind: any) {
-  const expected = EXPECTED_FIELDS[kind];
+function validateModelShape(value: any, kind: string) {
+  const expected = EXPECTED_FIELDS[kind as keyof typeof EXPECTED_FIELDS];
   if (!expected || !value || typeof value !== 'object' || Array.isArray(value)) return false;
   return Object.keys(value).every((key) => expected.has(key));
 }
