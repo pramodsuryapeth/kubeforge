@@ -28,3 +28,8 @@ kubespray/
 # Logs and OS noise
 *.log
 .DS_Store
+.vercel
+
+# Generated test coverage output
+backend/coverage/
+coverage/
