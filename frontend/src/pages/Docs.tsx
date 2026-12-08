@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, ArrowUp, BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight,
+  AlertTriangle, ArrowRight, ArrowUp, BookOpen, Building2, Check, CheckCircle2, ChevronLeft, ChevronRight,
   CircleHelp, Clock, Copy, Download, ExternalLink, FileText, Home, KeyRound,
-  Layers, ListChecks, LockKeyhole, Monitor, Printer, RefreshCw, Search, Server,
-  ShieldCheck, Sparkles, Terminal, Trash2, Wrench, X,
+  Layers, ListChecks, LockKeyhole, LogIn, Monitor, Printer, RefreshCw, Search, Server,
+  Settings as SettingsIcon, ShieldCheck, Sparkles, Terminal, Trash2, Users, Wrench, X,
 } from 'lucide-react';
 
 /** Screenshots are copied byte-for-byte from the root "doc refrence images" folder. */
@@ -16,7 +17,10 @@ const SECTIONS = [
   { id: 'concepts', label: 'Core concepts', icon: Layers, keywords: 'workspace project host credential connection snapshot discovery setup ai repair activity log' },
   { id: 'quick-start', label: 'Quick start', icon: Sparkles, keywords: 'first project account sign up setup verify' },
   { id: 'tour', label: 'Product tour', icon: Monitor, keywords: 'real screenshots workspace vault project pages' },
-  { id: 'workspace', label: 'Workspace tour', icon: ListChecks, keywords: 'sidebar header help button navigation menu full screen' },
+  { id: 'workspace', label: 'Workspace tour', icon: ListChecks, keywords: 'sidebar header help button navigation menu full screen organization team ai settings' },
+  { id: 'account', label: 'Account and sign-in', icon: LogIn, keywords: 'register login sign in google account password session logout personal company invitation workspace' },
+  { id: 'organization', label: 'Organizations', icon: Building2, keywords: 'tenant organization company switch workspace membership admin rename slug isolation' },
+  { id: 'team', label: 'Team and roles', icon: Users, keywords: 'invite invitation email link role viewer operator approver reviewer admin deactivate reactivate revoke resend last admin permissions' },
   { id: 'vault', label: 'Vault credentials', icon: KeyRound, keywords: 'secret password ssh key windows domain edit delete rotate' },
   { id: 'hosts', label: 'Hosts and roles', icon: Server, keywords: 'ssh winrm ip address port credential role control plane worker dc host menu edit delete' },
   { id: 'connection', label: 'Check Connection', icon: CheckCircle2, keywords: 'selected hosts all hosts single host snapshot connected failed install data unavailable' },
@@ -26,6 +30,7 @@ const SECTIONS = [
   { id: 'uninstall', label: 'Uninstall software', icon: Trash2, keywords: 'uninstall remove software delete data host drawer completed install matching uninstaller' },
   { id: 'ai-healing', label: 'AI repair', icon: RefreshCw, keywords: 'kubeforge ai heal vm repair diagnosis low medium risk high approval agent commands solution' },
   { id: 'ai-harness', label: 'AI harness', icon: Sparkles, keywords: 'local ollama model evidence retrieve feedback verified cases safety gate confidence destructive command' },
+  { id: 'ai-settings', label: 'AI settings', icon: SettingsIcon, keywords: 'tenant override platform default mandatory restriction inherit env local model dynamic investigation apply kb reasoning cases admin' },
   { id: 'status', label: 'Status meanings', icon: CheckCircle2, keywords: 'draft connected discovered setting up awaiting approval awaiting reboot ready failed gated buttons' },
   { id: 'operations', label: 'Menus and operations', icon: Wrench, keywords: 'three dot project menu host menu edit delete host rotate credential resume setup' },
   { id: 'recipes', label: 'Common recipes', icon: Sparkles, keywords: 'first kubernetes cluster first kerberos domain install tomcat move host credential' },
@@ -120,7 +125,7 @@ function Step({ number, title, children }: any) {
   );
 }
 
-function Note({ tone = 'info', title, children }: any) {
+function Note({ tone = 'info', title, children }: { tone?: 'info' | 'warn' | 'safe'; title?: ReactNode; children?: ReactNode }) {
   const tones = {
     info: 'border-lavender-300 bg-lavender-50 text-lavender-900',
     warn: 'border-amber-300 bg-amber-50 text-amber-900',
@@ -312,7 +317,7 @@ function DocsFooter({ workspace, newProject, publicView }: any) {
           </div>
         </div>
 
-        <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))]">
+        <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(5,minmax(0,1fr))]">
           <div className="kf-card p-5">
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-mocha-600 text-white"><BookOpen size={18} /></span>
@@ -324,7 +329,7 @@ function DocsFooter({ workspace, newProject, publicView }: any) {
             <p className="mt-4 max-w-sm text-sm leading-7 text-platinum-600">Provisioning, repair, verification and software lifecycle in one workspace. This guide is scoped to the documentation page only.</p>
             <div className="mt-4 flex flex-wrap gap-2">
               {[
-                ['27', 'chapters'],
+                [String(SECTIONS.length), 'chapters'],
                 ['12', 'real screenshots'],
                 ['0', 'generated images'],
                 ['2.2', 'current version'],
@@ -336,9 +341,16 @@ function DocsFooter({ workspace, newProject, publicView }: any) {
           <FooterGroup icon={KeyRound} title="Start here" links={[
             ['Add a credential', '#vault'],
             ['Create your first project', '#quick-start'],
-            ['Hosts and roles', '#hosts'],
+            ['Account and sign-in', '#account'],
+            ['Organizations', '#organization'],
             ['Check Connection', '#connection'],
             ['Uninstall software', '#uninstall'],
+          ]} />
+          <FooterGroup icon={Users} title="Access control" links={[
+            ['Team and roles', '#team'],
+            ['Invite a teammate', '#team'],
+            ['AI settings', '#ai-settings'],
+            ['Status meanings', '#status'],
           ]} />
           <FooterGroup icon={Server} title="Project flows" links={[
             ['Kubernetes projects', '#kubernetes'],
@@ -349,7 +361,6 @@ function DocsFooter({ workspace, newProject, publicView }: any) {
             ['The complete process', '#process'],
           ]} />
           <FooterGroup icon={Wrench} title="Workflows" links={[
-            ['Status meanings', '#status'],
             ['Menus and operations', '#operations'],
             ['Common recipes', '#recipes'],
             ['Install settings', '#settings'],
@@ -407,6 +418,7 @@ function ScreenshotTour() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  if (!shot) return null;
   return (
     <div className="kf-card overflow-hidden">
       <div className="flex flex-wrap items-center gap-1 border-b border-platinum-200 bg-platinum-50 px-3 py-2">
@@ -434,7 +446,7 @@ function ScreenshotTour() {
 }
 
 function Feedback() {
-  const [vote, setVote] = useState(null);
+  const [vote, setVote] = useState<'yes' | 'no' | null>(null);
   return (
     <div className="rounded-2xl border border-platinum-200 bg-white p-5">
       <p className="text-sm font-semibold text-mocha-900">Was this guide helpful?</p>
@@ -454,7 +466,7 @@ export default function Docs({ publicView = false }) {
   const [active, setActive] = useState('overview');
   const [query, setQuery] = useState('');
   const [progress, setProgress] = useState(0);
-  const searchRef = useRef(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     function onScroll() {
@@ -538,15 +550,16 @@ export default function Docs({ publicView = false }) {
                 <a href="/docs/USER_GUIDE.md" download className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/15"><Download size={14} /> Download guide</a>
                 <a href="https://pramodsuryapeth.github.io/kubeforge/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/15"><ExternalLink size={14} /> Live docs</a>
               </div>
-              <p className="mt-4 flex items-center gap-1.5 text-xs text-platinum-300"><Clock size={13} /> Updated for KubeForge 2.2 · approximately 20 minutes to read</p>
+              <p className="mt-4 flex items-center gap-1.5 text-xs text-platinum-300"><Clock size={13} /> Updated for KubeForge 2.2 · approximately 25 minutes to read</p>
             </div>
             <div className="hidden rounded-2xl border border-white/15 bg-white/10 p-5 ring-1 ring-inset ring-white/10 backdrop-blur-sm lg:block">
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lavender-200">At a glance</p>
               <div className="mt-4 space-y-3">
                 {[
                   ['3', 'project types with dedicated step flows'],
-                  ['27', 'guided chapters from first login to uninstall'],
+                  [String(SECTIONS.length), 'guided chapters from first login to uninstall'],
                   ['1', 'encrypted Vault per workspace'],
+                  ['5', 'roles from viewer to tenant admin'],
                   ['0', 'automatic host checks on page open'],
                 ].map(([value, label]) => (
                   <div key={label} className="flex items-start gap-3">
@@ -560,10 +573,13 @@ export default function Docs({ publicView = false }) {
         </section>
 
         <div className="w-full px-4 py-8 sm:px-6 lg:px-8 lg:py-10 xl:px-10">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             <QuickLink icon={KeyRound} title="Add a credential" body="Register an encrypted SSH or WinRM login in Vault." href="#vault" />
             <QuickLink icon={Server} title="Connect a host" body="Add name, IP, OS, port and credential, then check it." href="#hosts" />
+            <QuickLink icon={Users} title="Invite your team" body="Send a secure invitation and assign the right role." href="#team" />
+            <QuickLink icon={Building2} title="Organizations and access" body="Understand tenants, membership and switching workspaces." href="#organization" />
             <QuickLink icon={RefreshCw} title="Understand AI repair" body="See diagnosis, visible commands, auto-apply and approvals." href="#ai-healing" />
+            <QuickLink icon={SettingsIcon} title="Tune AI settings" body="Tenant overrides, platform defaults and mandatory limits." href="#ai-settings" />
             <QuickLink icon={Trash2} title="Uninstall software" body="Remove a completed install from the host drawer." href="#uninstall" />
             <QuickLink icon={AlertTriangle} title="Fix a problem" body="Unreachable hosts, permissions and port conflicts." href="#troubleshooting" />
           </div>
@@ -656,6 +672,8 @@ export default function Docs({ publicView = false }) {
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
                     'You can sign in to the KubeForge workspace.',
+                    'You know which organization is active. Projects, credentials and records belong to that organization.',
+                    'For a team workspace, you are a Tenant Admin or have accepted an invitation with the role you need.',
                     'Every target host has a reachable IP address or DNS name.',
                     'Linux hosts allow SSH on port 22, or your custom port, and the user can run sudo.',
                     'Windows hosts allow WinRM HTTPS on port 5986 and the account has local admin rights.',
@@ -680,8 +698,12 @@ export default function Docs({ publicView = false }) {
                 <DataTable
                   headers={['Term', 'Meaning']}
                   rows={[
-                    ['Workspace', 'Your private area. Projects and Vault credentials are scoped to your account.'],
-                    ['Project', 'One workflow container: Kubernetes, Kerberos or Software.'],
+                    ['Organization (tenant)', 'The top-level workspace. It owns team membership, invitations, tenant AI overrides and an isolation boundary between customers.'],
+                    ['Workspace', 'The active organization you are working in. Your projects and credentials are owned by your account inside that organization. Switch organizations from the Organization page.'],
+                    ['Role', 'Your per-organization permission level: viewer, operator, approver, reviewer or admin.'],
+                    ['Invitation', 'A single-use, seven-day link that adds a person to an organization with a chosen role.'],
+                    ['Platform Owner', 'A deployment-level role for platform AI defaults and mandatory restrictions, separate from a Tenant Admin. The platform audit log and key rotation are also Platform Owner-only.'],
+                    ['Project', 'One workflow container inside an organization: Kubernetes, Kerberos or Software.'],
                     ['Host / VM', 'A machine inside a project with a name, IP, OS, port, role and Vault credential reference.'],
                     ['Vault credential', 'An encrypted SSH or WinRM login. The browser only sees the reference name and username.'],
                     ['Connection snapshot', 'The last Check Connection result saved on the project.'],
@@ -710,10 +732,12 @@ export default function Docs({ publicView = false }) {
                     </thead>
                     <tbody className="divide-y divide-platinum-100">
                       {[
-                        ['Sidebar', 'Switch between Overview, New project and Vault. Use the arrow at the top to collapse or expand it.'],
+                        ['Sidebar', 'Switch between Overview, Organization, Team, New project, Vault and AI settings. Use the arrow at the top to collapse or expand it.'],
                         ['Help & docs button', 'Opens this full-screen guide in a new browser tab. The app sidebar and top bar are hidden on the docs page.'],
                         ['Project cards', 'Open a project to run Check Connection, Discover, setup and software installation from the step flow.'],
                         ['Vault page', 'List, add, edit and delete credentials. Credential secrets are never displayed after saving.'],
+                        ['Organization and Team', 'See your organization, switch workspaces, invite teammates and manage their roles (Tenant Admin only).'],
+                        ['AI settings', 'Read the effective AI configuration; operators can edit tenant overrides and platform owners can set global defaults.'],
                       ].map(([area, purpose]) => (
                         <tr key={area}>
                           <td className="px-4 py-3 font-medium text-mocha-900">{area}</td>
@@ -726,14 +750,120 @@ export default function Docs({ publicView = false }) {
                 <Note tone="info" title="Documentation stays out of your way">
                   The <Code>Help &amp; docs</Code> button opens this guide in a new tab, so you can keep a project open while you follow the steps. There is no Documentation tab in the workspace sidebar; the account menu also has a Documentation item.
                 </Note>
-                <Disclosure title="Accounts and sessions">
-                  Registration is available when the deployment has it enabled. Passwords must be 8–128 characters and are stored as scrypt hashes. Sessions use an HttpOnly, SameSite=Strict cookie and last 12 hours by default. After eight failed logins from the same IP and email within ten minutes, sign-in is throttled. Login messages are deliberately generic.
+              </Section>
+
+              <Section id="account" eyebrow="Getting started" title="Create an account and sign in">
+                <p>
+                  KubeForge has two ways to start. A <b>personal account</b> is the fastest route to a private workspace. A <b>company workspace</b> creates an organization, makes you its first Tenant Admin, and lets you invite the rest of your team. You can also sign in with Google when the deployment has it configured.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="kf-card p-5">
+                    <p className="flex items-center gap-2 text-sm font-semibold text-mocha-900"><LogIn size={15} className="text-lavender-700" /> Personal account</p>
+                    <p className="mt-2 text-sm leading-7 text-platinum-700">Use <Code>Create an account</Code> on the sign-in page. Your projects and Vault credentials stay private to your account. Choose this when you are evaluating KubeForge or working alone.</p>
+                  </div>
+                  <div className="kf-card p-5">
+                    <p className="flex items-center gap-2 text-sm font-semibold text-mocha-900"><Building2 size={15} className="text-lavender-700" /> Company workspace</p>
+                    <p className="mt-2 text-sm leading-7 text-platinum-700">Use <Code>Create a company workspace</Code>. You become the first <b>Tenant Admin</b> of a new organization — not a platform owner. Invite teammates from the Team page afterwards.</p>
+                  </div>
+                </div>
+                <ol className="space-y-5">
+                  <Step number="1" title="Register or sign in">Open the app and choose <Code>Create an account</Code>, <Code>Create a company workspace</Code>, or sign in with an existing email and password.</Step>
+                  <Step number="2" title="Set a password">Passwords must be 8–128 characters. They are stored as scrypt hashes, never in plain text.</Step>
+                  <Step number="3" title="Use Google if offered">When Google sign-in is enabled, the <Code>Sign in with Google</Code> button appears below the form. If your email already has a password account, KubeForge asks for that password once to link Google safely. When Google is not configured, the button appears disabled with a short explanation.</Step>
+                  <Step number="4" title="Sign out when finished">Open the account menu in the top-right corner and choose <Code>Sign out</Code>. The Documentation item lives in the same menu.</Step>
+                </ol>
+                <DataTable
+                  headers={['Situation', 'What happens']}
+                  rows={[
+                    ['Registration is closed', 'The deployment has disabled self-registration. Ask an administrator for an invitation.'],
+                    ['Wrong password', 'The message is deliberately generic. After more than eight failed attempts for the same IP and email within ten minutes, sign-in is throttled.'],
+                    ['Deactivated account', 'Sign-in is refused. A Tenant Admin can reactivate your membership from the Team page.'],
+                    ['Role changed or deactivated', 'Outstanding sessions are revoked, so the next request asks you to sign in again.'],
+                    ['Invitation link', 'Open the emailed link to join an organization. New users create a name and password; existing accounts link with their current password.'],
+                  ]}
+                />
+                <Note tone="info" title="Sessions">
+                  Sessions use an HttpOnly, SameSite=Strict cookie and last 12 hours by default. Every request re-checks the user and tenant membership in MongoDB, so deactivation and role changes take effect immediately rather than at the next login.
+                </Note>
+              </Section>
+
+              <Section id="organization" eyebrow="Workspace" title="Organizations and switching">
+                <p>
+                  An organization — also called a <b>tenant</b> — is the top-level workspace. It defines its members and their roles, the tenant AI configuration, and an isolation boundary between customers. Within an organization, each person’s projects and Vault credentials remain owned by that person; membership does not make another member’s projects visible. Data from one organization is never visible from another.
+                </p>
+                <DataTable
+                  headers={['Area', 'What it shows', 'Who can change it']}
+                  rows={[
+                    ['Organization details', 'Name, slug, status and your role. The member count appears for Tenant Admins.', 'Everyone can view.'],
+                    ['Organization name', 'The display name used in invitations and the workspace.', 'Tenant Admin only.'],
+                    ['Switch organization', 'Every organization where your membership is active, with your role and status.', 'Everyone can switch to any listed organization.'],
+                    ['Team and invitations', 'Members, pending invitations and role controls.', 'Tenant Admin only.'],
+                    ['AI settings', 'Effective AI configuration for this organization.', 'Readable by everyone; editable by operator, approver, reviewer or admin.'],
+                  ]}
+                />
+                <ol className="space-y-5">
+                  <Step number="1" title="Open Organization">Choose <Code>Organization</Code> in the sidebar. The page shows the active organization and your role; Tenant Admins also see the member count.</Step>
+                  <Step number="2" title="Rename it if you are an admin">Tenant Admins see an <Code>Organization settings</Code> form. Change the name and select <Code>Save</Code>. The form changes the display name only; the slug and status are not editable here.</Step>
+                  <Step number="3" title="Switch workspaces">If you belong to more than one organization, the <Code>Switch organization</Code> card lists them. Select <Code>Switch</Code>; the app reloads into the chosen organization.</Step>
+                  <Step number="4" title="Confirm you are in the right place">Check the organization name and your role before creating a project or adding a credential.</Step>
+                </ol>
+                <Note tone="info" title="Personal accounts have no organization">
+                  If you registered a personal account, the Organization and Team pages show that no organization was found. Create a company workspace to get an organization, or accept an invitation from an existing one. Your personal projects keep working in the meantime.
+                </Note>
+                <Note tone="safe" title="Organizations are isolated">
+                  Projects carry the organization they were created in, and tenant AI overrides and audit events are tenant-scoped. Vault credentials are owned by the user who created them. You can reuse a host across several of your own projects; switching organizations changes which of your projects and tenant settings you see, and never moves data between tenants.
+                </Note>
+                <Disclosure title="What belongs to an organization?">
+                  Team memberships and invitations, tenant AI overrides and tenant audit events belong to the organization. Projects (Kubernetes, Kerberos and Software) are created inside an organization and remain owned by the member who created them, together with their hosts, connection snapshots and install records. Vault credentials are owned per user. Platform-level settings and the platform audit log belong to the deployment, not to one organization.
+                </Disclosure>
+              </Section>
+
+              <Section id="team" eyebrow="Access control" title="Team, invitations and roles">
+                <p>
+                  The <b>Team</b> page is where a Tenant Admin invites colleagues, assigns roles and deactivates access. Invitations are single-use, expire after seven days, and are stored only as a hash. If email delivery is not configured, KubeForge shows a secure link that the admin can copy and share through a trusted channel.
+                </p>
+                <ol className="space-y-5">
+                  <Step number="1" title="Invite a teammate">Enter their email, choose a role and select <Code>Send invitation</Code>. The invite is created for the active organization only.</Step>
+                  <Step number="2" title="Share the secure link if email is unavailable">If the email cannot be sent, copy the one-time link from the <Code>Secure invitation link</Code> panel. Only the hash is stored server-side; share the raw link only with the intended recipient.</Step>
+                  <Step number="3" title="Track pending invitations">Pending invitations show the role and expiry date. <Code>Resend</Code> issues a new link and invalidates the old one. <Code>Revoke</Code> cancels the invitation.</Step>
+                  <Step number="4" title="Accept the invitation">The recipient opens the link. A new user creates a name and password; an existing account links the membership with its current password. The invitation is consumed once.</Step>
+                  <Step number="5" title="Manage members">Tenant Admins can change a member’s role, <Code>Deactivate</Code> access, or <Code>Reactivate</Code> a deactivated member. Deactivation and role changes revoke outstanding sessions immediately.</Step>
+                </ol>
+                <DataTable
+                  headers={['Team action', 'Who can do it', 'Result']}
+                  rows={[
+                    ['Invite, resend or revoke', 'Tenant Admin', 'Creates or cancels a single-use invitation for this organization.'],
+                    ['Change a member role', 'Tenant Admin', 'Applies immediately and revokes that member’s sessions.'],
+                    ['Deactivate / reactivate', 'Tenant Admin', 'Blocks or restores access. Pending invitations for a deactivated member are revoked.'],
+                    ['View the member list', 'Tenant Admin', 'Shows name, email, role, status and join date for this organization.'],
+                    ['Manage platform settings', 'Platform Owner', 'Platform-wide AI defaults and mandatory restrictions in this UI. The platform audit log and key rotation are also Platform Owner-only.'],
+                  ]}
+                />
+                <p className="font-semibold text-mocha-900">Roles and permissions</p>
+                <DataTable
+                  headers={['Capability', 'Viewer', 'Operator', 'Approver', 'Reviewer', 'Admin']}
+                  rows={[
+                    ['View projects, hosts, status and AI settings', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes'],
+                    ['Create, edit or delete projects, hosts and credentials', '—', 'Yes', 'Yes', 'Yes', 'Yes'],
+                    ['Check Connection, Discover, install, uninstall and run setup', '—', 'Yes', 'Yes', 'Yes', 'Yes'],
+                    ['Reveal generated install passwords', '—', 'Yes', 'Yes', 'Yes', 'Yes'],
+                    ['Approve high-risk fixes', '—', 'Yes', 'Yes', 'Yes', 'Yes'],
+                    ['Edit tenant AI overrides', '—', 'Yes', 'Yes', 'Yes', 'Yes'],
+                    ['Manage team, invitations and organization name', '—', '—', '—', '—', 'Yes'],
+                    ['Platform defaults, mandatory restrictions and platform-only endpoints', '—', '—', '—', '—', 'Platform Owner'],
+                  ]}
+                />
+                <Note tone="warn" title="Role hierarchy and protected accounts">
+                  An <b>Admin</b> can do everything in the organization. An <b>Approver</b> includes Operator capabilities, and a <b>Reviewer</b> includes Approver capabilities and is intended for learned-knowledge review; the deployment must configure which reviewers are allowed. A <b>Viewer</b> is read-only. KubeForge refuses to demote or deactivate the last active Tenant Admin, and a Platform Owner membership cannot be changed from tenant administration.
+                </Note>
+                <Disclosure title="Why an invitation email may not arrive">
+                  If SMTP is not configured, the invitation is still created and the Team page shows a secure link. Share that link through a channel you trust. Resending rotates the token; the previous link stops working immediately. If email is configured but delivery fails, the message shows the provider reason and the link remains available.
                 </Disclosure>
               </Section>
 
               <Section id="quick-start" eyebrow="Getting started" title="Your first project in eight steps">
                 <ol className="space-y-5">
-                  <Step number="1" title="Create your account">Choose a password and sign in. Your projects and Vault credentials are private to your account.</Step>
+                  <Step number="1" title="Create your account">Choose a personal account or a company workspace, then sign in. A company workspace makes you its first Tenant Admin so you can invite teammates from <Link to="/team" className="font-medium text-mocha-700 underline decoration-lavender-400 underline-offset-2">Team</Link>. Your projects are created inside the active organization and stay owned by your account.</Step>
                   <Step number="2" title="Add a Vault credential">
                     Open <Link to={vault} className="font-medium text-mocha-700 underline decoration-lavender-400 underline-offset-2">Vault</Link> and select <Code>Add credential</Code>. Use a reference name such as <Code>prod-ssh-key</Code>, the SSH username (<Code>ubuntu</Code>), and either a password or a private key. For Windows, choose <Code>Windows / WinRM</Code> and add an optional domain.
                   </Step>
@@ -977,6 +1107,56 @@ export default function Docs({ publicView = false }) {
                 <ImagePanel real src={SHOT('project-kubernetes.png')} alt="Kubernetes project with inline AI repair output" caption="The diagnosis, matched pattern, confidence, applied commands and retry result are visible in the project and host drawer, not only in MongoDB." />
               </Section>
 
+              <Section id="ai-settings" eyebrow="AI configuration" title="Control AI settings per tenant and platform">
+                <p>
+                  The <Code>AI settings</Code> page shows the <b>effective</b> AI configuration for the organization you are currently in, plus the source of every value. Operators and above can override settings for their own organization. A Platform Owner can also set global defaults and mandatory restrictions that no organization can override.
+                </p>
+                <DataTable
+                  headers={['Tab', 'Who sees it', 'What it controls']}
+                  rows={[
+                    ['This tenant', 'Everyone can read. Operator, approver, reviewer or admin can edit.', 'Overrides that apply only to the active organization.'],
+                    ['Platform defaults', 'Platform Owner only.', 'Defaults inherited by every organization that has no override.'],
+                    ['Mandatory restrictions', 'Platform Owner only, inside the Platform tab.', 'Hard limits applied last. No organization can override them.'],
+                  ]}
+                />
+                <ol className="space-y-5">
+                  <Step number="1" title="Open AI settings">Choose <Code>AI settings</Code> in the sidebar. The header shows the tenant id and the current configuration version.</Step>
+                  <Step number="2" title="Read the effective value and source">Each row shows the effective value and a badge: <Code>mandatory</Code>, <Code>tenant override</Code>, <Code>platform default</Code>, <Code>env default</Code> or <Code>built-in default</Code>.</Step>
+                  <Step number="3" title="Change tenant behaviour">In <Code>This tenant</Code>, leave a field on <Code>Inherit</Code> to follow the platform, or choose <Code>On</Code> / <Code>Off</Code> to override it. An explicit <Code>Off</Code> or <Code>0</Code> is respected. Select <Code>Save tenant overrides</Code>.</Step>
+                  <Step number="4" title="Reset when unsure">Select <Code>Reset to inherited</Code> to remove every tenant override and fall back to platform, env or built-in values.</Step>
+                  <Step number="5" title="Set platform policy as a Platform Owner">Open <Code>Platform defaults</Code> to change global defaults, or <Code>Mandatory restrictions</Code> to force a value on or off for every organization. Save with <Code>Save platform settings</Code>.</Step>
+                </ol>
+                <DataTable
+                  headers={['Control', 'What it changes']}
+                  rows={[
+                    ['AI assistant enabled', 'Preference used by extra-probe gating. It is not yet a complete kill-switch for every diagnosis call.'],
+                    ['Dynamic investigation', 'Permits model-written read-only probes. Safe built-in probes can still run when this is off.'],
+                    ['Dynamic apply', 'Allows reversible allow-listed fixes written by the local model. The safety gate and approval rules still apply.'],
+                    ['Dynamic knowledge base', 'Approval-gated learned fixes from verified outcomes.'],
+                    ['High-level reasoning', 'Ranks competing hypotheses and can request one extra read-only probe.'],
+                    ['Model review', 'Lets the model pick another retrieved hypothesis or lower confidence. It can never write a command or raise confidence.'],
+                    ['Local model', 'The Ollama-compatible model name. Only the name is configurable here — never a URL or secret.'],
+                    ['Local embeddings', 'Semantic reranking of retrieved knowledge.'],
+                    ['Verified cases', 'Sanitised local case learning from confirmed outcomes.'],
+                    ['Allow dynamic probes', 'Permits model-suggested read-only probes; the read-only allow-list still applies.'],
+                    ['Model review may only lower confidence', 'Safety invariant. Keep this on so model review cannot elevate a risky fix.'],
+                    ['Max verified cases / max dynamic KB entries', 'Caps the per-tenant learning stores.'],
+                  ]}
+                />
+                <Note tone="safe" title="Precedence is always the same">
+                  Mandatory restriction → tenant override → platform default → <Code>.env</Code> → built-in default. A mandatory restriction is applied last and cannot be overridden by a tenant. The page always shows the winning source beside the effective value.
+                </Note>
+                <Note tone="info" title="Secrets are never editable here">
+                  Infrastructure secrets such as <Code>JWT_SECRET</Code>, vault keys, <Code>AI_ADMIN_TOKEN</Code> and service URLs stay in <Code>.env</Code> or the hosting provider. The page lists non-secret environment keys read-only and cannot send secrets to the AI service.
+                </Note>
+                <Disclosure title="Who can change what">
+                  A Viewer sees the page read-only. Operator, Approver, Reviewer and Admin can edit tenant overrides. Only a Platform Owner can edit platform defaults and mandatory restrictions. Platform-level audit events and key rotation are also Platform Owner only.
+                </Disclosure>
+                <Disclosure title="When a change takes effect">
+                  Saved tenant overrides apply immediately to every member of that organization. Saved platform defaults apply immediately to organizations without an override. Mandatory restrictions apply immediately to everyone, including organizations that already have an override.
+                </Disclosure>
+              </Section>
+
               <Section id="status" eyebrow="Reference" title="Status meanings">
                 <p>Project and host statuses tell you what happened and what you can do next. Use this table when a button is disabled or a workflow pauses.</p>
                 <DataTable
@@ -1028,6 +1208,10 @@ export default function Docs({ publicView = false }) {
                   headers={['Task', 'How']}
                   rows={[
                     ['Rotate a credential', 'Add or edit the Vault credential. Leave the secret blank to keep it, or enter a new secret to rotate it. Then re-check affected hosts.'],
+                    ['Invite a teammate', 'Open Team as a Tenant Admin, enter the email and role, and select Send invitation. Copy the secure link if email is unavailable.'],
+                    ['Change a member role', 'Open Team and choose a new role from the member’s role menu. The change applies immediately and revokes that member’s sessions.'],
+                    ['Switch organization', 'Open Organization and use Switch on another membership. The app reloads into that workspace.'],
+                    ['Change AI behaviour', 'Open AI settings. Operators can edit This tenant; a Platform Owner can edit Platform defaults and Mandatory restrictions.'],
                     ['Fix one unreachable host', 'In a Software or Kerberos project, open the host row menu and choose Check connection. Read the reason in the host table or the connection panel.'],
                     ['Resume setup after approval', 'Review the proposed fix, then select Apply & Continue Setup or Apply fix & re-run.'],
                     ['Resume Kerberos after reboot', 'Wait for the DC to return, then select Start Kerberos Setup again.'],
@@ -1216,6 +1400,9 @@ export default function Docs({ publicView = false }) {
                     'Saved details are cached briefly in the browser and backend; Reveal passwords is an explicit live read and is never cached.',
                     'A host can belong to several projects; each project keeps its own connection and install visibility.',
                     'Software visibility is filtered by project type, so Kerberos and Kubernetes projects never show software install lists.',
+                    'Every request revalidates the user and organization membership in MongoDB, so deactivation and role changes take effect immediately.',
+                    'Projects are created inside the active organization and remain owned by the member who created them; tenant AI overrides are scoped to the organization.',
+                    'Viewers are read-only. Tenant Admins manage membership; Platform Owners manage platform AI defaults and mandatory restrictions, and are the only ones allowed to use the platform audit and key-rotation endpoints.',
                   ].map((item) => (
                     <li key={item} className="flex gap-2"><CheckCircle2 size={15} className="mt-1 shrink-0 text-mocha-600" /> {item}</li>
                   ))}
@@ -1338,6 +1525,10 @@ export default function Docs({ publicView = false }) {
                   headers={['Area', 'Capability', 'What you see']}
                   rows={[
                     ['Projects', 'Kubernetes, Kerberos and Software workspaces.', 'Role-based hosts, project-scoped records and dedicated workflow pages.'],
+                    ['Accounts', 'Personal accounts, company workspaces and optional Google sign-in.', 'Sign in, link Google safely, and manage sessions from the account menu.'],
+                    ['Organizations', 'Multi-tenant workspaces with isolated membership and tenant AI settings.', 'Organization details, rename for admins, and a workspace switcher.'],
+                    ['Team', 'Secure invitations with single-use links and five roles.', 'Invite, resend, revoke, change roles, deactivate and reactivate members.'],
+                    ['AI settings', 'Tenant overrides, platform defaults and mandatory restrictions.', 'Effective values with source badges and an explicit precedence order.'],
                     ['Kubernetes', 'RKE2, kubeadm and Kubespray with five CNI options.', 'Validated method/CNI pair, streamed output and post-setup checks.'],
                     ['Kerberos', 'Windows DC promotion and Linux worker preparation.', 'Creation-time domain settings, callbacks and Awaiting Reboot state.'],
                     ['Software', 'Install, inspect and uninstall a catalog of products.', 'Host drawer with ports, accounts, status and install history.'],
@@ -1366,6 +1557,11 @@ export default function Docs({ publicView = false }) {
                     ['Uninstall failed', 'Keep the install card and use Retry uninstall after fixing the host cause. A success then removes only that software’s KubeForge files.'],
                     ['Kerberos DC cannot fetch config', 'Check PUBLIC_BASE_URL and the Dev Tunnel from the DC, restart the backend if the URL changed, then rerun setup.'],
                     ['Credential selection is empty', 'Add a credential in Vault first, then return to the project or host form.'],
+                    ['Team or Organization is missing', 'You are signed in to a personal workspace, or your membership is not active. Ask a Tenant Admin for an invitation or to reactivate you.'],
+                    ['Invitation email did not arrive', 'SMTP may not be configured. Open Team as an admin, copy the secure invitation link and share it through a trusted channel. Resend rotates the old link.'],
+                    ['AI settings are read-only', 'Your role is Viewer, or you are looking at Platform defaults without being a Platform Owner. Operators can edit tenant overrides.'],
+                    ['Cannot change a member role', 'KubeForge refuses to demote or deactivate the last active Tenant Admin, and Platform Owner memberships are protected.'],
+                    ['Signed out unexpectedly', 'Deactivation or a role change revokes sessions immediately. Sign in again; if it repeats, ask an admin to check your membership.'],
                     ['Documentation opened inside the app shell', 'Reload /docs. Documentation is a full-page route; the workspace sidebar is intentionally not rendered there.'],
                   ].map(([issue, fix]) => (
                     <div key={issue} className="kf-card p-4">
@@ -1380,7 +1576,15 @@ export default function Docs({ publicView = false }) {
                 <div className="space-y-3">
                   {[
                     ['Does opening a project contact my hosts?', 'No. Opening a project reads the saved result. Check Connection and an explicit Reveal passwords action contact a host for display data; setup, discovery and installs contact hosts because you asked them to run.'],
-                    ['Can two projects use the same host?', 'Yes. Each project has its own connection snapshot, discovery state and install visibility.'],
+                    ['Can two projects use the same host?', 'Yes. Each project has its own connection snapshot, discovery state and install visibility, provided both projects belong to the same organization.'],
+                    ['What is the difference between a personal account and a company workspace?', 'A personal account creates a private workspace for one user. A company workspace creates an organization and makes the registrant its first Tenant Admin, so they can invite teammates and manage roles. Neither makes the user a Platform Owner.'],
+                    ['Who can invite teammates?', 'Only a Tenant Admin of that organization. Admins can invite, resend, revoke, change roles, deactivate and reactivate members.'],
+                    ['What can a Viewer do?', 'A Viewer can read projects, hosts, status and AI settings, but cannot change anything, reveal generated passwords, run setup or approve fixes.'],
+                    ['What is a Platform Owner?', 'A deployment-level role, separate from a Tenant Admin. Platform Owners manage platform AI defaults and mandatory restrictions in the AI settings page; the platform audit log and key rotation are also Platform Owner-only. Tenant Admins manage only their own organization.'],
+                    ['Who can change AI settings?', 'Everyone can read the effective values. Operator, Approver, Reviewer and Admin can edit tenant overrides. Only a Platform Owner can edit platform defaults and mandatory restrictions.'],
+                    ['Can I belong to more than one organization?', 'Yes. The Organization page lists every membership. Use Switch to change the active workspace; each organization keeps its own projects, audit events and tenant AI overrides. Your Vault credentials stay attached to your account.'],
+                    ['How does Google sign-in work?', 'When the deployment configures Google, a Sign in with Google button appears. A new email creates a Google account if registration is open. An existing password account must confirm its password once to link Google. Otherwise the button is shown disabled with an explanation.'],
+                    ['What happens when my role changes?', 'The change applies immediately and outstanding sessions are revoked, so the next request asks you to sign in again with the new permissions.'],
                     ['Which AI heals the VM?', 'KubeForge AI. It uses local retrieval, verified cases and an optional local planner. It analyses fresh evidence, proposes a fix, applies low and medium-risk fixes with the command shown, and asks for approval on high-risk or destructive actions.'],
                     ['Does KubeForge install an AI agent on my VM?', 'No. Repairs are performed by SSH or WinRM commands during a workflow. There is no permanent healing agent and no internet browsing by the diagnosis engine.'],
                     ['Where are secrets stored?', 'Vault credentials are encrypted at rest with AES-256-GCM and decrypted in memory only when a workflow connects. They are not returned to the browser. Install account passwords can be revealed only by the explicit Reveal passwords action in the host drawer.'],
@@ -1422,6 +1626,13 @@ export default function Docs({ publicView = false }) {
                     ['Snapshot', 'Saved result of a Check Connection run.'],
                     ['Approval gate', 'Safety step that pauses high-risk and destructive fixes until a human confirms the exact command.'],
                     ['Rollback', 'Removal of a provisioned cluster plus reversal of recorded fixes where an inverse command exists.'],
+                    ['Organization / tenant', 'The top-level workspace that owns membership, invitations, tenant AI overrides and an isolation boundary between customers.'],
+                    ['Tenant Admin', 'A per-organization administrator who manages members, invitations and the organization name.'],
+                    ['Platform Owner', 'A deployment-level role for platform AI defaults and mandatory restrictions; the platform audit log and key rotation are also Platform Owner-only.'],
+                    ['Role', 'A per-organization permission level: viewer, operator, approver, reviewer or admin.'],
+                    ['Invitation', 'A single-use, seven-day link that adds a person to an organization with a chosen role.'],
+                    ['Tenant override', 'An AI setting that applies only to one organization, above platform defaults.'],
+                    ['Mandatory restriction', 'A platform-level AI limit applied last; no organization can override it.'],
                   ]}
                 />
                 <Feedback />
@@ -1450,6 +1661,10 @@ export default function Docs({ publicView = false }) {
                     {[
                       ['See the real UI', '#tour'],
                       ['Add a credential', '#vault'],
+                      ['Account and sign-in', '#account'],
+                      ['Team and roles', '#team'],
+                      ['Organizations', '#organization'],
+                      ['AI settings', '#ai-settings'],
                       ["What's new in 2.2", '#whats-new'],
                       ['How AI repairs a VM', '#ai-healing'],
                       ['Local AI harness', '#ai-harness'],
