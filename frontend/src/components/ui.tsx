@@ -1,10 +1,27 @@
 import { Boxes, KeyRound, Package } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+
+export interface TypeMeta {
+  label: string;
+  short: string;
+  icon: LucideIcon;
+  chip: string;
+  stripe: string;
+  tile: string;
+  ring: string;
+  blurb: string;
+}
 
 /**
  * The three project kinds and how each is labelled everywhere (cards, headers, chooser):
  *   Kubernetes -> solid mocha, Kerberos -> pale lavender, Software -> platinum silver.
  */
-export const TYPE_META = {
+export const TYPE_META: {
+  kubernetes: TypeMeta;
+  kerberos: TypeMeta;
+  software: TypeMeta;
+  [key: string]: TypeMeta;
+} = {
   kubernetes: {
     label: 'Kubernetes setup', short: 'Kubernetes', icon: Boxes,
     chip: 'bg-mocha-600 text-white', stripe: 'bg-mocha-600', tile: 'bg-mocha-600 text-white', ring: 'ring-mocha-600',
@@ -22,7 +39,7 @@ export const TYPE_META = {
   },
 };
 
-export function TypeBadge({ type = 'kubernetes', className = '' }) {
+export function TypeBadge({ type = 'kubernetes', className = '' }: { type?: string | undefined; className?: string | undefined }) {
   const meta = TYPE_META[type] || TYPE_META.kubernetes;
   const Icon = meta.icon;
   return (
@@ -32,10 +49,10 @@ export function TypeBadge({ type = 'kubernetes', className = '' }) {
   );
 }
 
-export function Spinner({ size = 16, className = '' }) {
+export function Spinner({ size = 16, className = '' }: { size?: number; className?: string }) {
   return <span style={{ width: size, height: size }} className={`inline-block animate-spin rounded-full border-2 border-mocha-300 border-t-mocha-700 ${className}`} role="status" aria-label="Loading" />;
 }
 
-export function Logo({ size = 18 }) {
+export function Logo({ size = 18 }: { size?: number }) {
   return <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-platinum-200 text-mocha-700"><Boxes size={size} /></span>;
 }

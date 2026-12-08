@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { ChangeEvent } from 'react';
 import { CheckCircle2, KeyRound, Pencil, Plus, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 import { api } from '../api/client.js';
 import { Spinner } from '../components/ui.jsx';
+import type { ApiRecord, Credential } from '../types.js';
 
 const KINDS = [
   { value: 'linux', label: 'Linux / SSH' },
@@ -10,7 +12,7 @@ const KINDS = [
 
 const emptyForm = { ref: '', username: '', authType: 'password', domain: '', secret: '', passphrase: '', clearPassphrase: false };
 
-function formFrom(credential: any) {
+function formFrom(credential: Credential | null | undefined) {
   if (!credential) return { ...emptyForm };
   return {
     ...emptyForm,
@@ -21,11 +23,11 @@ function formFrom(credential: any) {
   };
 }
 
-const authLabel = (authType: any) => (
+const authLabel = (authType: string | undefined) => (
   authType === 'windows-password' ? 'Windows' : authType === 'ssh-key' ? 'SSH key' : 'Password'
 );
 
-const authClass = (authType: any) => (
+const authClass = (authType: string | undefined) => (
   authType === 'windows-password'
     ? 'bg-lavender-200 text-mocha-800'
     : authType === 'ssh-key'
@@ -33,13 +35,17 @@ const authClass = (authType: any) => (
       : 'bg-green-50 text-green-700'
 );
 
-function CredentialDialog({ credential, onSave, onClose }: any) {
+function CredentialDialog({ credential, onSave, onClose }: {
+  credential?: Credential | undefined;
+  onSave: (payload: ApiRecord) => Promise<void>;
+  onClose: () => void;
+}) {
   const editing = Boolean(credential);
   const [kind, setKind] = useState(credential?.authType === 'windows-password' ? 'windows' : 'linux');
   const [form, setForm] = useState(() => formFrom(credential));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const set = (field: any) => (e: any) => setForm((f) => ({ ...f, [field]: e.target.value }));
+  const set = (field: string) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
   useEffect(() => {
     const onKey = (e: any) => { if (e.key === 'Escape') onClose(); };
@@ -47,7 +53,7 @@ function CredentialDialog({ credential, onSave, onClose }: any) {
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  function changeKind(e: any) {
+  function changeKind(e: ChangeEvent<HTMLSelectElement>) {
     const next = e.target.value;
     setKind(next);
     setForm((f) => ({
@@ -62,13 +68,13 @@ function CredentialDialog({ credential, onSave, onClose }: any) {
   async function submit(e: any) {
     e.preventDefault();
     setError('');
-    if (editing && form.authType !== credential.authType && !form.secret) {
+    if (editing && form.authType !== credential?.authType && !form.secret) {
       setError('Enter a new secret when changing the authentication type.');
       return;
     }
     setBusy(true);
     try {
-      const payload = {
+      const payload: ApiRecord = {
         username: form.username.trim(),
         authType: form.authType,
         secret: form.secret,
@@ -173,10 +179,10 @@ function CredentialDialog({ credential, onSave, onClose }: any) {
 }
 
 export default function Vault() {
-  const [credentials, setCredentials] = useState([]);
+  const [credentials, setCredentials] = useState<Credential[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
-  const [dialog, setDialog] = useState(null); // null | { credential?: object }
+  const [dialog, setDialog] = useState<{ credential?: Credential } | null>(null); // null | { credential?: object }
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [deleting, setDeleting] = useState('');
@@ -200,7 +206,7 @@ export default function Vault() {
     return !q || `${c.ref} ${c.username} ${c.domain || ''} ${authLabel(c.authType)}`.toLowerCase().includes(q);
   }), [credentials, query]);
 
-  async function save(payload: any) {
+  async function save(payload: ApiRecord) {
     setError('');
     setNotice('');
     if (dialog?.credential) {
@@ -213,7 +219,7 @@ export default function Vault() {
     await load();
   }
 
-  async function remove(credential: any) {
+  async function remove(credential: Credential) {
     if (!window.confirm(`Delete credential "${credential.ref}"? Hosts still using it must be re-pointed before their next connection.`)) return;
     setError('');
     setNotice('');

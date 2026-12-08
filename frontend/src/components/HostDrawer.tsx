@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { X, Server, Play, ShieldAlert, Eye, EyeOff, ChevronDown, ChevronRight, Lock, Unlock, KeyRound, Copy, Check, Trash2, RefreshCw, Terminal, History } from 'lucide-react';
 import { api } from '../api/client.js';
+import { useAuth } from '../auth/AuthContext.jsx';
 import StatusBadge from './StatusBadge.jsx';
 import LogViewer from './LogViewer.jsx';
 import { Spinner } from './ui.jsx';
+import type { InstallDetails } from '../types.js';
 
 const Section = ({ title, children }: any) => <div><h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-platinum-500">{title}</h4>{children}</div>;
 const runKey = (name: any, sw: any) => `${name}::${sw}`;
@@ -74,7 +76,7 @@ function PortPrompt({ prompt, busy, onSubmit, onTakeover }: any) {
   const blocked = holders.filter((h: any) => h.protected);
 
   const submitPorts = () => {
-    const next = {};
+    const next: Record<string, number> = {};
     for (const f of prompt.fields) {
       const raw = String(ports[f.key] ?? '').trim();
       const value = Number(raw);
@@ -265,10 +267,14 @@ function ManualPrompt({ prompt, busy, onConfirm }: any) {
 
 function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onReconfigure, onUninstall }: any) {
   const [open, setOpen] = useState(false);
-  const [details, setDetails] = useState(null);
+  const [details, setDetails] = useState<InstallDetails | null>(null);
   const [detailError, setDetailError] = useState('');
   const [reveal, setReveal] = useState(false);
   const [decrypted, setDecrypted] = useState(false);
+  const { user } = useAuth();
+  // SECURITY + UX: reveal=1 exposes generated account passwords; only authorized
+  // roles see the button. Backend re-checks; hiding isn't sufficient.
+  const canReveal = ['operator', 'approver', 'reviewer', 'admin'].includes(String((user as { role?: string } | null)?.role || 'viewer'));
   const state = inst.meta.state;
   // A failed uninstall leaves the software installed, so keep the action available as a retry.
   // The backend re-checks that this exact script is installed before running again.
@@ -321,7 +327,9 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
               </div>
             );
           })}
-          <button onClick={() => setReveal(!reveal)} className="inline-flex items-center gap-1 text-xs font-medium text-mocha-700 hover:underline">{reveal ? <EyeOff size={12} /> : <Eye size={12} />} {reveal ? 'Hide passwords' : 'Reveal passwords'}</button>
+          {canReveal ? (
+            <button onClick={() => setReveal(!reveal)} className="inline-flex items-center gap-1 text-xs font-medium text-mocha-700 hover:underline">{reveal ? <EyeOff size={12} /> : <Eye size={12} />} {reveal ? 'Hide passwords' : 'Reveal passwords'}</button>
+          ) : null}
         </div>
       )}
 
@@ -372,14 +380,14 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
             <>
               <Section title="Stored on the host"><code className="text-xs text-platinum-700">{details.root}</code></Section>
               <Section title="Steps from the script">
-                {details.steps.length === 0 ? <p className="text-xs text-platinum-500">This script does not write a step audit; see the log.</p> : (
-                  <ul className="space-y-1">{details.steps.map((s: any, i: any) => (
+                {(details.steps ?? []).length === 0 ? <p className="text-xs text-platinum-500">This script does not write a step audit; see the log.</p> : (
+                  <ul className="space-y-1">{(details.steps ?? []).map((s: any, i: any) => (
                     <li key={i} className="flex gap-2 text-xs"><span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${/fail|error/.test(s.status) ? 'bg-red-500' : /ok|success|pass|complete|done|skipped|info/.test(s.status) ? 'bg-green-500' : 'bg-platinum-400'}`} /><span className="font-mono-log text-mocha-900">{s.step}</span><span className="text-platinum-500">{s.status}</span>{s.detail && <span className="truncate text-platinum-600">{s.detail}</span>}</li>
                   ))}</ul>
                 )}
               </Section>
               <Section title="History">
-                <ol className="space-y-2">{details.history.map((h: any, i: any) => (
+                <ol className="space-y-2">{(details.history ?? []).map((h: any, i: any) => (
                   <li key={i} className="text-xs">
                     <div><span className="text-platinum-500">{new Date(h.time).toLocaleTimeString()}</span> <b className="text-mocha-900">{h.type.replace(/_/g, ' ')}</b> <span className="text-platinum-600">{h.message}</span></div>
                     {h.commands?.length > 0 && (
@@ -412,7 +420,7 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
                 <p className="mt-1 text-xs text-platinum-500">Passwords are not in this file; it only names the environment variables that carry them.</p>
               </Section>
               <Section title="KubeForge AI solution"><SolutionPanel solution={details.solution} /></Section>
-              <Section title="Latest log"><LogViewer lines={details.logTail} title="Host log" height="h-48" empty="No log file yet" /></Section>
+              <Section title="Latest log"><LogViewer lines={details.logTail ?? []} title="Host log" height="h-48" empty="No log file yet" /></Section>
               {canUninstall && (
                 <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
                   <p className="font-medium">{uninstallFailed ? 'Retry this uninstall' : 'Uninstall this installation'}</p>
@@ -431,9 +439,9 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
 /** Slide-over for one host: installation cards plus tabbed, per-script terminal output. */
 export default function HostDrawer({ projectId, projectName, projectType, vm, info, runs = {}, busy, canRemove, onClose, onRefresh, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onUninstall, onReconfigure, onRemove }: any) {
   const installations = info?.installations || [];
-  const [view, setView] = useState('terminal');
+  const [view, setView] = useState<'overview' | 'terminal'>('terminal');
   const [activeSoftware, setActiveSoftware] = useState(installations[0]?.software || null);
-  const [terminalDetails, setTerminalDetails] = useState(null);
+  const [terminalDetails, setTerminalDetails] = useState<InstallDetails | null>(null);
 
   useEffect(() => {
     if (!installations.length) { setActiveSoftware(null); return; }
@@ -474,7 +482,7 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
 
         {info?.reachable && installations.length > 0 && (
           <div className="flex gap-1 border-b border-platinum-200 bg-white px-5" role="tablist">
-            {[['overview', 'Overview'], ['terminal', 'Terminal']].map(([key, label]) => (
+            {([['overview', 'Overview'], ['terminal', 'Terminal']] as const).map(([key, label]) => (
               <button key={key} role="tab" aria-selected={view === key} onClick={() => setView(key)} className={`-mb-px border-b-2 px-3 py-2 text-xs font-medium ${view === key ? 'border-mocha-600 text-mocha-800' : 'border-transparent text-platinum-500 hover:text-mocha-700'}`}>{label}</button>
             ))}
           </div>

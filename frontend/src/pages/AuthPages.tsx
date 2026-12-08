@@ -98,7 +98,7 @@ export function Register() {
   const set = (k: any) => (e: any) => setForm({ ...form, [k]: e.target.value });
 
   return (
-    <Shell title="Create your account" subtitle="Your projects and vault credentials stay private to you." footer={<>Already registered? <Link to="/login" className="font-medium text-mocha-700 hover:underline">Sign in</Link></>}>
+    <Shell title="Create your account" subtitle="Your projects and vault credentials stay private to you." footer={<><Link to="/register-company" className="font-medium text-mocha-700 hover:underline">Create a company workspace</Link> · {/* or personal */}Already registered? <Link to="/login" className="font-medium text-mocha-700 hover:underline">Sign in</Link></>}>
       <form onSubmit={submit}>
         <Err>{error}</Err>
         <label className="kf-label" htmlFor="name">Name</label>

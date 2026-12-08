@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check } from 'lucide-react';
 import { api } from '../api/client.js';
+import type { ApiRecord, Project, ProjectType } from '../types.js';
 import { TYPE_META } from '../components/ui.jsx';
+
+const PROJECT_TYPES: ProjectType[] = ['kubernetes', 'kerberos', 'software'];
+const isProjectType = (value: string | null): value is ProjectType => value !== null && PROJECT_TYPES.includes(value as ProjectType);
 import VMTable from '../components/VMTable.jsx';
 import CreateProject from './CreateProject.jsx';
 import { AI_MODELS, KERBEROS_HOST_ROLES } from '../config/options.js';
@@ -10,13 +14,13 @@ import { AI_MODELS, KERBEROS_HOST_ROLES } from '../config/options.js';
 export default function NewProject() {
   const [searchParams] = useSearchParams();
   const requestedType = searchParams.get('type');
-  const [type, setType] = useState(TYPE_META[requestedType] ? requestedType : null);
+  const [type, setType] = useState<ProjectType | null>(isProjectType(requestedType) ? requestedType : null);
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [aiModel, setAiModel] = useState(AI_MODELS[0]);
-  const [hosts, setHosts] = useState([]);
-  const [credentialOptions, setCredentialOptions] = useState([]);
+  const [hosts, setHosts] = useState<ApiRecord[]>([]);
+  const [credentialOptions, setCredentialOptions] = useState<ApiRecord[]>([]);
   const [kerberosSetup, setKerberosSetup] = useState({ domain_fqdn: 'corp.example.com', netbios_name: 'CORP', dsrm_password: '', backend_url: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,7 +40,7 @@ export default function NewProject() {
     try {
       // Software/Kerberos hosts are entered here, the same way Kubernetes nodes
       // are entered on the Create Project form. They can still be added later.
-      const payload = { type, name, description, aiModel, vms: hosts };
+      const payload: ApiRecord = { type, name, description, aiModel, vms: hosts };
       if (type === 'kerberos') payload.kerberosSetup = kerberosSetup;
       const p = await api.createProject(payload);
       navigate(`/projects/${p.id}`);
@@ -53,7 +57,7 @@ export default function NewProject() {
         {Object.entries(TYPE_META).map(([key, m]) => {
           const active = type === key;
           return (
-            <button key={key} role="radio" aria-checked={active} onClick={() => setType(key)}
+            <button key={key} role="radio" aria-checked={active} onClick={() => { if (isProjectType(key)) setType(key); }}
               className={`relative rounded-2xl border bg-white p-5 text-left shadow-soft transition hover:-translate-y-0.5 ${active ? `border-transparent ring-2 ${m.ring}` : 'border-platinum-200'}`}>
               {active && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-mocha-600 text-white"><Check size={12} /></span>}
               <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${m.tile}`}><m.icon size={22} /></span>

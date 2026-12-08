@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { MoreVertical } from 'lucide-react';
 
 /**
@@ -6,15 +7,18 @@ import { MoreVertical } from 'lucide-react';
  * never clipped by a scrolling host list, and it stops click propagation so a row's own click handler
  * (opening the host drawer) does not fire.
  */
-export default function Menu({ items, label = 'Actions' }: any) {
+export default function Menu({ items, label = 'Actions' }: {
+  items: Array<{ label: string; icon?: ReactNode; disabled?: boolean | undefined; danger?: boolean | undefined; onClick: () => void }>;
+  label?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
-  const ref = useRef(null);
+  const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e: any) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    const onKey = (e: any) => { if (e.key === 'Escape') setOpen(false); };
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };

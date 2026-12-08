@@ -10,6 +10,7 @@ import StepButton from '../components/StepButton.jsx';
 import Menu from '../components/HostMenu.jsx';
 import EditHost from '../components/EditHost.jsx';
 import EditProject from '../components/EditProject.jsx';
+import type { Credential, LogEntry, Project } from '../types.js';
 
 const th = 'px-3 py-2 text-left font-medium text-gray-500';
 const td = 'px-3 py-2 text-gray-600';
@@ -17,14 +18,14 @@ const td = 'px-3 py-2 text-gray-600';
 export default function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [project, setProject] = useState(null);
-  const [credentials, setCredentials] = useState([]);
+  const [project, setProject] = useState<Project | null>(null);
+  const [credentials, setCredentials] = useState<Credential[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [liveLog, setLiveLog] = useState([]);
-  const [editingHost, setEditingHost] = useState(null);
+  const [liveLog, setLiveLog] = useState<LogEntry[]>([]);
+  const [editingHost, setEditingHost] = useState<string | null>(null);
   const [editingProject, setEditingProject] = useState(false);
-  const esRef = useRef(null);
+  const esRef = useRef<EventSource | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -40,39 +41,39 @@ export default function ProjectDetail() {
   // Close any open stream if the user navigates away mid-action.
   useEffect(() => () => esRef.current?.close(), []);
 
-  function runStream(action: any, path: any) {
+  function runStream(action: string, path: string) {
     esRef.current?.close();
     setBusy(action);
     setError('');
     setLiveLog([]);
 
-    esRef.current = streamAction(id, path, {
-      onLog: (entry: any) => setLiveLog((prev) => [...prev, entry]),
-      onStep: (message: any) => setLiveLog((prev) => [...prev, { time: new Date().toISOString(), host: 'KubeForge AI', command: '[AI]', output: message, stage: 'repair' }]),
-      onStatus: (status: any) => setProject((prev) => (prev ? { ...prev, status } : prev)),
-      onDone: (updatedProject: any) => {
+    esRef.current = streamAction(id ?? '', path, {
+      onLog: (entry) => setLiveLog((prev) => [...prev, entry]),
+      onStep: (message) => setLiveLog((prev) => [...prev, { time: new Date().toISOString(), host: 'KubeForge AI', command: '[AI]', output: message, stage: 'repair' }]),
+      onStatus: (status) => setProject((prev) => (prev ? { ...prev, status } : prev)),
+      onDone: (updatedProject) => {
         setProject(updatedProject);
         setLiveLog([]);
         setBusy('');
       },
-      onError: (message: any) => {
+      onError: (message) => {
         setError(message);
         setBusy('');
       },
     });
   }
 
-  async function updateHost(name: any, patch: any) {
+  async function updateHost(name: string, patch: Record<string, unknown>) {
     setProject(await api.updateHost(id, name, patch));
     setEditingHost(null);
   }
 
-  async function removeHost(name: any) {
+  async function removeHost(name: string) {
     if (!window.confirm(`Remove ${name} from this project? Nothing is uninstalled on the VM.`)) return;
     setProject(await api.removeHost(id, name));
   }
 
-  async function saveProject(patch: any) { setProject(await api.updateProject(id, patch)); }
+  async function saveProject(patch: Record<string, unknown>) { setProject(await api.updateProject(id, patch)); }
   async function deleteProject() {
     if (!window.confirm(`Delete project "${project?.name}"? Its VMs are not touched.`)) return;
     await api.deleteProject(id);
@@ -327,7 +328,7 @@ function ValidationPanel({ checks }: any) {
 
 function ActivityLog({ entries, live }: any) {
   const list = entries || [];
-  const bottomRef = useRef(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (live) bottomRef.current?.scrollIntoView({ block: 'nearest' });
@@ -374,8 +375,8 @@ function ActivityLog({ entries, live }: any) {
   );
 }
 
-function StageTag({ stage }: any) {
-  const colors = {
+function StageTag({ stage }: { stage?: string }) {
+  const colors: Record<string, string> = {
     connection: 'text-cyan-400',
     discovery: 'text-purple-400',
     remediation: 'text-amber-400',
@@ -383,7 +384,7 @@ function StageTag({ stage }: any) {
     rollback: 'text-red-400',
     setup: 'text-brand-400',
   };
-  return <span className={`text-[10px] uppercase tracking-wide ${colors[stage] || 'text-gray-500'}`}>[{stage || 'log'}]</span>;
+  return <span className={`text-[10px] uppercase tracking-wide ${colors[stage ?? ''] || 'text-gray-500'}`}>[{stage || 'log'}]</span>;
 }
 
 function RollbackButton({ busy, provisioned, onRollback }: any) {

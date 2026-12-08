@@ -8,17 +8,25 @@ import { api } from '../api/client.js';
 import ProjectCard from '../components/ProjectCard.jsx';
 import { TYPE_META, Spinner } from '../components/ui.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
+import type { Credential, Project, ProjectsData } from '../types.js';
 
-function Stat({ icon: Icon, label, value, tone = 'mocha', hint }: any) {
-  const tones = {
-    mocha: 'bg-mocha-50 text-mocha-700',
-    lavender: 'bg-lavender-100 text-lavender-800',
-    green: 'bg-green-50 text-green-700',
-    amber: 'bg-amber-50 text-amber-700',
-  };
+const TONE_CLASSES: Record<'mocha' | 'lavender' | 'green' | 'amber', string> = {
+  mocha: 'bg-mocha-50 text-mocha-700',
+  lavender: 'bg-lavender-100 text-lavender-800',
+  green: 'bg-green-50 text-green-700',
+  amber: 'bg-amber-50 text-amber-700',
+};
+
+function Stat({ icon: Icon, label, value, tone = 'mocha', hint }: {
+  icon: typeof Boxes;
+  label: string;
+  value: string | number;
+  tone?: 'mocha' | 'lavender' | 'green' | 'amber';
+  hint?: string;
+}) {
   return (
     <div className="kf-card flex items-center gap-3 p-4 transition hover:-translate-y-0.5 hover:shadow-md">
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tones[tone]}`}><Icon size={18} /></span>
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${TONE_CLASSES[tone]}`}><Icon size={18} /></span>
       <div className="min-w-0">
         <p className="text-2xl font-semibold leading-none text-mocha-900">{value}</p>
         <p className="mt-1 truncate text-xs font-medium text-platinum-700">{label}</p>
@@ -28,11 +36,11 @@ function Stat({ icon: Icon, label, value, tone = 'mocha', hint }: any) {
   );
 }
 
-function Onboarding({ projects, credentialCount }: any) {
+function Onboarding({ projects, credentialCount }: { projects: Project[]; credentialCount: number }) {
   const steps = [
     { label: 'Add a Vault credential', hint: 'Encrypted SSH or WinRM login', to: '/vault', done: credentialCount > 0 },
     { label: 'Create your first project', hint: 'Kubernetes, Kerberos or software', to: '/projects/new', done: projects.length > 0 },
-    { label: 'Check a connection', hint: 'Verify access before you run anything', to: projects[0] ? `/projects/${projects[0].id}` : '/projects/new', done: projects.some((p: any) => p.status !== 'Draft') },
+    { label: 'Check a connection', hint: 'Verify access before you run anything', to: projects[0] ? `/projects/${projects[0].id}` : '/projects/new', done: projects.some((p) => p.status !== 'Draft') },
   ];
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;
@@ -66,8 +74,8 @@ function Onboarding({ projects, credentialCount }: any) {
 
 export default function Projects() {
   const { user } = useAuth();
-  const [data, setData] = useState({ projects: [], stats: { byType: {} } });
-  const [credentials, setCredentials] = useState([]);
+  const [data, setData] = useState<ProjectsData>({ projects: [], stats: { byType: {} } });
+  const [credentials, setCredentials] = useState<Credential[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -86,7 +94,7 @@ export default function Projects() {
   const stats = data.stats || {};
   const hostCount = projects.reduce((sum, p) => sum + (p.hostCount || 0), 0);
 
-  const pill = (key: any, label: any, count: any) => (
+  const pill = (key: string, label: string, count: string | number) => (
     <button key={key} onClick={() => setType(key)} aria-pressed={type === key}
       className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${type === key ? 'bg-mocha-600 text-white shadow-sm' : 'bg-white text-platinum-700 ring-1 ring-inset ring-platinum-300 hover:bg-lavender-100'}`}>
       {label} <span className={type === key ? 'text-platinum-200' : 'text-platinum-400'}>{count}</span>

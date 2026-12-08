@@ -12,7 +12,7 @@ export const KUBERNETES_HOST_ROLES = ['Control Plane', 'Worker'];
 // shows the real effective CNI so a compatibility path is never a surprise.
 export const PROVISIONING_METHODS = ['RKE2', 'kubeadm', 'Kubespray'];
 export const CNI_OPTIONS = ['Calico', 'Cilium', 'Flannel', 'Weave', 'Canal'];
-const CNI_SUPPORT = {
+const CNI_SUPPORT: Record<string, Record<string, string>> = {
   RKE2: {
     Calico: 'calico', Cilium: 'cilium', Canal: 'canal',
     Flannel: 'none (Flannel manifest)', Weave: 'none (Weave manifest)',
@@ -27,13 +27,13 @@ const CNI_SUPPORT = {
   },
 };
 
-export function describeCniSupport(method: any, cni: any) {
+export function describeCniSupport(method: string, cni: string) {
   const value = (CNI_SUPPORT[method] || {})[cni];
   if (!value) return null;
   return `${method} → ${value}`;
 }
 
-export function rolesForType(type: any) {
+export function rolesForType(type: string) {
   if (type === 'kerberos') return KERBEROS_HOST_ROLES;
   if (type === 'kubernetes') return KUBERNETES_HOST_ROLES;
   return null; // plain Software hosts have no role to choose

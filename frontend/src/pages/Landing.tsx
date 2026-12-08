@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import type { PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -80,9 +81,9 @@ function MarketingNav() {
 }
 
 function ProductPreview() {
-  const sceneRef = useRef(null);
+  const sceneRef = useRef<HTMLDivElement | null>(null);
 
-  function handlePointerMove(event: any) {
+  function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
     const scene = sceneRef.current;
     if (!scene) return;
     const rect = scene.getBoundingClientRect();
@@ -174,7 +175,7 @@ function ProductPreview() {
           <div className="space-y-2 px-5 py-4">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-platinum-500">Workflow runs</p>
             {TYPES.map((type, index) => {
-              const meta = TYPE_META[type];
+              const meta = TYPE_META[type] ?? TYPE_META.kubernetes;
               const Icon = meta.icon;
               const status = ['Ready', 'Running', 'Queued'][index];
               const statusClass = [
@@ -260,7 +261,7 @@ function Features() {
 
         <div className="mt-10 grid gap-5 md:grid-cols-3">
           {TYPES.map((type) => {
-            const meta = TYPE_META[type];
+            const meta = TYPE_META[type] ?? TYPE_META.kubernetes;
             const Icon = meta.icon;
             return (
               <article key={type} className="kf-card group flex flex-col p-6 transition duration-200 hover:-translate-y-0.5 hover:border-mocha-300 hover:shadow-lg">

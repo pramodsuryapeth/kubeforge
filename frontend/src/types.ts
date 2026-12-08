@@ -13,14 +13,25 @@ export interface User {
   id?: string | number;
   name: string;
   email: string;
+  /** Session role (server-derived). Advisory only: every write route re-checks it. */
+  role?: 'viewer' | 'operator' | 'approver' | 'reviewer' | 'admin';
+  /** Server-derived tenant id; never send this from the client to select a tenant. */
+  tenantId?: string;
 }
 
 export interface AuthContextValue {
   user: User | null | undefined;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
+  registerCompany?: (name: string, email: string, password: string, companyName: string) => Promise<unknown>;
   googleSignIn: (credential: string, password?: string) => Promise<void>;
   logout: () => Promise<void>;
+  // Team & invitation
+  listTeamInvitations?: () => Promise<unknown[]>;
+  inviteTeamMember?: (email: string, role: string) => Promise<unknown>;
+  revokeTeamInvitation?: (id: string) => Promise<unknown>;
+  acceptInvitation?: (token: string, name?: string, password?: string) => Promise<unknown>;
+  teamMembers?: () => Promise<unknown[]>;
 }
 
 export interface ApiError extends Error {
@@ -210,7 +221,7 @@ export interface PortPromptData extends ApiRecord {
 }
 
 export interface StreamCallbacks {
-  onLog?: (line: string) => void;
+  onLog?: (entry: LogEntry) => void;
   onStep?: (message: string) => void;
   onStatus?: (status: string) => void;
   onDone?: (project: Project) => void;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
+import type { Project } from '../types.js';
 import { Spinner } from '../components/ui.jsx';
 import ProjectDetail from './ProjectDetail.jsx';
 import HostsProject from './HostsProject.jsx';
@@ -8,7 +9,7 @@ import HostsProject from './HostsProject.jsx';
 /** One URL per project; the page shown depends on what the project sets up. */
 export default function ProjectPage() {
   const { id } = useParams();
-  const [project, setProject] = useState(null);
+  const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => { api.getProject(id).then(setProject).catch((e) => setError(e.message)); }, [id]);

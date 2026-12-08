@@ -2,19 +2,37 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import type { AuthContextValue } from '../types.js';
+
+interface GoogleAccountsId {
+  initialize: (options: { client_id: string; callback: (response: { credential: string }) => void }) => void;
+  renderButton: (parent: HTMLElement, options: Record<string, string | number>) => void;
+}
+
+interface GoogleGlobal {
+  accounts?: { id?: GoogleAccountsId };
+}
+
+interface AuthConfig {
+  googleEnabled?: boolean;
+  googleClientId?: string;
+}
+
+declare global {
+  interface Window { google?: GoogleGlobal }
+}
 
 /** Load the official GIS script once, directly from Google (never self-hosted). */
 let gisLoad: Promise<void> | null = null;
 function loadGIS() {
-  const w: any = window;
-  if (w.google?.accounts?.id) return Promise.resolve();
+  if (window.google?.accounts?.id) return Promise.resolve();
   if (!gisLoad) {
     gisLoad = new Promise<void>((resolve, reject) => {
       const script = document.createElement('script');
       script.src = 'https://accounts.google.com/gsi/client';
       script.async = true;
       script.defer = true;
-      script.onload = () => (w.google?.accounts?.id ? resolve() : reject(new Error('Google sign-in is unavailable')));
+      script.onload = () => (window.google?.accounts?.id ? resolve() : reject(new Error('Google sign-in is unavailable')));
       script.onerror = () => { gisLoad = null; reject(new Error('Could not load Google sign-in')); };
       document.head.appendChild(script);
     });
@@ -28,12 +46,12 @@ function loadGIS() {
  * KubeForge session is issued.
  */
 export function GoogleSignIn() {
-  const { googleSignIn }: any = useAuth();
+  const { googleSignIn } = useAuth() as AuthContextValue;
   const navigate = useNavigate();
   const buttonRef = useRef<HTMLDivElement>(null);
   const credentialRef = useRef<string | null>(null);
   const signInRef = useRef<(credential: string, password?: string) => Promise<void>>(async () => {});
-  const [config, setConfig] = useState<any>(null);
+  const [config, setConfig] = useState<AuthConfig | null>(null);
   const [linkEmail, setLinkEmail] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -41,7 +59,7 @@ export function GoogleSignIn() {
 
   useEffect(() => {
     let alive = true;
-    api.authConfig().then((c: any) => { if (alive) setConfig(c); }).catch(() => {});
+    api.authConfig().then((c: AuthConfig) => { if (alive) setConfig(c); }).catch(() => {});
     return () => { alive = false; };
   }, []);
 
@@ -51,13 +69,14 @@ export function GoogleSignIn() {
     try {
       await googleSignIn(credential, password);
       navigate('/', { replace: true });
-    } catch (err: any) {
-      if (err.code === 'LINK_REQUIRED') {
+    } catch (err: unknown) {
+      const e = err as { code?: string; email?: string; message?: string };
+      if (e.code === 'LINK_REQUIRED') {
         credentialRef.current = credential;
-        setLinkEmail(err.email || '');
+        setLinkEmail(e.email || '');
         return;
       }
-      setError(err.message || 'Google sign-in failed');
+      setError(e.message || 'Google sign-in failed');
     } finally {
       setBusy(false);
     }
@@ -65,28 +84,53 @@ export function GoogleSignIn() {
   signInRef.current = signIn;
 
   useEffect(() => {
-    if (!config?.googleEnabled || !config.googleClientId || !buttonRef.current) return;
+    const clientId = config?.googleClientId;
+    if (!config?.googleEnabled || !clientId || !buttonRef.current) return;
     let cancelled = false;
     loadGIS().then(() => {
-      const google: any = (window as any).google;
-      if (cancelled || !google?.accounts?.id || !buttonRef.current) return;
-      buttonRef.current.innerHTML = '';
+      const google = window.google;
+      const button = buttonRef.current;
+      if (cancelled || !google?.accounts?.id || !button) return;
+      button.innerHTML = '';
       google.accounts.id.initialize({
-        client_id: config.googleClientId,
-        callback: (response: any) => { void signInRef.current(response.credential); },
+        client_id: clientId,
+        callback: (response: { credential: string }) => { void signInRef.current(response.credential); },
       });
-      google.accounts.id.renderButton(buttonRef.current, {
+      google.accounts.id.renderButton(button, {
         theme: 'outline',
         size: 'large',
         shape: 'rectangular',
         text: 'signin_with',
         width: 320,
       });
-    }).catch((err: any) => { if (!cancelled) setError(err.message || 'Google sign-in is unavailable'); });
+    }).catch((err: unknown) => {
+      if (!cancelled) setError(err instanceof Error ? err.message : 'Google sign-in is unavailable');
+    });
     return () => { cancelled = true; };
   }, [config]);
 
-  if (!config?.googleEnabled) return null;
+  if (!config) return null;
+
+  // We always render the Google-authentication section. The OFFICIAL GIS button
+  // (rendered into buttonRef) only appears when the backend has a client ID;
+  // otherwise we show a clearly disabled placeholder, never a broken button.
+  if (!config.googleEnabled) {
+    return (
+      <>
+        <div className="my-5 flex items-center gap-3">
+          <span className="h-px flex-1 bg-platinum-200" />
+          <span className="text-xs uppercase tracking-wide text-platinum-500">or</span>
+          <span className="h-px flex-1 bg-platinum-200" />
+        </div>
+        <button type="button" disabled title="Google sign-in is not configured on this server" className="kf-btn-ghost w-full cursor-not-allowed py-2.5 opacity-60">
+          Sign in with Google
+        </button>
+        <p className="mt-2 text-center text-xs text-platinum-500">
+          Google sign-in isn’t configured. Create a Google OAuth Web application client ID and set <code className="rounded bg-platinum-100 px-1">GOOGLE_CLIENT_ID</code>.
+        </p>
+      </>
+    );
+  }
 
   return (
     <>

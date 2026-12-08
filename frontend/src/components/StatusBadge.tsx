@@ -1,4 +1,4 @@
-const STYLES = {
+const STYLES: Record<string, string> = {
   Ready: 'bg-green-50 text-green-700 ring-green-200',
   Connected: 'bg-blue-50 text-blue-700 ring-blue-200',
   Discovered: 'bg-blue-50 text-blue-700 ring-blue-200',
@@ -17,7 +17,7 @@ const STYLES = {
   uninstalled: 'bg-green-50 text-green-700 ring-green-200',
 };
 
-const DOT = {
+const DOT: Record<string, string> = {
   Ready: 'bg-green-500',
   Connected: 'bg-blue-500',
   Discovered: 'bg-blue-500',
@@ -35,9 +35,10 @@ const DOT = {
   uninstalled: 'bg-green-500',
 };
 
-export default function StatusBadge({ status }: any) {
-  const style = STYLES[status] || STYLES.Draft;
-  const dot = DOT[status] || DOT.Draft;
+export default function StatusBadge({ status }: { status?: string | undefined }) {
+  const key = status ?? 'Draft';
+  const style = STYLES[key] ?? STYLES.Draft;
+  const dot = DOT[key] ?? DOT.Draft;
 
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${style}`}>

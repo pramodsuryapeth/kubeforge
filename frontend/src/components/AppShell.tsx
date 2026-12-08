@@ -1,44 +1,49 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  BookOpen, Boxes, ChevronLeft, ChevronRight, ExternalLink, KeyRound,
-  LayoutDashboard, LogOut, Menu, Plus, X,
+  BookOpen, Boxes, Building2, ChevronLeft, ChevronRight, ExternalLink, KeyRound,
+  LayoutDashboard, LogOut, Menu, Plus, Settings as SettingsIcon, Users, X,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext.jsx';
 
 const NAV = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/organization', label: 'Organization', icon: Building2 },
+  { to: '/team', label: 'Team', icon: Users },
   { to: '/projects/new', label: 'New project', icon: Plus },
   { to: '/vault', label: 'Vault', icon: KeyRound },
+  { to: '/settings', label: 'AI settings', icon: SettingsIcon },
 ];
 
-function sectionFor(pathname: any) {
+function sectionFor(pathname: string) {
   if (pathname.startsWith('/vault')) return 'Vault';
+  if (pathname.startsWith('/settings')) return 'AI settings';
   if (pathname.startsWith('/projects/new')) return 'New project';
   if (pathname.startsWith('/projects/')) return 'Project workspace';
   return 'Overview';
 }
 
 /** Authenticated SaaS shell with a collapsible desktop sidebar and a mobile slide-over. */
-export default function AppShell({ children }: any) {
+export default function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
-  const userRef = useRef(null);
+  const userRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
-    const close = (e: any) => { if (userRef.current && !userRef.current.contains(e.target)) setUserOpen(false); };
+    const close = (e: MouseEvent) => { if (userRef.current && !userRef.current.contains(e.target as Node)) setUserOpen(false); };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
 
-  const initials = (user?.name || '?').split(/\s+/).map((part: any) => part[0]).slice(0, 2).join('').toUpperCase();
+  const initials = (user?.name || '?').split(/\s+/).map((part: string) => part[0]).slice(0, 2).join('').toUpperCase();
   const section = sectionFor(location.pathname);
 
-  const navClass = ({ isActive }: any) => `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-white/15 text-white shadow-[inset_0_1px_0_rgba(255,255,255,.12)]' : 'text-platinum-200 hover:bg-white/10 hover:text-white'} ${desktopCollapsed ? 'lg:justify-center lg:px-0' : ''}`;
+  const navClass = ({ isActive }: { isActive: boolean }) => `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-white/15 text-white shadow-[inset_0_1px_0_rgba(255,255,255,.12)]' : 'text-platinum-200 hover:bg-white/10 hover:text-white'} ${desktopCollapsed ? 'lg:justify-center lg:px-0' : ''}`;
 
   const sidebar = (
     <>
@@ -59,7 +64,7 @@ export default function AppShell({ children }: any) {
       <nav className="mt-2 space-y-1 px-3" aria-label="Main">
         <p className={`px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-platinum-400 ${desktopCollapsed ? 'lg:hidden' : ''}`}>Workspace</p>
         {NAV.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={navClass} title={desktopCollapsed ? label : undefined}>
+          <NavLink key={to} to={to} end={Boolean(end)} className={navClass} title={desktopCollapsed ? label : undefined}>
             <Icon size={17} className="shrink-0 opacity-90" />
             <span className={`flex-1 ${desktopCollapsed ? 'lg:hidden' : ''}`}>{label}</span>
             {!desktopCollapsed && <ChevronRight size={14} className="opacity-0 transition group-hover:opacity-60" />}
