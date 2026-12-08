@@ -18,7 +18,7 @@ import re
 import threading
 import time
 
-from app import local_model
+from app import local_model, runtime_config
 from app.kb_loader import KBValidationError, validate_entry
 
 _DESTRUCTIVE = [
@@ -40,6 +40,31 @@ _MAX_TEXT = 240
 _MAX_COMMAND = 240
 _MAX_COMMANDS = 4
 _STATUSES = {"candidate", "approved", "rejected", "disabled"}
+
+
+def _cfg(key: str, fallback):
+    return runtime_config.value(key, fallback)
+
+
+def _enabled() -> bool:
+    return bool(_cfg("dynamicKbEnabled", _ENABLED))
+
+
+def _max_entries() -> int:
+    try:
+        return max(0, int(_cfg("maxDynamicKbEntries", _MAX_ENTRIES)))
+    except (TypeError, ValueError):
+        return _MAX_ENTRIES
+
+
+def _store_file() -> str:
+    """Per-tenant dynamic-KB store. Shared path when no tenant is active."""
+    tenant = runtime_config.tenant_id()
+    if not tenant:
+        return _STORE_PATH
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", tenant)[:80]
+    base = os.path.dirname(os.path.abspath(_STORE_PATH))
+    return os.path.join(base, f"tenant-{safe}-{os.path.basename(_STORE_PATH)}")
 
 _lock = threading.Lock()
 
@@ -84,25 +109,27 @@ def _identity(payload):
 
 
 def _load():
-    if not _ENABLED or not os.path.exists(_STORE_PATH):
+    path = _store_file()
+    if not _enabled() or not os.path.exists(path):
         return []
     try:
-        with open(_STORE_PATH, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8") as handle:
             raw = json.load(handle)
     except (OSError, ValueError, TypeError):
         return []
     if not isinstance(raw, list):
         return []
-    return [item for item in raw if isinstance(item, dict) and item.get("status") in _STATUSES][-_MAX_ENTRIES:]
+    return [item for item in raw if isinstance(item, dict) and item.get("status") in _STATUSES][-_max_entries():]
 
 
 def _save(entries):
-    directory = os.path.dirname(os.path.abspath(_STORE_PATH))
+    path = _store_file()
+    directory = os.path.dirname(os.path.abspath(path))
     os.makedirs(directory, exist_ok=True)
-    temporary = f"{_STORE_PATH}.tmp"
+    temporary = f"{path}.tmp"
     with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump(entries[-_MAX_ENTRIES:], handle, indent=2, ensure_ascii=False)
-    os.replace(temporary, _STORE_PATH)
+        json.dump(entries[-_max_entries():], handle, indent=2, ensure_ascii=False)
+    os.replace(temporary, path)
 
 
 def _build_entry(payload):
@@ -174,7 +201,7 @@ def _build_entry(payload):
 
 def propose(payload):
     """Creates or refreshes a candidate from a verified fix. Returns its id or None."""
-    if not _ENABLED or not isinstance(payload, dict):
+    if not _enabled() or not isinstance(payload, dict):
         return None
     candidate = _build_entry(payload)
     if not candidate or not candidate["verified"]:
@@ -212,7 +239,7 @@ def approve(entry_id, approved_by):
     Re-validates KB shape and every command against the reversible allow-list
     and destructive patterns at approval time; backend re-checks at apply time.
     """
-    if not _ENABLED or not _clip(approved_by):
+    if not _enabled() or not _clip(approved_by):
         return False
     with _lock:
         entries = _load()
@@ -237,7 +264,7 @@ def approve(entry_id, approved_by):
 
 
 def reject(entry_id, reason=""):
-    if not _ENABLED:
+    if not _enabled():
         return False
     with _lock:
         entries = _load()
@@ -252,7 +279,7 @@ def reject(entry_id, reason=""):
 
 def report_outcome(entry_id, success):
     """Demotes an approved entry that keeps failing after approval."""
-    if not _ENABLED:
+    if not _enabled():
         return False
     with _lock:
         entries = _load()
@@ -328,7 +355,7 @@ def status():
     counts = {name: 0 for name in sorted(_STATUSES)}
     for item in entries:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
-    return {"enabled": _ENABLED, "path": _STORE_PATH, "total": len(entries), "by_status": counts}
+    return {"enabled": _enabled(), "path": _store_file(), "total": len(entries), "by_status": counts}
 
 
 def reset_for_tests(path=None, enabled=True):

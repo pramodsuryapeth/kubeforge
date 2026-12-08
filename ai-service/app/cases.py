@@ -17,6 +17,8 @@ import re
 import threading
 import time
 
+from app import runtime_config
+
 _STORE_PATH = os.environ.get("CASES_PATH") or os.path.join(
     os.path.dirname(__file__), "..", "data", "cases.json"
 )
@@ -25,6 +27,36 @@ MAX_CASES = int(os.getenv("MAX_CASES", "250") or 250)
 MAX_COMMANDS = 4
 MAX_TEXT = 240
 MAX_COMMAND = 240
+
+
+def _cfg(key: str, fallback):
+    return runtime_config.value(key, fallback)
+
+
+def _enabled() -> bool:
+    return bool(_cfg("casesEnabled", _ENABLED))
+
+
+def _max_cases() -> int:
+    try:
+        return max(0, int(_cfg("maxCases", MAX_CASES)))
+    except (TypeError, ValueError):
+        return MAX_CASES
+
+
+def _store_file() -> str:
+    """Per-tenant case store. Falls back to the shared path when unauthenticated.
+
+    Tenant isolation means a fix verified in one organisation never informs the
+    retrieval of another. Without a tenant (self-hosted/tests) behaviour is
+    unchanged.
+    """
+    tenant = runtime_config.tenant_id()
+    if not tenant:
+        return _STORE_PATH
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", tenant)[:80]
+    base = os.path.dirname(os.path.abspath(_STORE_PATH))
+    return os.path.join(base, f"tenant-{safe}-{os.path.basename(_STORE_PATH)}")
 
 _lock = threading.Lock()
 _TOKEN_RE = re.compile(r"[a-z0-9_][a-z0-9_.:/-]*")
@@ -59,10 +91,11 @@ def _context(value):
 
 
 def _load():
-    if not _ENABLED or not os.path.exists(_STORE_PATH):
+    path = _store_file()
+    if not _enabled() or not os.path.exists(path):
         return []
     try:
-        with open(_STORE_PATH, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8") as handle:
             raw = json.load(handle)
     except (OSError, ValueError, TypeError):
         return []
@@ -85,16 +118,17 @@ def _load():
             except (TypeError, ValueError):
                 case["failures"] = 0
         normalised.append(case)
-    return normalised[-MAX_CASES:]
+    return normalised[-_max_cases():]
 
 
 def _save(cases):
-    directory = os.path.dirname(os.path.abspath(_STORE_PATH))
+    path = _store_file()
+    directory = os.path.dirname(os.path.abspath(path))
     os.makedirs(directory, exist_ok=True)
-    temporary = f"{_STORE_PATH}.tmp"
+    temporary = f"{path}.tmp"
     with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump(cases[-MAX_CASES:], handle, indent=2, ensure_ascii=False)
-    os.replace(temporary, _STORE_PATH)
+        json.dump(cases[-_max_cases():], handle, indent=2, ensure_ascii=False)
+    os.replace(temporary, path)
 
 
 def _identity(payload):
@@ -111,7 +145,7 @@ def _identity(payload):
 
 def record_case(payload, success=True):
     """Records one verified case. Returns its id, or None when not recordable."""
-    if not _ENABLED or not isinstance(payload, dict):
+    if not _enabled() or not isinstance(payload, dict):
         return None
 
     signature = _clip(payload.get("signature"))
@@ -225,7 +259,7 @@ def as_entry(case):
 
 def retrieve_cases(query, context=None, top_k=3):
     """Returns the most relevant verified cases as retrieval-ready entries."""
-    if not _ENABLED:
+    if not _enabled():
         return []
     query_tokens = _tokens(query)
     if not query_tokens:
@@ -249,7 +283,7 @@ def retrieve_cases(query, context=None, top_k=3):
 
 
 def status():
-    return {"enabled": _ENABLED, "cases": len(_load()), "path": _STORE_PATH}
+    return {"enabled": _enabled(), "cases": len(_load()), "path": _store_file()}
 
 
 def known_ids():

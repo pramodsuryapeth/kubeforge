@@ -23,17 +23,52 @@ import os
 import re
 import shlex
 import time
+import urllib.parse
 import urllib.request
 
+from app import runtime_config
+
 _TRUE = {"1", "true", "yes", "on"}
+
+# Cloud instance-metadata endpoints that must never be reachable via an
+# operator-supplied model URL (SSRF hardening). Local/private model hosts
+# (127.0.0.1, private ranges, compose `ollama`, ...) remain supported.
+_BLOCKED_MODEL_HOSTS = {"169.254.169.254", "169.254.170.2", "metadata.google.internal", "metadata"}
+
+
+def _safe_model_url(raw: str, default: str) -> str:
+    """Validate an Ollama-compatible base URL; fall back to `default`.
+
+    Rejects non-HTTP(S) schemes, embedded credentials and cloud metadata
+    hosts. Private-network model servers are intentionally allowed: local
+    embeddings and Ollama normally run on the same private network.
+    """
+    try:
+        parsed = urllib.parse.urlparse((raw or "").strip().rstrip("/"))
+    except (ValueError, AttributeError):
+        return default
+    if parsed.scheme not in ("http", "https"):
+        return default
+    if parsed.username or parsed.password:
+        return default
+    host = (parsed.hostname or "").lower()
+    if not host or host in _BLOCKED_MODEL_HOSTS:
+        return default
+    return parsed.geturl().rstrip("/")
 
 
 def _flag(name: str, default: str) -> bool:
     return os.getenv(name, default).strip().lower() in _TRUE
 
 
+def _cfg(key: str, fallback):
+    """Request-scoped override, falling back to the module/env default."""
+    return runtime_config.value(key, fallback)
+
+
 ENABLED = _flag("LOCAL_MODEL_ENABLED", "true")
-URL = os.getenv("LOCAL_MODEL_URL", "http://127.0.0.1:11434").rstrip("/")
+_DEFAULT_URL = "http://127.0.0.1:11434"
+URL = _safe_model_url(os.getenv("LOCAL_MODEL_URL", _DEFAULT_URL), _DEFAULT_URL)
 MODEL = os.getenv("LOCAL_MODEL", "qwen2.5:3b-instruct")
 TIMEOUT = float(os.getenv("LOCAL_MODEL_TIMEOUT", "6") or 6)
 MAX_PROMPT = int(os.getenv("LOCAL_MODEL_MAX_PROMPT", "6000") or 6000)
@@ -43,14 +78,72 @@ DYNAMIC_APPLY_ENABLED = _flag("DYNAMIC_APPLY_ENABLED", "true")
 # A dead local model must not add a timeout to every diagnosis.
 _COOLDOWN_SECONDS = 30.0
 _down_until = 0.0
+# Per-tenant cooldowns: one tenant's failed model must not suppress another
+# tenant's requests. The unscoped `_down_until` above keeps legacy/test and
+# single-tenant behaviour. Keyed by `runtime_config.tenant_id()`.
+_down_until_by_tenant: dict[str, float] = {}
+
+
+def _tenant_scope() -> str:
+    try:
+        return runtime_config.tenant_id() or ""
+    except Exception:
+        return ""
+
+
+def _model_down() -> bool:
+    now = time.monotonic()
+    scope = _tenant_scope()
+    if scope:
+        return now < _down_until_by_tenant.get(scope, 0.0)
+    return now < _down_until
+
+
+def _set_model_down(until: float) -> None:
+    scope = _tenant_scope()
+    if scope:
+        if len(_down_until_by_tenant) > 10_000:
+            _prune_down_map(_down_until_by_tenant)
+        _down_until_by_tenant[scope] = until
+    else:
+        globals()["_down_until"] = until
+
+
+def _prune_down_map(mapping: dict[str, float]) -> None:
+    now = time.monotonic()
+    for key in [k for k, v in mapping.items() if v <= now]:
+        mapping.pop(key, None)
+    if len(mapping) > 10_000:
+        mapping.clear()
+
 
 # Optional semantic reranking. Disabled by default because a deployment may
 # only have the planner model pulled; enable after pulling EMBEDDINGS_MODEL.
 EMBEDDINGS_ENABLED = _flag("LOCAL_EMBEDDINGS_ENABLED", "false")
 EMBEDDINGS_MODEL = os.getenv("LOCAL_EMBEDDINGS_MODEL", "nomic-embed-text")
-EMBEDDINGS_URL = os.getenv("LOCAL_EMBEDDINGS_URL", URL)
+EMBEDDINGS_URL = _safe_model_url(os.getenv("LOCAL_EMBEDDINGS_URL", URL), URL)
 _embedding_cache = {}
+_embedding_cache_max = 512
 _embeddings_down_until = 0.0
+_embeddings_down_until_by_tenant: dict[str, float] = {}
+
+
+def _embeddings_down() -> bool:
+    now = time.monotonic()
+    scope = _tenant_scope()
+    if scope:
+        return now < _embeddings_down_until_by_tenant.get(scope, 0.0)
+    return now < _embeddings_down_until
+
+
+def _set_embeddings_down(until: float) -> None:
+    scope = _tenant_scope()
+    if scope:
+        if len(_embeddings_down_until_by_tenant) > 10_000:
+            _prune_down_map(_embeddings_down_until_by_tenant)
+        _embeddings_down_until_by_tenant[scope] = until
+    else:
+        globals()["_embeddings_down_until"] = until
 
 # Guard rails mirrored in backend/src/services/dynamicAiGuard.js. The backend
 # re-validates everything. Output is accepted only when the whole command is on
@@ -152,15 +245,32 @@ def _allowed_path(path: str) -> bool:
 
 def status() -> dict:
     return {
-        "enabled": ENABLED,
-        "model": MODEL,
+        "enabled": _cfg("localModelEnabled", ENABLED),
+        "model": _cfg("localModel", MODEL),
         "url": URL,
         "timeout_seconds": TIMEOUT,
-        "embeddings_enabled": EMBEDDINGS_ENABLED,
+        "embeddings_enabled": _cfg("localEmbeddingsEnabled", EMBEDDINGS_ENABLED),
         "embeddings_model": EMBEDDINGS_MODEL,
-        "dynamic_investigation": DYNAMIC_INVESTIGATION_ENABLED,
-        "dynamic_apply": DYNAMIC_APPLY_ENABLED,
+        "dynamic_investigation": _cfg("dynamicInvestigationEnabled", DYNAMIC_INVESTIGATION_ENABLED),
+        "dynamic_apply": _cfg("dynamicApplyEnabled", DYNAMIC_APPLY_ENABLED),
     }
+
+
+def model_enabled() -> bool:
+    """Request-scoped local-model toggle (falls back to env/global)."""
+    return bool(_cfg("localModelEnabled", ENABLED))
+
+
+def dynamic_investigation_enabled() -> bool:
+    return bool(_cfg("dynamicInvestigationEnabled", DYNAMIC_INVESTIGATION_ENABLED))
+
+
+def dynamic_apply_enabled() -> bool:
+    return bool(_cfg("dynamicApplyEnabled", DYNAMIC_APPLY_ENABLED))
+
+
+def embeddings_enabled() -> bool:
+    return bool(_cfg("localEmbeddingsEnabled", EMBEDDINGS_ENABLED))
 
 
 def _clip(value, limit: int) -> str:
@@ -182,11 +292,10 @@ def _extract_json(text) -> dict | None:
 
 def _post_generate(prompt: str, num_predict: int = 400) -> dict | None:
     """One bounded Ollama-compatible request. A failure enters a cooldown."""
-    global _down_until
-    if not ENABLED or time.monotonic() < _down_until:
+    if not _cfg("localModelEnabled", ENABLED) or _model_down():
         return None
     payload = json.dumps({
-        "model": MODEL,
+        "model": _cfg("localModel", MODEL),
         "prompt": prompt[:MAX_PROMPT],
         "format": "json",
         "stream": False,
@@ -204,11 +313,11 @@ def _post_generate(prompt: str, num_predict: int = 400) -> dict | None:
         parsed = _extract_json(body.get("response"))
         if parsed is None:
             raise ValueError("local model did not return a JSON object")
-        _down_until = 0.0
+        _set_model_down(0.0)
         return parsed
     except Exception:
         # A model outage is optional degradation, never a failed repair.
-        _down_until = time.monotonic() + _COOLDOWN_SECONDS
+        _set_model_down(time.monotonic() + _COOLDOWN_SECONDS)
         return None
 
 
@@ -435,7 +544,7 @@ def _fix_command_ok(command, os_name: str = None) -> bool:
 
 def probe(context: dict) -> dict | None:
     """Dynamic investigation: local-SLM-written, validated read-only probes."""
-    if not ENABLED or not DYNAMIC_INVESTIGATION_ENABLED:
+    if not _cfg("localModelEnabled", ENABLED) or not _cfg("dynamicInvestigationEnabled", DYNAMIC_INVESTIGATION_ENABLED):
         return None
     raw = _post_generate(build_probe_prompt(context), num_predict=240)
     if not raw or not _has_only_fields(raw, "probe"):
@@ -453,7 +562,7 @@ def probe(context: dict) -> dict | None:
 
 def freeform_plan(context: dict) -> dict | None:
     """Dynamic apply: local-SLM-written, validated remediation steps."""
-    if not ENABLED or not DYNAMIC_APPLY_ENABLED:
+    if not _cfg("localModelEnabled", ENABLED) or not _cfg("dynamicApplyEnabled", DYNAMIC_APPLY_ENABLED):
         return None
     raw = _post_generate(build_freeform_prompt(context), num_predict=500)
     if not raw or not _has_only_fields(raw, "freeform") or raw.get("manual_review") is True:
@@ -529,7 +638,7 @@ def build_review_prompt(context: dict) -> str:
 
 def review(context: dict) -> dict | None:
     """Optional high-level review. Output is treated as untrusted advice."""
-    if not ENABLED:
+    if not _cfg("localModelEnabled", ENABLED):
         return None
     raw = _post_generate(build_review_prompt(context), num_predict=240)
     if not raw or not _has_only_fields(raw, "review"):
@@ -561,9 +670,8 @@ def _cosine(left, right) -> float:
 
 def similarity(query: str, documents: list) -> list | None:
     """Optional Ollama /api/embed reranking. Returns None when unavailable."""
-    global _embeddings_down_until
     documents = list(documents or [])
-    if not EMBEDDINGS_ENABLED or not documents or time.monotonic() < _embeddings_down_until:
+    if not _cfg("localEmbeddingsEnabled", EMBEDDINGS_ENABLED) or not documents or _embeddings_down():
         return None
 
     keys = [hashlib.sha1(text.encode("utf-8")).hexdigest() for text in [query, *documents]]
@@ -590,10 +698,15 @@ def similarity(query: str, documents: list) -> list | None:
                 raise ValueError("local embedding service returned an invalid vector list")
             for (key, _), vector in zip(missing, vectors):
                 if isinstance(vector, list) and vector:
+                    # Bounded cache: content-keyed, safe across tenants; evict
+                    # oldest entries when the cap is reached.
+                    if len(_embedding_cache) >= _embedding_cache_max:
+                        for stale in list(_embedding_cache.keys())[: _embedding_cache_max // 4]:
+                            _embedding_cache.pop(stale, None)
                     _embedding_cache[key] = [float(value) for value in vector]
-            _embeddings_down_until = 0.0
+            _set_embeddings_down(0.0)
         except Exception:
-            _embeddings_down_until = time.monotonic() + _COOLDOWN_SECONDS
+            _set_embeddings_down(time.monotonic() + _COOLDOWN_SECONDS)
             return None
 
     query_vector = _embedding_cache.get(keys[0])
