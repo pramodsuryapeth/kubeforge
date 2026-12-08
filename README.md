@@ -287,7 +287,7 @@ npm run test:ci
 npm run test:coverage
 ```
 
-`npm run check` is **not currently green on this converted TypeScript tree**; CI uses `npm run check:test-syntax`. `npm run test:ci` is green. Live-server tests are not CI-safe: `npm run test:live:ai`, `test:live:windows`, `test:live:sandbox`, `test:install`, `test:windows`. `KF_SCRIPT_DIR`, real MongoDB, SSH/WinRM, pwsh, Docker/VM infra, `AI_SERVICE_URL`, `AI_ADMIN_TOKEN`, `CREDENTIAL_ENCRYPTION_KEY`, `JWT_SECRET`, `MONGODB_URI`, `PUBLIC_BASE_URL` are required where applicable.
+`npm run check` is strict and green for both backend and frontend; `npm run test:ci` is green. Live-server tests are not CI-safe: `npm run test:live:ai`, `test:live:windows`, `test:live:sandbox`, `test:install`, `test:windows`. `KF_SCRIPT_DIR`, real MongoDB, SSH/WinRM, pwsh, Docker/VM infra, `AI_SERVICE_URL`, `AI_ADMIN_TOKEN`, `CREDENTIAL_ENCRYPTION_KEY`, `JWT_SECRET`, `MONGODB_URI`, `PUBLIC_BASE_URL` are required where applicable. See [`docs/TESTING.md`](docs/TESTING.md).
 
 Security checks:
 ```bash
@@ -342,7 +342,7 @@ Pull requests into `main` automatically run `.github/workflows/pre-merge.yml`.
 - Frontend: `check:test-syntax`, `test:coverage`, production build, `npm audit --audit-level=high`.
 - AI service: `coverage.sh`, golden-set, **held-out challenge set**, latency benchmark, `pip-audit`.
 - Code is **TypeScript `.ts/.tsx/.cts/.mts`, `.jsx` imports resolved by Vite, Python**. No JS-only claim.
-- CI-safe local integration/fake SSH runs; live tests skipped: real AI service, real MongoDB, real SSH/WinRM, pwsh, Docker/VM infra, `test:live:*`, `ui-sandbox`. **`npm run check` is not currently green; don't claim.**
+- CI-safe local integration/fake SSH runs; live tests skipped: real AI service, real MongoDB, real SSH/WinRM, pwsh, Docker/VM infra, `test:live:*`, `ui-sandbox`. `npm run check` is strict and green for backend and frontend.
 
 The required status check names are:
 

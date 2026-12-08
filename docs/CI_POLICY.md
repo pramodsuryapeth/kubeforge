@@ -35,3 +35,16 @@ cd backend && npm run check && npm run test:ci
 cd frontend && npm run check && npm run test:ci
 cd ai-service && bash scripts/coverage.sh
 ```
+
+## Typecheck status
+
+`npm run check` (`tsc -p tsconfig.json`, strict) is **required** in CI for both
+backend and frontend and currently passes with **zero errors**. No `any`
+suppressions (`as any`, `@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`),
+no weakened `tsconfig`, and no lowered coverage thresholds.
+
+Required gates are:
+`npm run check`, `check:test-syntax`, `npm run test:coverage`,
+`npm run test:integration:ci`, `npm run test:ci`, `npm audit --audit-level=high`
+(backend + frontend), `npm run build` (frontend), Python `coverage.sh`,
+golden/challenge evals, `pip-audit`, gitleaks, Trivy, and Docker builds.
