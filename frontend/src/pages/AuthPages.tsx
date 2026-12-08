@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Boxes, ShieldCheck, Sparkles } from 'lucide-react';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { GoogleSignIn } from '../components/GoogleSignIn.jsx';
 import { TYPE_META } from '../components/ui.jsx';
 
 function Shell({ title, subtitle, children, footer }: any) {
@@ -76,6 +77,7 @@ export function Login() {
         <input id="password" type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="kf-input" />
         <button type="submit" disabled={busy} className="kf-btn-primary mt-6 w-full py-2.5">{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
+      <GoogleSignIn />
     </Shell>
   );
 }
@@ -96,7 +98,7 @@ export function Register() {
   const set = (k: any) => (e: any) => setForm({ ...form, [k]: e.target.value });
 
   return (
-    <Shell title="Create your account" subtitle="Your projects and vault credentials stay private to you." footer={<>Already registered? <Link to="/login" className="font-medium text-mocha-700 hover:underline">Sign in</Link></>}>
+    <Shell title="Create your account" subtitle="Your projects and vault credentials stay private to you." footer={<><Link to="/register-company" className="font-medium text-mocha-700 hover:underline">Create a company workspace</Link> · {/* or personal */}Already registered? <Link to="/login" className="font-medium text-mocha-700 hover:underline">Sign in</Link></>}>
       <form onSubmit={submit}>
         <Err>{error}</Err>
         <label className="kf-label" htmlFor="name">Name</label>
@@ -110,6 +112,7 @@ export function Register() {
         <input id="confirm" type="password" required autoComplete="new-password" value={form.confirm} onChange={set('confirm')} className="kf-input" />
         <button type="submit" disabled={busy} className="kf-btn-primary mt-6 w-full py-2.5">{busy ? 'Creating account…' : 'Create account'}</button>
       </form>
+      <GoogleSignIn />
     </Shell>
   );
 }

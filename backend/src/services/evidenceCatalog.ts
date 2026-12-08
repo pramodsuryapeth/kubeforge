@@ -80,7 +80,31 @@ const CATALOG = [
   },
 ];
 
-const TAGS = [
+interface InvestigationLike {
+  key?: string | null;
+  label?: string | null;
+  playbookId?: string | null;
+  signatures?: string[] | null;
+}
+
+interface IssueLike {
+  key?: string;
+  label?: string;
+  description?: string;
+}
+
+interface ContextLike {
+  method?: string;
+  stage?: string;
+  software?: string;
+  os?: string;
+}
+
+interface EvidenceLike {
+  command?: string;
+}
+
+const TAGS: Array<[string, RegExp]> = [
   ['cni', /cni|calico|cilium|flannel|weave|canal|pod ?cidr|ipam|kube-proxy/i],
   ['kubernetes', /kube|rke2|kubeadm|kubespray|cluster|node|pod|etcd/i],
   ['validation', /validation|not ready|crashloop|unhealthy/i],
@@ -96,14 +120,14 @@ const TAGS = [
   ['windows', /powershell|winrm|scheduled task|execution policy|iis/i],
 ];
 
-function tagsFor(investigation = {}, issue = {}, context = {}) {
+function tagsFor(investigation: InvestigationLike = {}, issue: IssueLike = {}, context: ContextLike = {}) {
   const text = [
     investigation.key, investigation.label, investigation.playbookId,
     issue.key, issue.label, issue.description,
     ...(investigation.signatures || []),
     context.method, context.stage, context.software,
   ].filter(Boolean).join('\n');
-  const tags = new Set();
+  const tags = new Set<string>();
   for (const [tag, pattern] of TAGS) {
     if (pattern.test(text)) tags.add(tag);
   }
@@ -116,11 +140,17 @@ function tagsFor(investigation = {}, issue = {}, context = {}) {
 /** Chooses up to `limit` probes that have not already been collected. */
 function selectProbes({
   investigation = {}, issue = {}, context = {}, evidence = [], limit = 2,
+}: {
+  investigation?: InvestigationLike;
+  issue?: IssueLike;
+  context?: ContextLike;
+  evidence?: EvidenceLike[];
+  limit?: number;
 } = {}) {
   const tags = tagsFor(investigation, issue, context);
   const os = context.os === 'windows' ? 'windows' : 'linux';
   const seen = new Set((evidence || []).map((item) => String(item && item.command || '').trim()));
-  const chosen = [];
+  const chosen: string[] = [];
 
   for (const group of CATALOG) {
     if (group.os && group.os !== os) continue; // eslint-disable-line no-continue

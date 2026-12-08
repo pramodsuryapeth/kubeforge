@@ -1,8 +1,9 @@
 # KubeForge backend (Node/Express + TypeScript). Build context: ./backend
-FROM node:25-alpine
+FROM node:24.23.0-alpine3.24
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package*.json ./
+COPY vendor ./vendor
 RUN npm ci --omit=dev && npm cache clean --force
 # Kubespray provisioning runs ansible-playbook from the backend, not on the VMs.
 # These are the non-ansible packages from Kubespray's requirements.txt; baking

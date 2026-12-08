@@ -18,7 +18,7 @@ raises risk; it never lowers the safety bar.
 """
 import os
 
-from app import local_model
+from app import local_model, runtime_config
 
 _TRUE = {"1", "true", "yes", "on"}
 _CHECK_CONFIDENCE = 0.62
@@ -39,10 +39,20 @@ ENABLED = _flag("HIGH_LEVEL_REASONING_ENABLED", "true")
 MODEL_REVIEW_ENABLED = _flag("HIGH_LEVEL_MODEL_REVIEW_ENABLED", "false")
 
 
+def enabled() -> bool:
+    """Request-scoped high-level reasoning toggle (falls back to env/global)."""
+    return bool(runtime_config.value("highLevelReasoningEnabled", ENABLED))
+
+
+def model_review_enabled() -> bool:
+    """Request-scoped model-review toggle (falls back to env/global)."""
+    return bool(runtime_config.value("highLevelModelReviewEnabled", MODEL_REVIEW_ENABLED))
+
+
 def status() -> dict:
     return {
-        "enabled": ENABLED,
-        "model_review": MODEL_REVIEW_ENABLED,
+        "enabled": enabled(),
+        "model_review": model_review_enabled(),
         "ambiguity_margin": _AMBIGUITY_MARGIN,
         "confidence_gain_allowed": False,
     }
@@ -222,7 +232,7 @@ def apply_model_review(result: dict, results: list, reasoning: dict, evidence: l
     lower confidence. It cannot add or select a remediation plan, change
     matched_id/root_cause/planner, or lower risk.
     """
-    raw = local_model.review(review_context(result, results, evidence, context)) if MODEL_REVIEW_ENABLED else None
+    raw = local_model.review(review_context(result, results, evidence, context)) if model_review_enabled() else None
     if not raw:
         return result, reasoning
 

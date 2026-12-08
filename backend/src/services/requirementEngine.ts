@@ -74,6 +74,24 @@ const BASE_LINUX_FACTS = [
   'existingK8sLeftovers', 'containerRuntimeActive', 'diskFreeGb',
 ];
 
+interface MethodProfile {
+  checks: string[];
+  discoveryFacts: string[];
+  evidenceCommands: string[];
+  minCpuCores: { controlPlane: number; worker: number };
+  minRamGb: { controlPlane: number; worker: number };
+}
+
+interface ProjectLike {
+  type?: string;
+  provisioningMethod?: string;
+  cni?: string;
+  kubernetesVersion?: string;
+  podCidr?: string;
+  serviceCidr?: string;
+  vms?: Array<{ role?: string }>;
+}
+
 /** Facts the AI should see in currentState, plus extra read-only commands worth collecting. */
 const METHOD_PROFILES = {
   RKE2: {
@@ -109,14 +127,18 @@ const METHOD_PROFILES = {
     minCpuCores: { controlPlane: 2, worker: 1 },
     minRamGb: { controlPlane: 2, worker: 2 },
   },
-};
+} satisfies Record<string, MethodProfile>;
 
-function checksForMethod(method: any) {
-  const profile = METHOD_PROFILES[method] || METHOD_PROFILES.kubeadm;
+function profileFor(method: string): MethodProfile {
+  return (METHOD_PROFILES as Record<string, MethodProfile>)[method] ?? METHOD_PROFILES.kubeadm;
+}
+
+function checksForMethod(method: string) {
+  const profile = profileFor(method);
   return CHECKS.filter((check) => profile.checks.includes(check.key));
 }
 
-function desiredStateSignature(project = {}) {
+function desiredStateSignature(project: ProjectLike = {}) {
   return JSON.stringify([
     project.type || 'kubernetes',
     project.provisioningMethod,
@@ -124,7 +146,7 @@ function desiredStateSignature(project = {}) {
     project.kubernetesVersion,
     project.podCidr,
     project.serviceCidr,
-    (project.vms || []).map((v: any) => v.role).sort(),
+    (project.vms || []).map((v) => v.role).sort(),
   ]);
 }
 
@@ -133,10 +155,11 @@ function desiredStateSignature(project = {}) {
  * signature lets setup/retry rebuild it when a CNI, CIDR or method changes
  * instead of comparing new hosts against a stale snapshot.
  */
-function buildDesiredState(project = {}) {
-  const method = METHOD_PROFILES[project.provisioningMethod] ? project.provisioningMethod : 'kubeadm';
-  const profile = METHOD_PROFILES[method];
-  const hasControlPlane = (project.vms || []).some((v: any) => v.role === 'Control Plane');
+function buildDesiredState(project: ProjectLike = {}) {
+  const requested = project.provisioningMethod ?? '';
+  const method = requested in METHOD_PROFILES ? requested : 'kubeadm';
+  const profile = profileFor(method);
+  const hasControlPlane = (project.vms || []).some((v) => v.role === 'Control Plane');
   const support = cniSupport(method, project.cni);
 
   return {

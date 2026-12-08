@@ -30,7 +30,7 @@ export default function DynamicForm({ fields, values, onChange }: any) {
           )}
           {f.type === 'number' && <input type="number" value={values[f.key] ?? ''} placeholder={fieldExample(f)} min={f.min} max={f.max} onChange={(e) => set(f.key, e.target.value)} className={input} />}
           {f.type === 'select' && (
-            <select value={values[f.key] ?? ''} placeholder={fieldExample(f)} onChange={(e) => set(f.key, e.target.value)} className={input}>
+            <select value={values[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)} className={input}>
               {f.options.map((o: any) => <option key={o} value={o}>{o}</option>)}
             </select>
           )}
@@ -50,7 +50,7 @@ function Instances({ field, rows, onChange }: any) {
   const add = () => {
     const n = rows.length + 1;
     const last = rows[rows.length - 1];
-    const next = { name: `inst${n}`, [field.portKey]: last ? Number(last[field.portKey]) + 10 : '' };
+    const next: Record<string, unknown> = { name: `inst${n}`, [field.portKey]: last ? Number(last[field.portKey]) + 10 : '' };
     extra.forEach((e: any) => { if (e.type === 'boolean') next[e.key] = false; else next[e.key] = ''; });
     onChange([...rows, next]);
   };

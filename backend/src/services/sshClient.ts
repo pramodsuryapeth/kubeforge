@@ -1,10 +1,23 @@
 import crypto from 'crypto';
 import mod_62 from 'ssh2';
+import type { Client as SshClient } from 'ssh2';
 import mod_63 from './shellQuote.ts';
 const { Client } = mod_62;
 const { shellSingleQuote } = mod_63;
 
 const DEFAULT_TIMEOUT_MS = 10000;
+
+export interface SshExecResult {
+  stdout: string;
+  stderr: string;
+  code: number;
+}
+
+/** ssh2 Client with the additional host-key metadata KubeForge attaches on ready. */
+export interface KubeForgeConnection extends SshClient {
+  kubeforgeHostKey?: string;
+  kubeforgeHostKeyPinned?: boolean;
+}
 
 /**
  * SSH host-key trust.
@@ -36,9 +49,9 @@ function sshHostKeyPolicy(vm: any) {
   return globalPolicy === 'strict' || vmPolicy === 'strict' ? 'strict' : 'tofu';
 }
 
-function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
-  return new Promise((resolve, reject) => {
-    const conn = new Client();
+function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}): Promise<KubeForgeConnection> {
+  return new Promise<KubeForgeConnection>((resolve, reject) => {
+    const conn: KubeForgeConnection = new Client();
     const pinned = normaliseSshFingerprint(vm && (vm.sshHostKeyFingerprint || vm.hostKeyFingerprint));
     const policy = sshHostKeyPolicy(vm);
     let presented = '';
@@ -81,8 +94,8 @@ function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}
     conn.on('ready', () => {
       if (settled) return;
       settled = true;
-      (conn as any).kubeforgeHostKey = presented;
-      (conn as any).kubeforgeHostKeyPinned = Boolean(pinned);
+      (conn as KubeForgeConnection).kubeforgeHostKey = presented;
+      (conn as KubeForgeConnection).kubeforgeHostKeyPinned = Boolean(pinned);
       resolve(conn);
     });
     conn.on('error', (err: any) => {
@@ -102,8 +115,8 @@ function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}
  * on the remote user having passwordless (NOPASSWD) sudo configured for
  * automation — see README.md.
  */
-function exec(conn: any, command: any, { sudo = false, password = null } = {}) {
-  return new Promise((resolve, reject) => {
+function exec(conn: any, command: any, { sudo = false, password = null }: { sudo?: boolean; password?: string | null } = {}): Promise<SshExecResult> {
+  return new Promise<SshExecResult>((resolve, reject) => {
     const finalCommand = sudo
       ? `sudo -S -p '' bash -c ${shellSingleQuote(command)}`
       : command;
@@ -128,7 +141,7 @@ function exec(conn: any, command: any, { sudo = false, password = null } = {}) {
 }
 
 /** Opens a connection, runs `fn(conn)`, and always closes the connection afterward. */
-async function withConnection(vm: any, credential: any, fn: any, opts: any) {
+async function withConnection<T>(vm: any, credential: any, fn: (conn: KubeForgeConnection) => T | Promise<T>, opts?: any): Promise<T> {
   const conn = await connect(vm, credential, opts);
   try {
     return await fn(conn);

@@ -17,10 +17,11 @@ const IP_REGEX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 function validateCIDR(cidr: any) {
   if (typeof cidr !== 'string' || !CIDR_REGEX.test(cidr)) return false;
-  const [, a, b, c, d, prefix] = cidr.match(CIDR_REGEX);
-  const octets = [a, b, c, d].map(Number);
+  const match = cidr.match(CIDR_REGEX);
+  if (!match) return false;
+  const octets = match.slice(1, 5).map(Number);
   if (octets.some((o) => o > 255)) return false;
-  const p = Number(prefix);
+  const p = Number(match[5]);
   return p >= 0 && p <= 32;
 }
 
@@ -33,7 +34,7 @@ function validateCNI(cni: any) {
 }
 
 function validateVMConfig(vms: any) {
-  const errors = [];
+  const errors: string[] = [];
   if (!Array.isArray(vms) || vms.length === 0) {
     return ['At least one VM/host is required'];
   }
@@ -48,14 +49,14 @@ function validateVMConfig(vms: any) {
 }
 
 function validateRoles(vms: any) {
-  const errors = [];
+  const errors: string[] = [];
   const controlPlaneCount = (vms || []).filter((v: any) => v.role === 'Control Plane').length;
   if (controlPlaneCount === 0) errors.push('At least one VM must have the Control Plane role');
   return errors;
 }
 
 function validateProjectConfig(payload: any) {
-  const errors = [];
+  const errors: string[] = [];
   if (!payload.name || !payload.name.trim()) errors.push('Project name is required');
   if (!payload.kubernetesVersion) errors.push('Kubernetes version is required');
   errors.push(...validateDistribution(payload));
@@ -73,7 +74,7 @@ function validateProjectConfig(payload: any) {
  * Throws a { status, message, errors } object on failure.
  */
 function buildProject(payload: any) {
-  const errors = [
+  const errors: string[] = [
     ...validateProjectConfig(payload),
     ...validateVMConfig(payload.vms),
     ...validateRoles(payload.vms),
@@ -148,7 +149,7 @@ function rolesFor(projectType: any) {
 
 /** Kerberos details collected on the New Project form, validated with the same rules as the wizard. */
 function validateKerberosSetup(setup: any, { requirePassword = true } = {}) {
-  const errors = [];
+  const errors: string[] = [];
   const s = setup || {};
   try {
     catalogNormalize('kerberos', { domain_fqdn: s.domain_fqdn, netbios_name: s.netbios_name });
@@ -160,9 +161,19 @@ function validateKerberosSetup(setup: any, { requirePassword = true } = {}) {
   return errors;
 }
 
+export interface HostLike {
+  name?: string;
+  ip?: string;
+  role?: string;
+  os?: string;
+  credentialRef?: string;
+  port?: unknown;
+  [key: string]: unknown;
+}
+
 /** Validation for editing one existing host (name changes must not collide with another host). */
-function validateHostPatch(patch: any, projectType: any, existing = [], currentName = null) {
-  const errors = [];
+function validateHostPatch(patch: any, projectType: any, existing: HostLike[] = [], currentName: string | null = null) {
+  const errors: string[] = [];
   if (!patch || typeof patch !== 'object') return ['No host changes were supplied'];
   if (patch.name !== undefined) {
     if (!HOST_NAME_RE.test(String(patch.name))) errors.push('Host name must be 1-48 characters: letters, digits, _ . -');
@@ -191,8 +202,8 @@ function validateHostPatch(patch: any, projectType: any, existing = [], currentN
 }
 
 /** Hosts of a Software/Kerberos project. `existing` = hosts already in the project. */
-function validateHosts(hosts: any, existing = [], projectType = 'software') {
-  const errors = [];
+function validateHosts(hosts: any, existing: HostLike[] = [], projectType = 'software') {
+  const errors: string[] = [];
   if (!Array.isArray(hosts) || hosts.length === 0) return ['Add at least one host'];
   if (existing.length + hosts.length > MAX_HOSTS) errors.push(`A project can hold at most ${MAX_HOSTS} hosts (it has ${existing.length}, you are adding ${hosts.length})`);
   const names = new Set(existing.map((v) => v.name));

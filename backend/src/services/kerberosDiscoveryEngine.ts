@@ -24,67 +24,93 @@ const WINDOWS_COMMANDS = {
   timeSynced: '[DateTime]::Now.ToString("o")',
 };
 
-function entry(host: any, command: any, output: any, stage = 'discovery') {
+interface CommandResult {
+  stdout: string;
+  stderr?: string;
+  code?: number;
+}
+
+interface DiscoveryEntry {
+  time: string;
+  host: string;
+  command: string;
+  output: string;
+  stage: string;
+}
+
+interface DiscoveryResult {
+  vmName: string;
+  ip: string;
+  role: string;
+  os: string;
+  osLabel: string;
+  connection: string;
+  checkedAt: string;
+  error?: string;
+  [key: string]: unknown;
+}
+
+function entry(host: any, command: any, output: any, stage = 'discovery'): DiscoveryEntry {
   return { time: new Date().toISOString(), host, command, output, stage };
 }
 
-async function discoverLinux(vm: any, onLog: any) {
+async function discoverLinux(vm: any, onLog: any): Promise<DiscoveryResult> {
   const credential = await getCredential(vm.credentialRef);
   if (!credential) throw new Error(`No credential registered for "${vm.credentialRef}"`);
   const host = `${vm.name} (${vm.ip})`;
 
   return sshClient.withConnection(vm, credential, async (conn: any) => {
-    const run = async (cmd: any) => {
+    const run = async (cmd: string): Promise<CommandResult> => {
       const result = await sshClient.exec(conn, cmd);
       const log = entry(host, cmd, result.stdout || result.stderr || '(no output)');
       if (onLog) onLog(log);
       return result;
     };
 
-    const out = {};
+    const out: Record<string, CommandResult> = {};
     for (const [key, cmd] of Object.entries(LINUX_COMMANDS)) {
       // eslint-disable-next-line no-await-in-loop
       out[key] = await run(cmd);
     }
     return {
       vmName: vm.name, ip: vm.ip, role: vm.role, os: 'Linux',
-      osLabel: out.os.stdout.trim() || 'Unknown',
-      hostname: out.hostname.stdout.trim(),
-      kernel: out.kernel.stdout.trim(),
-      cpuCores: parseInt(out.cpuCores.stdout, 10) || 0,
-      ramGb: Math.round((parseInt(out.ramMb.stdout, 10) || 0) / 1024),
-      diskFreeGb: parseInt(out.diskFreeGb.stdout, 10) || 0,
-      timeSynced: out.timeSynced.stdout.trim() !== 'no',
+      osLabel: (out.os?.stdout ?? '').trim() || 'Unknown',
+      hostname: (out.hostname?.stdout ?? '').trim(),
+      kernel: (out.kernel?.stdout ?? '').trim(),
+      cpuCores: parseInt(out.cpuCores?.stdout ?? '', 10) || 0,
+      ramGb: Math.round((parseInt(out.ramMb?.stdout ?? '', 10) || 0) / 1024),
+      diskFreeGb: parseInt(out.diskFreeGb?.stdout ?? '', 10) || 0,
+      timeSynced: (out.timeSynced?.stdout ?? '').trim() !== 'no',
       connection: 'Connected',
       checkedAt: new Date().toISOString(),
     };
   });
 }
 
-async function discoverWindows(vm: any, onLog: any) {
+async function discoverWindows(vm: any, onLog: any): Promise<DiscoveryResult> {
   const host = `${vm.name} (${vm.ip})`;
   return withWinVm(vm, async (r: any) => {
-    const run = async (cmd: any) => {
+    const run = async (cmd: string): Promise<CommandResult> => {
       const result = await r.ps(cmd);
       const log = entry(host, cmd, result.stdout.trim() || '(no output)');
       if (onLog) onLog(log);
       return result;
     };
 
-    const out = {};
+    const out: Record<string, CommandResult> = {};
     for (const [key, cmd] of Object.entries(WINDOWS_COMMANDS)) {
       // eslint-disable-next-line no-await-in-loop
       out[key] = await run(cmd);
     }
     return {
       vmName: vm.name, ip: vm.ip, role: vm.role, os: 'Windows',
-      osLabel: out.os.stdout.trim() || 'Unknown',
-      hostname: out.hostname.stdout.trim(),
-      version: out.version.stdout.trim(),
-      domain: out.domain.stdout.trim(),
-      adRole: out.adRole.stdout.trim(),
-      detectedIp: out.ip.stdout.trim(),
-      time: out.timeSynced.stdout.trim(),
+      osLabel: (out.os?.stdout ?? '').trim() || 'Unknown',
+      hostname: (out.hostname?.stdout ?? '').trim(),
+      version: (out.version?.stdout ?? '').trim(),
+      domain: (out.domain?.stdout ?? '').trim(),
+      adRole: (out.adRole?.stdout ?? '').trim(),
+      detectedIp: (out.ip?.stdout ?? '').trim(),
+      time: (out.timeSynced?.stdout ?? '').trim(),
       connection: 'Connected',
       checkedAt: new Date().toISOString(),
     };
@@ -93,8 +119,8 @@ async function discoverWindows(vm: any, onLog: any) {
 
 /** Inspects every Kerberos host and streams each command as it runs. */
 async function runKerberosDiscoveryForProject(project: any, onLog: any) {
-  const results = {};
-  const log = [];
+  const results: Record<string, DiscoveryResult> = {};
+  const log: DiscoveryEntry[] = [];
 
   for (const vm of project.vms || []) {
     const host = `${vm.name} (${vm.ip})`;
@@ -109,7 +135,7 @@ async function runKerberosDiscoveryForProject(project: any, onLog: any) {
       if (onLog) onLog(done);
     } catch (err) {
       results[vm.name] = {
-        vmName: vm.name, ip: vm.ip, role: vm.role, os: vm.os || 'linux',
+        vmName: vm.name, ip: vm.ip, role: vm.role, os: vm.os || 'linux', osLabel: 'Unknown',
         connection: 'Failed', error: err.message, checkedAt: new Date().toISOString(),
       };
       const failed = entry(host, '[DISCOVERY]', `Failed: ${err.message}`);

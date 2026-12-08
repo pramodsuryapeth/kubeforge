@@ -3,6 +3,14 @@ import mod_35 from './cryptoVault.ts';
 import type { AppError } from '../types.ts';
 const { getCredential } = mod_35;
 
+interface DiscoveryLogEntry {
+  time: string;
+  host: string;
+  command: string;
+  output: string;
+  stage: string;
+}
+
 const COMMANDS = {
   os: "cat /etc/os-release | grep PRETTY_NAME | cut -d'\"' -f2",
   kernel: 'uname -r',
@@ -30,6 +38,8 @@ const COMMANDS = {
   containerdVersion: 'containerd --version 2>/dev/null || true',
 };
 
+interface DiscoveryLogEntry { time: string; host: string; command: string; output: string; stage: string }
+
 /** Runs every discovery command over one SSH session. `onLog`, if given, fires immediately after each command for live streaming — the return value is still the authoritative record. */
 async function runDiscovery(vm: any, onLog: any) {
   const credential = await getCredential(vm.credentialRef);
@@ -39,7 +49,7 @@ async function runDiscovery(vm: any, onLog: any) {
     throw err;
   }
 
-  const log = [];
+  const log: DiscoveryLogEntry[] = [];
   const host = `${vm.name} (${vm.ip})`;
 
   const data = await sshClient.withConnection(vm, credential, async (conn: any) => {
@@ -116,8 +126,8 @@ async function runDiscovery(vm: any, onLog: any) {
 }
 
 async function runDiscoveryForProject(project: any, onLog: any) {
-  const results = {};
-  const combinedLog = [];
+  const results: Record<string, unknown> = {};
+  const combinedLog: DiscoveryLogEntry[] = [];
 
   for (const vm of project.vms) {
     const host = `${vm.name} (${vm.ip})`;

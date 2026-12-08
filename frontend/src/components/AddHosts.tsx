@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 
+type HostDraft = { name: string; ip: string; role?: string | undefined };
+
 const MAX = 100;
-const blank = (n: any, role: any) => ({ name: `host-${n}`, ip: '', role });
+const MODES = [['rows', 'One by one'], ['paste', 'Paste a list']] as const;
+const blank = (n: number, role?: string): HostDraft => ({ name: `host-${n}`, ip: '', role });
 
 /**
  * Add hosts one by one, or paste many ("name,ip" or just "ip" per line). Credential / OS / port apply to
@@ -10,16 +13,19 @@ const blank = (n: any, role: any) => ({ name: `host-${n}`, ip: '', role });
  */
 export default function AddHosts({ existing, credentials, onAdd, onClose, roles = null }: any) {
   const room = MAX - existing;
-  const [mode, setMode] = useState('rows');
-  const [rows, setRows] = useState([blank(existing + 1, roles?.[0])]);
+  const [mode, setMode] = useState<'rows' | 'paste'>('rows');
+  const [rows, setRows] = useState<HostDraft[]>([blank(existing + 1, roles?.[0])]);
   const [paste, setPaste] = useState('');
   const [common, setCommon] = useState({ credentialRef: credentials[0]?.ref || '', os: 'linux', port: '', winrmHttps: true, role: roles?.[0] || '' });
   const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState([]);
+  const [errors, setErrors] = useState<string[]>([]);
 
-  const parsed = useMemo(() => paste.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => {
+  const parsed = useMemo<HostDraft[]>(() => paste.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => {
     const parts = l.split(/[,\s;]+/).filter(Boolean);
-    return parts.length === 1 ? { name: `host-${existing + i + 1}`, ip: parts[0] } : { name: parts[0], ip: parts[1] };
+    const first = parts[0] ?? '';
+    return parts.length === 1
+      ? { name: `host-${existing + i + 1}`, ip: first }
+      : { name: first, ip: parts[1] ?? '' };
   }), [paste, existing]);
   const list = mode === 'rows' ? rows.filter((r) => r.ip.trim() || r.name.trim()) : parsed;
 
@@ -73,7 +79,7 @@ export default function AddHosts({ existing, credentials, onAdd, onClose, roles 
             </div>
 
             <div className="mt-5 inline-flex rounded-lg bg-platinum-100 p-1 text-sm" role="tablist">
-              {[['rows', 'One by one'], ['paste', 'Paste a list']].map(([k, l]) => (
+              {MODES.map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={`rounded-md px-3 py-1 font-medium ${mode === k ? 'bg-white text-mocha-800 shadow-sm' : 'text-platinum-600'}`}>{l}</button>
               ))}
             </div>

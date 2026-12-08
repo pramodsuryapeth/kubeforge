@@ -1,19 +1,19 @@
 import express from 'express';
-import { requireRole } from '../middleware/auth.ts';
+import { requireRole, requirePlatformOwner } from '../middleware/auth.ts';
 import { keyRingInfo, getKey } from '../services/kmsProvider.ts';
 import { rotationStatus, rotateCredentials } from '../services/keyRotation.ts';
 
 const router = express.Router();
 
 // Key identities and rotation state only — never key material.
-router.get('/', requireRole(['admin']), async (req, res, next) => {
+router.get('/', requirePlatformOwner, async (req, res, next) => {
   try {
     const info = keyRingInfo();
     return res.json({ ...info, ...(await rotationStatus()) });
   } catch (err) { return next(err); }
 });
 
-router.get('/health', requireRole(['admin']), async (req, res, next) => {
+router.get('/health', requirePlatformOwner, async (req, res, next) => {
   try {
     const info = keyRingInfo();
     const activeKeyLoaded = Boolean(getKey(info.activeKeyId));
@@ -24,7 +24,7 @@ router.get('/health', requireRole(['admin']), async (req, res, next) => {
 });
 
 // Dry-run by default. Send { "apply": true } to actually re-encrypt.
-router.post('/rotate', requireRole(['admin']), async (req, res, next) => {
+router.post('/rotate', requirePlatformOwner, async (req, res, next) => {
   try {
     const body = req.body || {};
     const apply = body.apply === true;

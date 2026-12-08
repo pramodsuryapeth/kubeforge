@@ -55,7 +55,7 @@ const linux = {
   readInstallation: (r: any, id: any) => store.readInstallation(r, id),
   listInstallations: (r: any) => store.listInstallations(r),
   writeMeta: (r: any, id: any, meta: any) => store.writeMeta(r, id, meta),
-  appendHistory: (r: any, id: any, type: any, message: any, data: any) => store.appendHistory(r, id, type, message, data),
+  appendHistory: (r: any, id: any, type: any, message: any, data: any = {}) => store.appendHistory(r, id, type, message, data),
   writeSolution: (r: any, id: any, record: any) => store.writeSolution(r, id, record),
 
   /** Remove ONLY the script directory (installer, uninstaller, helpers). All JSON/state stays. */
@@ -79,7 +79,7 @@ const linux = {
     let stdin = `KFKEY:${pass}\n`;
     for (const [k, v] of Object.entries(env)) stdin += `KFENV:${k}:${Buffer.from(String(v)).toString('base64')}\n`;
     stdin += 'KFEND\n';
-    const tail = [];
+    const tail: string[] = [];
     const res = await r.sh(`bash ${store.rootOf(id)}/kf-run.sh`, {
       stdin,
       onLine: (raw: any) => { const line = redact(raw); tail.push(line); if (tail.length > 300) tail.shift(); emit({ type: 'log', line }); },
@@ -93,7 +93,7 @@ const linux = {
 /* ================================================================== Windows */
 const BASE = process.env.KF_WIN_BASE || 'C:\\ProgramData\\KubeForge';
 const SEP = BASE.includes('\\') ? '\\' : '/'; // '/' only in tests that run the generated PowerShell on Linux
-const j = (...p) => p.join(SEP);
+const j = (...p: string[]) => p.join(SEP);
 const winRoot = (id: any) => j(BASE, id);
 
 const winOptions = { startMode: 'task', pollMs: 3000, maxMinutes: 120, exe: 'powershell.exe' }; // tests override
@@ -121,7 +121,7 @@ $ports=@(); try { $ports=@(Get-NetTCPConnection -State Listen -ErrorAction Stop 
   ports=$ports
 } | ConvertTo-Json -Compress -Depth 4`;
 
-const listScript = (id: any) => `$B=${psq(BASE)}
+const listScript = () => `$B=${psq(BASE)}
 $o=@(); $ports=@()
 try { $ports=@(Get-NetTCPConnection -State Listen -ErrorAction Stop | ForEach-Object { $_.LocalPort } | Sort-Object -Unique) } catch { }
 if(Test-Path -LiteralPath $B){ foreach($d in Get-ChildItem -LiteralPath $B -Directory){
@@ -130,7 +130,29 @@ if(Test-Path -LiteralPath $B){ foreach($d in Get-ChildItem -LiteralPath $B -Dire
     $o += [ordered]@{ software=$d.Name; meta=[IO.File]::ReadAllText($m); runner=$(if(Test-Path -LiteralPath $r){ [IO.File]::ReadAllText($r) } else { '' }) } } } }
 [ordered]@{ items=@($o); ports=$ports } | ConvertTo-Json -Compress -Depth 5`;
 
-const parseJson = (t: any, f = null) => { try { return JSON.parse(String(t).replace(/^\uFEFF/, '')); } catch { return f; } };
+interface SoftwarePort { port?: number; [key: string]: unknown }
+interface SoftwareMeta { ports?: SoftwarePort[]; [key: string]: unknown }
+interface WindowsReadOutput {
+  none?: boolean;
+  meta?: string;
+  status?: string;
+  runner?: string;
+  solution?: string;
+  history?: string;
+  auditfile?: string;
+  audit?: string;
+  logfile?: string;
+  log?: string;
+  ports?: number[];
+}
+interface WindowsListOutput {
+  items?: Array<{ software?: string; meta?: string; runner?: string }>;
+  ports?: number[];
+}
+interface PollOutput { offset: number; text: string; done: string; task: string }
+interface RunnerResult { exit_code?: number }
+
+const parseJson = <T,>(t: unknown, f: T): T => { try { return JSON.parse(String(t).replace(/^\uFEFF/, '')) as T; } catch { return f; } };
 
 const windows = {
   os: 'windows',
@@ -161,33 +183,33 @@ try { icacls $ud /grant 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
   async readInstallation(r: any, id: any) {
     const x = await r.ps(readScript(winRoot(id)));
     if (x.code !== 0) throw new Error(`Could not read ${winRoot(id)}: ${x.stdout}`);
-    const o = parseJson(x.stdout, null);
+    const o = parseJson<WindowsReadOutput | null>(x.stdout, null);
     if (!o || o.none || !o.meta) return null;
-    const meta = parseJson(o.meta, {});
-    const listening = new Set(o.ports || []);
+    const meta = parseJson<SoftwareMeta>(o.meta, {});
+    const listening = new Set<number>(o.ports || []);
     return {
       software: id,
       meta,
-      status: parseJson(o.status, null),
-      runner: parseJson(o.runner, null),
-      solution: parseJson(o.solution, null),
-      history: store.parseHistory ? store.parseHistory(o.history) : [],
-      steps: store.parseAudit(o.audit),
+      status: parseJson<unknown>(o.status ?? '', null),
+      runner: parseJson<unknown>(o.runner ?? '', null),
+      solution: parseJson<unknown>(o.solution ?? '', null),
+      history: store.parseHistory ? store.parseHistory(o.history ?? '') : [],
+      steps: store.parseAudit(o.audit ?? ''),
       auditFile: o.auditfile || null,
       logFile: o.logfile || null,
       logTail: o.log ? o.log.split(/\r?\n/) : [],
-      ports: (meta.ports || []).map((p: any) => ({ ...p, listening: listening.has(p.port) })),
+      ports: (meta.ports || []).map((p) => ({ ...p, listening: listening.has(Number(p.port)) })),
     };
   },
 
   async listInstallations(r: any) {
     const x = await r.ps(listScript());
     if (x.code !== 0) throw new Error(`Could not list installations: ${x.stdout}`);
-    const o = parseJson(x.stdout, { items: [], ports: [] });
-    const listening = new Set(o.ports || []);
-    return (o.items || []).map((it: any) => {
-      const meta = parseJson(it.meta, {});
-      return { software: it.software, meta, runner: parseJson(it.runner, null), ports: (meta.ports || []).map((p: any) => ({ ...p, listening: listening.has(p.port) })) };
+    const o = parseJson<WindowsListOutput>(x.stdout, { items: [], ports: [] });
+    const listening = new Set<number>(o.ports || []);
+    return (o.items || []).map((it) => {
+      const meta = parseJson<SoftwareMeta>(it.meta ?? '', {});
+      return { software: it.software, meta, runner: parseJson<unknown>(it.runner ?? '', null), ports: (meta.ports || []).map((p) => ({ ...p, listening: listening.has(Number(p.port)) })) };
     });
   },
 
@@ -234,7 +256,7 @@ if(Test-Path -LiteralPath $ul){ Get-ChildItem -LiteralPath $ul -Filter ${psq(`${
   },
 
   /** Starts kf-run.ps1 detached (SYSTEM scheduled task) and follows its log until it writes status\runner.json. */
-  async execute(r: any, vm: any, id: any, entry: any, built: any, pass: any, emit: any, redact: any, env: any, opts = {}) {
+  async execute(r: any, vm: any, id: any, entry: any, built: any, pass: any, emit: any, redact: any, env: any, opts: { uninstall?: boolean } = {}) {
     const R = winRoot(id);
     // An uninstall removes R before the runner finishes; keep its log/status in a shared
     // sibling directory that both the SYSTEM task and the WinRM poll can read.
@@ -259,7 +281,7 @@ ${start}`);
     // diagnose a task that could not start (stale task, access denied, etc.).
     if (st.code !== 0) return { code: 1, tail: [`ERROR: Could not start the install task: ${st.stdout}`] };
 
-    const tail = [];
+    const tail: string[] = [];
     let offset = 0;
     let missing = 0;
     const deadline = Date.now() + winOptions.maxMinutes * 60000;
@@ -275,21 +297,21 @@ $ts='';try{ $ts=[string](Get-ScheduledTask -TaskName ${psq(`KubeForge-${id}`)} -
       if (!o.text) return;
       pending.text += Buffer.from(o.text, 'base64').toString('utf8');
       const lines = pending.text.split(/\r?\n/);
-      pending.text = lines.pop();
+      pending.text = lines.pop() ?? '';
       for (const raw of lines) { const line = redact(raw); tail.push(line); if (tail.length > 300) tail.shift(); emit({ type: 'log', line }); }
     };
     while (Date.now() < deadline) {
       await sleep(winOptions.pollMs);
       const x = await r.ps(pollScript());
-      const o = x.code === 0 ? parseJson(x.stdout, null) : null;
+      const o = x.code === 0 ? parseJson<PollOutput | null>(x.stdout, null) : null;
       if (!o) { missing += 1; if (missing >= 20) throw new Error(`Lost contact with the VM: ${x.stdout}`); continue; }
       take(o);
       if (o.done) {
         // the runner writes runner.json after its last log line, but we read the log first: drain once more
-        const last = parseJson((await r.ps(pollScript())).stdout, null);
+        const last = parseJson<PollOutput | null>((await r.ps(pollScript())).stdout, null);
         if (last) take(last);
         if (pending.text) { const line = redact(pending.text); tail.push(line); emit({ type: 'log', line }); }
-        return { code: Number(parseJson(o.done, {}).exit_code), tail };
+        return { code: Number(parseJson<RunnerResult>(o.done, {}).exit_code), tail };
       }
       if (winOptions.startMode === 'task' && o.task !== 'Running' && o.task !== 'Queued') {
         missing += 1;

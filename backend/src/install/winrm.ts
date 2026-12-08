@@ -35,7 +35,7 @@ function parse(raw: any) {
   const out = /KFOUT:([A-Za-z0-9+/=]*)/.exec(text);
   const code = /KFCODE:(\d+)/.exec(text);
   if (!out || !code) return { code: 1, stdout: text.trim() || 'No output from WinRM (is PowerShell reachable?)', protocolError: true };
-  return { code: Number(code[1]), stdout: Buffer.from(out[1], 'base64').toString('utf8') };
+  return { code: Number(code[1] || '0'), stdout: Buffer.from(out[1] || '', 'base64').toString('utf8') };
 }
 
 function makeWinRemote(vm: any, credential: any) {
@@ -52,18 +52,16 @@ function makeWinRemote(vm: any, credential: any) {
     : credential.domain
       ? `${credential.domain}\\${credential.username}`
       : `.\\${credential.username}`;
-  // Secure default. WinRM TLS verification is on; opt out explicitly for self-signed
-  // labs, or better pin winrmCertFingerprint / use winrmCaPath. winrm-client
-  // exposes only rejectUnauthorized; custom CA is wired through Node's agent.
+  // Secure default. WinRM TLS verification is on. Opt out explicitly for self-signed
+  // labs (winrmVerifyTls:false). If winrmCertFingerprint (SHA-256) is set, the
+  // pin is enforced INSIDE the real TLS handshake on a per-request agent.
   const verifyTls = vm.winrmVerifyTls !== false;
   const pinned = normaliseWinrmFingerprint(vm.winrmCertFingerprint || '');
-  const effectiveVerifyTls = verifyTls && !pinned; // pinned certs are verified manually
-  applyWinrmCustomCa(vm.winrmCaPath || '');
   const conn = {
     host: vm.ip,
     port: vm.port || (vm.winrmHttps === false ? 5985 : 5986),
     https: vm.winrmHttps !== false,
-    verifyTls: effectiveVerifyTls,
+    verifyTls,
     username,
     password: credential.secret,
     winrmVerifyTls: verifyTls,
@@ -75,9 +73,15 @@ function makeWinRemote(vm: any, credential: any) {
   /** Runs a PowerShell snippet; resolves { code, stdout }. code 1 = the snippet threw. */
   async function ps(script: any) {
     if (executor) return executor(script, conn);
-    if (conn.winrmCertFingerprint) await verifyWinrmCertificatePin(conn);
-    const raw = await runPowershell(bootstrap(script), conn.host, conn.username, conn.password, conn.port, conn.https, conn.verifyTls);
-    return parse(raw);
+    // Per-request agent: pin + custom CA are applied to THIS handshake only,
+    // never to Node's process-wide global agent.
+    const agent = conn.https ? makePinnedAgent(conn) : undefined;
+    try {
+      const raw = await runPowershell(bootstrap(script), conn.host, conn.username, conn.password, conn.port, conn.https, conn.verifyTls, agent);
+      return parse(raw);
+    } finally {
+      if (agent) agent.destroy();
+    }
   }
 
   async function writeFile(path: any, content: any) {
@@ -106,18 +110,42 @@ function normaliseWinrmFingerprint(value: any) {
   return String(value || '').trim().replace(/^SHA256:/i, '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
 }
 
-function applyWinrmCustomCa(caPath: string) {
-  if (!caPath) return;
+function readWinrmCustomCa(caPath: string): string[] {
+  if (!caPath) return [];
   try {
-    const ca = fs.readFileSync(caPath, 'utf8');
-    // winrm-client uses Node's https stack; give it a custom CA bundle.
-    const agent = (https as any).globalAgent;
-    const existing = agent.options && agent.options.ca;
-    const list = Array.isArray(existing) ? existing : (existing ? [existing] : []);
-    agent.options = { ...(agent.options || {}), ca: [...list, ca] };
+    return [fs.readFileSync(caPath, 'utf8')];
   } catch (err) {
     throw new Error(`Could not read WinRM CA at ${caPath}: ${(err as Error).message}`);
   }
+}
+
+// Kept for API compatibility. No longer mutates Node's process-wide global agent;
+// CA material is supplied per-request via makePinnedAgent instead.
+function applyWinrmCustomCa(_caPath: string) { /* intentional no-op */ }
+
+function makePinnedAgent(conn: any): https.Agent {
+  const want = normaliseWinrmFingerprint(conn.winrmCertFingerprint || '');
+  const ca = readWinrmCustomCa(conn.winrmCaPath || '');
+  const verifyTls = conn.verifyTls !== false;
+  return new https.Agent({
+    keepAlive: true,
+    maxSockets: 1,
+    // Pinning NEVER disables normal verification; verifyTls=false only when
+    // explicitly opted out for self-signed labs and no pin is configured.
+    rejectUnauthorized: want ? true : verifyTls,
+    ...(ca.length ? { ca } : {}),
+    servername: conn.winrmTlsServerName || conn.host,
+    checkServerIdentity(hostname: string, cert: tls.PeerCertificate): Error | undefined {
+      const base = tls.checkServerIdentity(hostname, cert);
+      // If TLS itself rejected, propagate. Pinning is checked inside this handshake.
+      if (base) return base;
+      if (!want) return undefined;
+      const raw = String((cert as { fingerprint256?: string }).fingerprint256 || '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+      if (!raw) return new Error('WinRM TLS certificate has no SHA-256 fingerprint');
+      if (raw !== want) return new Error(`WinRM TLS certificate pin mismatch for ${conn.host}: wanted ${want}, got ${raw}`);
+      return undefined;
+    },
+  });
 }
 
 async function verifyWinrmCertificatePin(conn: any) {
@@ -133,7 +161,7 @@ async function verifyWinrmCertificatePin(conn: any) {
     }, () => {
       try {
         const cert: any = socket.getPeerCertificate();
-        const raw = String(cert.fingerprint256 || cert.fingerprint || '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+        const raw = String(cert.fingerprint256 || '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
         socket.end();
         if (!raw) return reject(new Error('WinRM TLS certificate has no fingerprint'));
         if (raw !== want) return reject(new Error(`WinRM TLS certificate pin mismatch for ${conn.host}: wanted ${want}, got ${raw}`));

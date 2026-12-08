@@ -28,8 +28,8 @@ function secret() {
   throw new Error('Set a separate JWT_SECRET (unique random >=32 chars); CREDENTIAL_ENCRYPTION_KEY cannot sign sessions');
 }
 
-function scrypt(password: any, salt: any) {
-  return new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => (err ? reject(err) : resolve(key))));
+function scrypt(password: any, salt: any): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => crypto.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => (err ? reject(err) : resolve(key))));
 }
 
 async function hashPassword(password: any) {
@@ -46,7 +46,7 @@ async function verifyPassword(password: any, stored: any) {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
 
-const signSession = (user: any) => jwt.sign({ sub: String(user.id || user._id), name: user.name, email: user.email, role: user.role || 'viewer' }, secret(), { expiresIn: `${SESSION_HOURS}h` });
+const signSession = (user: any) => jwt.sign({ sub: String(user.id || user._id), name: user.name, email: user.email, role: user.role || 'viewer', ...(user.tenantId ? { tenantId: String(user.tenantId) } : {}), ...(user.platformRole === 'platform_owner' ? { platformRole: 'platform_owner' } : {}), ...(user.tokenVersion ? { tv: Number(user.tokenVersion) } : {}) }, secret(), { expiresIn: `${SESSION_HOURS}h` });
 
 function readSession(req: any) {
   const header = req.headers.cookie || '';
@@ -54,7 +54,8 @@ function readSession(req: any) {
   if (!raw) return null;
   try {
     const p = jwt.verify(decodeURIComponent(raw.slice(COOKIE.length + 1)), secret());
-    return { id: p.sub, name: p.name, email: p.email, role: p.role || 'viewer' };
+    if (!p || typeof p === 'string') return null;
+    return { id: p.sub, name: p.name, email: p.email, role: p.role || 'viewer', ...(p.tenantId ? { tenantId: String(p.tenantId) } : {}), ...(p.platformRole === 'platform_owner' ? { platformRole: 'platform_owner' } : {}), ...(p.tv ? { tv: Number(p.tv) } : {}) };
   } catch { return null; }
 }
 

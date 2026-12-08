@@ -1,6 +1,8 @@
+import type { ApiRecord, InstallStreamCallbacks, Project, StreamCallbacks } from '../types.js';
+
 const BASE_URL = '/api';
 
-async function request(path: any, options = {}) {
+async function request(path: string, options: RequestInit = {}): Promise<any> {
   const res = await fetch(`${BASE_URL}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin', // the session lives in an httpOnly cookie
@@ -13,8 +15,10 @@ async function request(path: any, options = {}) {
 
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(body.error || `Request failed with ${res.status}`);
+    const err: any = new Error(body.error || `Request failed with ${res.status}`);
     err.details = body.details; // validation messages from the install forms
+    err.code = body.code; // machine-readable auth outcomes (e.g. LINK_REQUIRED)
+    err.email = body.email;
     throw err;
   }
   return body;
@@ -28,11 +32,16 @@ async function request(path: any, options = {}) {
  * onDone/onError both close the connection for you. Returns the EventSource so
  * the caller can close it early (e.g. on unmount).
  */
-export function streamAction(id: any, action: any, { onLog, onStep, onStatus, onDone, onError } = {}, params = {}) {
+export function streamAction(
+  id: string | number,
+  action: string,
+  { onLog, onStep, onStatus, onDone, onError }: StreamCallbacks = {},
+  params: Record<string, unknown> = {},
+) {
   const query = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
     if (value === undefined || value === null || value === '') return;
-    query.set(key, Array.isArray(value) ? value.join(',') : value);
+    query.set(key, Array.isArray(value) ? value.join(',') : String(value));
   });
   const suffix = query.toString();
   const es = new EventSource(`${BASE_URL}/projects/${id}/${action}/stream${suffix ? `?${suffix}` : ''}`);
@@ -68,7 +77,7 @@ export function streamAction(id: any, action: any, { onLog, onStep, onStatus, on
  * SSE stream for software installs / Kerberos (GET .../run, .../approve). Events: log {line}, step {message},
  * status {state,message}, done {result}, error {message,details}. Closes itself on done/error.
  */
-export function streamInstall(path: any, { onLog, onStep, onStatus, onDone, onError } = {}) {
+export function streamInstall(path: string, { onLog, onStep, onStatus, onDone, onError }: InstallStreamCallbacks = {}) {
   const es = new EventSource(`${BASE_URL}${path}`);
   es.onmessage = (event) => {
     let msg;
@@ -85,16 +94,16 @@ export function streamInstall(path: any, { onLog, onStep, onStatus, onDone, onEr
 // Saved host details rarely change between two clicks. Keep them briefly in the browser so the
 // drawer's terminal and overview panels do not ask the backend for the same snapshot twice.
 const DETAIL_TTL_MS = 10000;
-const detailMemo = new Map();
-const detailPending = new Map();
+const detailMemo = new Map<string, { expires: number; promise: Promise<ApiRecord> }>();
+const detailPending = new Map<string, Promise<ApiRecord>>();
 
-function cachedDetail(key: any, load: any) {
+function cachedDetail(key: string, load: () => Promise<ApiRecord>): Promise<ApiRecord> {
   const hit = detailMemo.get(key);
   if (hit && hit.expires > Date.now()) return hit.promise;
-  if (detailPending.has(key)) return detailPending.get(key);
+  if (detailPending.has(key)) return detailPending.get(key) as Promise<ApiRecord>;
   const promise = load()
-    .then((value: any) => { detailMemo.set(key, { expires: Date.now() + DETAIL_TTL_MS, promise }); return value; })
-    .catch((err: any) => { detailMemo.delete(key); throw err; })
+    .then((value: ApiRecord) => { detailMemo.set(key, { expires: Date.now() + DETAIL_TTL_MS, promise }); return value; })
+    .catch((err: unknown) => { detailMemo.delete(key); throw err; })
     .finally(() => detailPending.delete(key));
   detailPending.set(key, promise);
   return promise;
@@ -105,6 +114,9 @@ export const api = {
   me: () => request('/auth/me'),
   login: (email: any, password: any) => request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   register: (name: any, email: any, password: any) => request('/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password }) }),
+  registerCompany: (name: any, email: any, password: any, companyName: any) => request('/auth/register-company', { method: 'POST', body: JSON.stringify({ name, email, password, companyName }) }),
+  // `credential` is the ID token issued by Google Identity Services. The backend verifies it.
+  googleSignIn: (credential: any, password?: any) => request('/auth/google', { method: 'POST', body: JSON.stringify({ credential, password }) }),
   logout: () => request('/auth/logout', { method: 'POST' }),
 
   addHosts: (id: any, hosts: any) => request(`/projects/${id}/vms`, { method: 'POST', body: JSON.stringify({ hosts }) }),
@@ -144,4 +156,24 @@ export const api = {
   createCredential: (payload: any) => request('/vault/credentials', { method: 'POST', body: JSON.stringify(payload) }),
   updateCredential: (ref: any, payload: any) => request(`/vault/credentials/${encodeURIComponent(ref)}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteCredential: (ref: any) => request(`/vault/credentials/${encodeURIComponent(ref)}`, { method: 'DELETE' }),
+  aiSettings: () => request('/settings/ai'),
+  saveAiSettings: (overrides: any) => request('/settings/ai', { method: 'PUT', body: JSON.stringify({ ai: overrides }) }),
+  resetAiSettings: () => request('/settings/ai', { method: 'DELETE' }),
+  savePlatformAiSettings: (patch: any) => request('/settings/ai/platform', { method: 'PUT', body: JSON.stringify(patch) }),
+
+  // Team & invitation methods
+  teamMembers: () => request('/team/members'),
+  listTeamInvitations: () => request('/team/invitations'),
+  inviteTeamMember: (email: any, role: any) => request('/team/invitations', { method: 'POST', body: JSON.stringify({ email, role }) }),
+  revokeTeamInvitation: (id: any) => request(`/team/invitations/${id}/revoke`, { method: 'POST' }),
+  resendTeamInvitation: (id: any) => request(`/team/invitations/${id}/resend`, { method: 'POST' }),
+  updateTeamMemberRole: (userId: any, role: any) => request(`/team/members/${userId}`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+  deactivateTeamMember: (userId: any) => request(`/team/members/${userId}`, { method: 'DELETE' }),
+  reactivateTeamMember: (userId: any) => request(`/team/members/${userId}/active`, { method: 'POST' }),
+  acceptInvitation: (token: any, name?: any, password?: any) => request('/auth/accept-invitation', { method: 'POST', body: JSON.stringify({ token, name, password }) }),
+  // Organization
+  organizationInfo: () => request('/team/organization'),
+  updateOrganization: (patch: any) => request('/team/organization', { method: 'PATCH', body: JSON.stringify(patch) }),
+  memberships: () => request('/team/memberships'),
+  switchTenant: (tenantId: any) => request('/team/switch', { method: 'POST', body: JSON.stringify({ tenantId }) }),
 };

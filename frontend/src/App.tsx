@@ -4,9 +4,14 @@ import Projects from './pages/Projects.jsx';
 import NewProject from './pages/NewProject.jsx';
 import ProjectPage from './pages/ProjectPage.jsx';
 import Vault from './pages/Vault.jsx';
+import Settings from './pages/Settings.jsx';
 import Landing from './pages/Landing.jsx';
 import Docs from './pages/Docs.jsx';
 import { Login, Register } from './pages/AuthPages.jsx';
+import { AcceptInvitation } from './pages/AcceptInvitation.jsx';
+import { RegisterCompany } from './pages/RegisterCompany.jsx';
+import Team from './pages/Team.jsx';
+import Organization from './pages/Organization.jsx';
 import { useAuth } from './auth/AuthContext.jsx';
 import { Spinner } from './components/ui.jsx';
 
@@ -25,6 +30,8 @@ export default function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/register-company" element={<RegisterCompany />} />
+        <Route path="/accept-invitation" element={<AcceptInvitation />} />
         <Route path="*" element={<Navigate to="/login" replace state={{ from: location.pathname }} />} />
       </Routes>
     );
@@ -37,8 +44,13 @@ export default function App() {
         <Route path="/projects/new" element={<NewProject />} />
         <Route path="/projects/:id" element={<ProjectPage />} />
         <Route path="/vault" element={<Vault />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/team" element={<Team />} />
+        <Route path="/organization" element={<Organization />} />
+        <Route path="/accept-invitation" element={<AcceptInvitation />} />
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="/register" element={<Navigate to="/" replace />} />
+        <Route path="/register-company" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppShell>

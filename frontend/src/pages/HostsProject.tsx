@@ -13,45 +13,67 @@ import EditProject from '../components/EditProject.jsx';
 import StepButton from '../components/StepButton.jsx';
 import { TypeBadge, Spinner } from '../components/ui.jsx';
 import { KERBEROS_HOST_ROLES } from '../config/options.js';
+import type {
+  Credential, FormField, HostStatusInfo, InstallCatalog, LogEntry, Project,
+  RunState, SoftwareEntry, Vm,
+} from '../types.js';
 
 const MAX_HOSTS = 100;
+const hostStatusMap = (source: Project['hostStatus']): Record<string, HostStatusInfo> =>
+  Object.fromEntries(Object.entries(source ?? {})) as Record<string, HostStatusInfo>;
 // One terminal stream per host + software, so the Host drawer can show tabbed output.
-const runKey = (name: any, sw: any) => `${name}::${sw}`;
-const fieldsFor = (entry: any, os: any) => (os === 'windows' ? entry.windowsFields : entry.fields) || [];
-const defaultsFor = (entry: any, os: any) => Object.fromEntries(fieldsFor(entry, os).map((f: any) => [f.key, f.default !== undefined ? JSON.parse(JSON.stringify(f.default)) : (f.type === 'boolean' ? false : '')]));
+const runKey = (name: string, sw: string) => `${name}::${sw}`;
+const fieldsFor = (entry: SoftwareEntry | null | undefined, os: string | null): FormField[] =>
+  (os === 'windows' ? entry?.windowsFields : entry?.fields) ?? [];
+const defaultsFor = (entry: SoftwareEntry | null | undefined, os: string | null): Record<string, unknown> =>
+  Object.fromEntries(fieldsFor(entry, os).map((f) => [
+    f.key,
+    f.default !== undefined
+      ? JSON.parse(JSON.stringify(f.default)) as unknown
+      : (f.type === 'boolean' ? false : ''),
+  ]));
 
-async function pool(items: any, limit: any, fn: any) {
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void> | void): Promise<void> {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) { const i = next; next += 1; await fn(items[i]); }
+    while (next < items.length) { const i = next; next += 1; await fn(items[i] as T); }
   }));
 }
 
-const OsChip = ({ os }: any) => <span className="rounded bg-platinum-200 px-1.5 py-0.5 text-[11px] font-medium text-mocha-800">{os === 'windows' ? 'Windows' : 'Linux'}</span>;
+const OsChip = ({ os }: { os?: string | undefined }) => <span className="rounded bg-platinum-200 px-1.5 py-0.5 text-[11px] font-medium text-mocha-800">{os === 'windows' ? 'Windows' : 'Linux'}</span>;
 
-export default function HostsProject({ project, onProject }: any) {
+interface LogHost {
+  host: string;
+  software: string;
+}
+
+interface HostsProjectProps {
+  project: Project;
+  onProject: (project: Project) => void;
+}
+
+export default function HostsProject({ project, onProject }: HostsProjectProps) {
   const isSoftware = project.type === 'software';
   const navigate = useNavigate();
-  const [catalog, setCatalog] = useState({ software: [], publicBaseUrl: '' });
-  const [credentials, setCredentials] = useState([]);
-  const [hostInfo, setHostInfo] = useState({});
-  const [selected, setSelected] = useState(new Set());
+  const [catalog, setCatalog] = useState<InstallCatalog>({ software: [], publicBaseUrl: '' });  const [credentials, setCredentials] = useState<Credential[]>([]);
+  const [hostInfo, setHostInfo] = useState<Record<string, HostStatusInfo>>({});
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [addOpen, setAddOpen] = useState(false);
-  const [drawer, setDrawer] = useState(null);
-  const [editingHost, setEditingHost] = useState(null);
+  const [drawer, setDrawer] = useState<string | null>(null);
+  const [editingHost, setEditingHost] = useState<string | null>(null);
   const [editingProject, setEditingProject] = useState(false);
   const [software, setSoftware] = useState('');
-  const [values, setValues] = useState({});
-  const [runs, setRuns] = useState({});
-  const [logHost, setLogHost] = useState(null); // { host, software }
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [runs, setRuns] = useState<Record<string, RunState>>({});
+  const [logHost, setLogHost] = useState<LogHost | null>(null); // { host, software }
   const [error, setError] = useState('');
   const [connectionBusy, setConnectionBusy] = useState('');
-  const [connectionLog, setConnectionLog] = useState([]);
+  const [connectionLog, setConnectionLog] = useState<LogEntry[]>([]);
   const [stepBusy, setStepBusy] = useState('');
-  const streams = useRef(new Set());
-  const connectionStream = useRef(null);
-  const stepStream = useRef(null);
+  const streams = useRef<Set<EventSource>>(new Set());
+  const connectionStream = useRef<EventSource | null>(null);
+  const stepStream = useRef<EventSource | null>(null);
 
   const vms = project.vms;
   const busy = Object.values(runs).some((r) => !r.finished);
@@ -65,7 +87,7 @@ export default function HostsProject({ project, onProject }: any) {
 
   // Host data is captured by Check Connection and saved on this project. Opening a page reads that
   // snapshot; it never contacts a machine, and another project's host list stays invisible.
-  const snapshot = useMemo(() => Object.fromEntries(Object.entries(project.hostStatus || {}).map(([name, row]) => [name, row])), [project.hostStatus]);
+  const snapshot = useMemo(() => hostStatusMap(project.hostStatus), [project.hostStatus]);
   useEffect(() => { setSelected(new Set()); setDrawer(null); setRuns({}); }, [project.id]);
   useEffect(() => { setHostInfo(snapshot); }, [project.id, snapshot]);
 
@@ -81,7 +103,7 @@ export default function HostsProject({ project, onProject }: any) {
   const selectedVms = vms.filter((v: any) => selected.has(v.name));
   const osSet = new Set(selectedVms.map((v: any) => v.os || 'linux'));
   const selOs = osSet.size === 1 ? [...osSet][0] : null;
-  const available = selOs ? catalog.software.filter((s) => !s.special && s.os.includes(selOs)) : [];
+  const available = selOs ? catalog.software.filter((s) => !s.special && (s.os ?? []).includes(selOs)) : [];
   const entry = catalogById[software];
 
   function toggle(name: any) { setSelected((s) => { const n = new Set(s); if (n.has(name)) n.delete(name); else n.add(name); return n; }); }
@@ -95,7 +117,7 @@ export default function HostsProject({ project, onProject }: any) {
   });
 
   function stream(name: any, sw: any, action: any) {
-    return new Promise((resolve) => {
+    return new Promise<void>((resolve) => {
       const es = streamInstall(`/projects/${project.id}/vms/${encodeURIComponent(name)}/installations/${sw}/${action}`, {
         onLog: (line: any) => patchRun(name, sw, (r: any) => ({ ...r, lines: [...r.lines.slice(-600), line] })),
         onStep: (m: any) => patchRun(name, sw, (r: any) => ({ ...r, lines: [...r.lines, `» ${m}`] })),
@@ -205,10 +227,10 @@ export default function HostsProject({ project, onProject }: any) {
 
   // Connection checks start from the step button. Ticked hosts are checked when
   // there is a selection, otherwise every host in the project is checked.
-  function checkConnections(names = null) {
+  function checkConnections(names: string[] | null = null) {
     if (connectionBusy) return;
     const only = names && names.length ? names : null;
-    const targets = only || vms.map((v: any) => v.name);
+    const targets = only || vms.map((v) => v.name);
     if (!targets.length) { setError('There are no hosts to check.'); return; }
 
     if (connectionStream.current) {
@@ -217,21 +239,21 @@ export default function HostsProject({ project, onProject }: any) {
       connectionStream.current = null;
     }
     setError('');
-    setConnectionBusy(targets.length === 1 ? targets[0] : `${targets.length} hosts`);
+    setConnectionBusy(targets.length === 1 ? (targets[0] ?? '1 host') : `${targets.length} hosts`);
     setConnectionLog([]);
 
     const es = streamAction(project.id, 'connection/check', {
-      onLog: (entry: any) => setConnectionLog((prev) => [...prev.slice(-300), entry]),
-      onDone: (updated: any) => {
-        streams.current.delete(connectionStream.current);
+      onLog: (entry) => setConnectionLog((prev) => [...prev.slice(-300), entry]),
+      onDone: (updated) => {
+        streams.current.delete(es);
         connectionStream.current = null;
         // The stream result includes the newly saved, project-scoped host snapshot.
-        setHostInfo(Object.fromEntries(Object.entries(updated.hostStatus || {}).map(([name, row]) => [name, row])));
+        setHostInfo(hostStatusMap(updated.hostStatus));
         onProject(updated);
         setConnectionBusy('');
       },
-      onError: (message: any) => {
-        streams.current.delete(connectionStream.current);
+      onError: (message) => {
+        streams.current.delete(es);
         connectionStream.current = null;
         setError(message);
         setConnectionBusy('');
@@ -254,14 +276,14 @@ export default function HostsProject({ project, onProject }: any) {
 
     const es = streamAction(project.id, path, {
       onLog: () => {},
-      onDone: (updated: any) => {
-        streams.current.delete(stepStream.current);
+      onDone: (updated) => {
+        streams.current.delete(es);
         stepStream.current = null;
         onProject(updated);
         setStepBusy('');
       },
-      onError: (message: any) => {
-        streams.current.delete(stepStream.current);
+      onError: (message) => {
+        streams.current.delete(es);
         stepStream.current = null;
         setError(message);
         setStepBusy('');
@@ -310,22 +332,25 @@ export default function HostsProject({ project, onProject }: any) {
     ) : null;
 
     if (!info) return connectionLabel || <span className="text-xs text-platinum-400">connection not checked</span>;
+    const installations = info.installations ?? [];
     if (info.loading && !info.installations) return <Spinner size={12} />;
     if (!info.reachable) return <span className="text-xs text-red-700" title={info.error || info.connection?.reason}>unreachable</span>;
     if (info.installError) return (
       <span className="flex flex-wrap items-center gap-1.5">{connectionLabel}<span className="text-xs text-amber-700" title={info.installError}>install data unavailable</span></span>
     );
-    if (info.installations.length === 0) return (
+    if (installations.length === 0) return (
       <span className="flex flex-wrap items-center gap-1.5">{connectionLabel}<span className="text-xs text-platinum-400">nothing installed</span></span>
     );
     return (
       <span className="flex flex-wrap items-center gap-1.5">
         {connectionLabel}
-        {info.installations.slice(0, 4).map((i: any) => <span key={i.software} className="inline-flex items-center gap-1 rounded-full bg-lavender-100 px-2 py-0.5 text-[11px] text-mocha-800"><span className={`h-1.5 w-1.5 rounded-full ${i.meta.state === 'completed' ? 'bg-green-500' : i.meta.state === 'failed' ? 'bg-red-500' : i.meta.state === 'running' ? 'bg-mocha-500 animate-pulse' : 'bg-amber-500'}`} />{i.meta.label || i.software}</span>)}
-        {info.installations.length > 4 && <span className="text-[11px] text-platinum-500">+{info.installations.length - 4}</span>}
+        {installations.slice(0, 4).map((i) => <span key={i.software} className="inline-flex items-center gap-1 rounded-full bg-lavender-100 px-2 py-0.5 text-[11px] text-mocha-800"><span className={`h-1.5 w-1.5 rounded-full ${i.meta.state === 'completed' ? 'bg-green-500' : i.meta.state === 'failed' ? 'bg-red-500' : i.meta.state === 'running' ? 'bg-mocha-500 animate-pulse' : 'bg-amber-500'}`} />{i.meta.label || i.software}</span>)}
+        {installations.length > 4 && <span className="text-[11px] text-platinum-500">+{installations.length - 4}</span>}
       </span>
     );
   };
+
+  const logRun = logHost ? runs[runKey(logHost.host, logHost.software)] : undefined;
 
   return (
     <div className="w-full px-4 py-8 sm:px-6 lg:px-8">
@@ -479,7 +504,9 @@ export default function HostsProject({ project, onProject }: any) {
                 <h2 className="text-sm font-semibold text-mocha-900">Install progress</h2>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {Object.entries(runs).map(([key, r]) => {
-                    const [n, sw] = key.split('::');
+                    const sep = key.indexOf('::');
+                    const n = sep >= 0 ? key.slice(0, sep) : key;
+                    const sw = sep >= 0 ? key.slice(sep + 2) : '';
                     const active = logHost && logHost.host === n && logHost.software === sw;
                     return (
                       <button key={key} onClick={() => setLogHost({ host: n, software: sw })} className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs ${active ? 'bg-mocha-600 text-white' : 'bg-platinum-100 text-mocha-800 hover:bg-lavender-100'}`}>
@@ -488,10 +515,10 @@ export default function HostsProject({ project, onProject }: any) {
                     );
                   })}
                 </div>
-                {logHost && runs[runKey(logHost.host, logHost.software)] && (
+                {logRun && (
                   <div className="mt-3">
-                    <LogViewer lines={runs[runKey(logHost.host, logHost.software)].lines} title={`${logHost.host} · ${logHost.software}`} />
-                    {runs[runKey(logHost.host, logHost.software)].message && <p className="mt-2 text-xs text-platinum-600">{runs[runKey(logHost.host, logHost.software)].message}</p>}
+                    <LogViewer lines={logRun.lines} title={`${logHost?.host} · ${logHost?.software}`} />
+                    {logRun.message && <p className="mt-2 text-xs text-platinum-600">{logRun.message}</p>}
                   </div>
                 )}
               </section>

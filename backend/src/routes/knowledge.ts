@@ -3,6 +3,7 @@ import mod_24 from '../services/aiClient.ts';
 import { hasRole } from '../middleware/auth.ts';
 import { isAllowlistedDynamicCommand, containsSecretMaterial } from '../services/dynamicAiGuard.ts';
 import { isHardBlocked } from '../services/safetyEngine.ts';
+import { getTenantId } from '../services/tenant.ts';
 const {
   listDynamicKnowledge,
   proposeDynamicCandidate,
@@ -70,9 +71,10 @@ function commandOs(candidate: any) {
 }
 
 /** Re-run allow-list + destructive checks at approval time. */
-async function revalidateCandidateForApproval(id: string) {
-  const data = await listDynamicKnowledge();
-  const entries = (data && (data.entries || data)) || [];
+async function revalidateCandidateForApproval(id: string, tenantId: string) {
+  const data = await listDynamicKnowledge(tenantId);
+  const container = data as Record<string, unknown> | null;
+  const entries = (container && (container.entries || data)) || [];
   const candidate = Array.isArray(entries) ? entries.find((e: any) => String(e.id) === String(id)) : null;
   if (!candidate) return { ok: false, status: 404, error: 'No approvable candidate with that id' };
   const commands = Array.isArray(candidate.commands)
@@ -94,7 +96,7 @@ async function revalidateCandidateForApproval(id: string) {
 router.get('/dynamic', async (req, res, next) => {
   try {
     if (denyIfNotReviewer(req, res)) return;
-    const data = await listDynamicKnowledge();
+    const data = await listDynamicKnowledge(getTenantId(req));
     if (!data) return unavailable(res, 'list dynamic knowledge');
     return res.json(data);
   } catch (err) { return next(err); }
@@ -111,7 +113,7 @@ router.post('/dynamic', async (req, res, next) => {
     // Do not let a proposer mark arbitrary commands as auto-safe; reviewer + apply gate decide.
     const data = await proposeDynamicCandidate({
       signature, failure, root_cause, matched_id, risk_level: risk_level || 'medium', context, commands,
-    });
+    }, getTenantId(req));
     if (!data) return unavailable(res, 'submit a dynamic knowledge candidate');
     return res.status(201).json(data);
   } catch (err) { return next(err); }
@@ -121,10 +123,11 @@ router.post('/dynamic', async (req, res, next) => {
 router.post('/dynamic/:id/approve', async (req, res, next) => {
   try {
     if (denyIfNotReviewer(req, res)) return;
-    const check = await revalidateCandidateForApproval(req.params.id);
+    const tenantId = getTenantId(req);
+    const check = await revalidateCandidateForApproval(req.params.id, tenantId);
     if (!check.ok) return res.status(check.status || 422).json({ error: check.error });
     const approvedBy = String(req.user.name || req.user.email || 'user').slice(0, 120);
-    const data = await approveDynamicKnowledge(req.params.id, approvedBy);
+    const data = await approveDynamicKnowledge(req.params.id, approvedBy, tenantId);
     if (!data) return res.status(404).json({ error: 'No approvable candidate with that id' });
     return res.json(data);
   } catch (err) { return next(err); }
@@ -135,7 +138,7 @@ router.post('/dynamic/:id/reject', async (req, res, next) => {
   try {
     if (denyIfNotReviewer(req, res)) return;
     const reason = String(req.body && req.body.reason || '').slice(0, 240);
-    const data = await rejectDynamicKnowledge(req.params.id, reason);
+    const data = await rejectDynamicKnowledge(req.params.id, reason, getTenantId(req));
     if (!data) return res.status(404).json({ error: 'No rejectable entry with that id' });
     return res.json(data);
   } catch (err) { return next(err); }
@@ -144,8 +147,10 @@ router.post('/dynamic/:id/reject', async (req, res, next) => {
 // POST /api/knowledge/dynamic/:id/outcome — demote a repeatedly failing entry
 router.post('/dynamic/:id/outcome', async (req, res, next) => {
   try {
+    // Only privileged roles may demote/promote a global approved entry.
+    if (!canPropose(req)) { res.status(403).json({ error: 'This account cannot record dynamic-knowledge outcomes' }); return; }
     const success = Boolean(req.body && req.body.success);
-    const data = await reportDynamicOutcome(req.params.id, success);
+    const data = await reportDynamicOutcome(req.params.id, success, getTenantId(req));
     if (!data) return res.status(502).json({ error: 'KubeForge AI could not record that outcome' });
     return res.json(data);
   } catch (err) { return next(err); }

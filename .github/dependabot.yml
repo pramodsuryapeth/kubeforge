@@ -1,49 +1,125 @@
 version: 2
+
+# Group all non-major updates into one PR per ecosystem/directory and never
+# auto-propose major bumps: majors need a deliberate, reviewed migration
+# (TypeScript 7 and Tailwind 4 both broke this build when bumped automatically).
 updates:
   - package-ecosystem: npm
     directory: /backend
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    groups:
+      backend-npm-non-major:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - update-type: version-update:semver-major
 
   - package-ecosystem: npm
     directory: /frontend
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    groups:
+      frontend-npm-non-major:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - update-type: version-update:semver-major
 
   - package-ecosystem: pip
     directory: /ai-service
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    groups:
+      ai-pip-non-major:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - update-type: version-update:semver-major
 
   - package-ecosystem: docker
     directory: /backend
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      backend-docker-non-major:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - update-type: version-update:semver-major
 
   - package-ecosystem: docker
     directory: /frontend
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      frontend-docker-non-major:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - update-type: version-update:semver-major
 
   - package-ecosystem: docker
     directory: /ai-service
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      ai-docker-non-major:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - update-type: version-update:semver-major
 
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      compose-images-non-major:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - update-type: version-update:semver-major
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    groups:
+      github-actions-non-major:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - update-type: version-update:semver-major

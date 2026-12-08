@@ -1,41 +1,53 @@
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
 
 class EvidenceItem(BaseModel):
-    command: str = ""
-    stdout: str = ""
-    stderr: str = ""
+    command: str = Field(default="", max_length=2000)
+    stdout: str = Field(default="", max_length=20000)
+    stderr: str = Field(default="", max_length=20000)
     exit_code: int = 0
 
 
-class DiagnoseRequest(BaseModel):
-    vm_name: str
+class ScopedRequest(BaseModel):
+    """Common fields the backend adds so AI settings are request-scoped.
+
+    ``config`` carries only non-secret AI keys (see ``app.runtime_config``);
+    ``tenant_id`` is used only to scope local learned stores. Both are optional
+    so older clients and direct callers keep working with env fallbacks.
+    """
+
+    tenant_id: Optional[str] = None
+    config: Optional[Dict[str, Any]] = None
+
+
+class DiagnoseRequest(ScopedRequest):
+    vm_name: str = Field(max_length=120)
     current_state: dict = {}
     kubernetes_requirements: dict = {}
-    failure_info: str
-    issue_key: Optional[str] = None
-    issue_label: Optional[str] = None
-    severity: Optional[str] = None
-    failure_signatures: List[str] = []
-    suggested_issue_key: Optional[str] = None
-    evidence: List[EvidenceItem] = []
-    os: str = "linux"
+    failure_info: str = Field(max_length=20000)
+    issue_key: Optional[str] = Field(default=None, max_length=120)
+    issue_label: Optional[str] = Field(default=None, max_length=120)
+    severity: Optional[str] = Field(default=None, max_length=40)
+    failure_signatures: List[str] = Field(default_factory=list, max_length=50)
+    suggested_issue_key: Optional[str] = Field(default=None, max_length=120)
+    evidence: List[EvidenceItem] = Field(default_factory=list, max_length=50)
+    os: str = Field(default="linux", max_length=40)
     context: Dict[str, str] = {}
     top_k: int = Field(default=3, ge=1, le=10)
     dynamic_apply: Optional[bool] = None
 
 
-class ProbeRequest(BaseModel):
-    vm_name: str
-    failure_info: str
-    evidence: List[EvidenceItem] = []
-    failure_signatures: List[str] = []
-    issue_key: Optional[str] = None
-    issue_label: Optional[str] = None
-    suggested_issue_key: Optional[str] = None
-    os: str = "linux"
+class ProbeRequest(ScopedRequest):
+    vm_name: str = Field(max_length=120)
+    failure_info: str = Field(max_length=20000)
+    evidence: List[EvidenceItem] = Field(default_factory=list, max_length=50)
+    failure_signatures: List[str] = Field(default_factory=list, max_length=50)
+    issue_key: Optional[str] = Field(default=None, max_length=120)
+    issue_label: Optional[str] = Field(default=None, max_length=120)
+    suggested_issue_key: Optional[str] = Field(default=None, max_length=120)
+    os: str = Field(default="linux", max_length=40)
     context: Dict[str, str] = {}
 
 
@@ -97,41 +109,41 @@ class DiagnoseResponse(BaseModel):
     reasoning: Optional[HighLevelReasoning] = None
 
 
-class FeedbackRequest(BaseModel):
-    matched_id: str
+class FeedbackRequest(ScopedRequest):
+    matched_id: str = Field(max_length=200)
     success: bool
 
 
-class VerifiedCaseRequest(BaseModel):
-    signature: str = ""
-    failure: str = ""
-    root_cause: str = ""
-    matched_id: Optional[str] = None
-    risk_level: str = "medium"
+class VerifiedCaseRequest(ScopedRequest):
+    signature: str = Field(default="", max_length=500)
+    failure: str = Field(default="", max_length=5000)
+    root_cause: str = Field(default="", max_length=5000)
+    matched_id: Optional[str] = Field(default=None, max_length=200)
+    risk_level: str = Field(default="medium", max_length=40)
     context: Dict[str, str] = {}
-    commands: List[str] = []
+    commands: List[str] = Field(default_factory=list, max_length=50)
     success: bool = True
 
 
-class DynamicCandidateRequest(BaseModel):
-    signature: str = ""
-    failure: str = ""
-    root_cause: str = ""
-    matched_id: Optional[str] = None
-    risk_level: str = "medium"
+class DynamicCandidateRequest(ScopedRequest):
+    signature: str = Field(default="", max_length=500)
+    failure: str = Field(default="", max_length=5000)
+    root_cause: str = Field(default="", max_length=5000)
+    matched_id: Optional[str] = Field(default=None, max_length=200)
+    risk_level: str = Field(default="medium", max_length=40)
     context: Dict[str, str] = {}
-    commands: List[str] = []
+    commands: List[str] = Field(default_factory=list, max_length=50)
     verified: bool = True
 
 
-class ApprovalRequest(BaseModel):
+class ApprovalRequest(ScopedRequest):
     approved_by: str = Field(default="", min_length=1, max_length=120)
 
 
-class RejectRequest(BaseModel):
+class RejectRequest(ScopedRequest):
     reason: str = Field(default="", max_length=240)
 
 
-class DynamicOutcomeRequest(BaseModel):
+class DynamicOutcomeRequest(ScopedRequest):
     id: str = Field(default="", min_length=1, max_length=120)
     success: bool

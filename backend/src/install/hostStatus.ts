@@ -1,8 +1,23 @@
 import installer from './installer.ts';
 import catalog from './catalog.ts';
 import detailCache from './detailCache.ts';
-const emptyRow = (vm: any) => ({ vm: vm.name, ip: vm.ip, reachable: null, installations: [], details: {}, checkedAt: null });
-const clone = (v: any) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+interface HostConnection { result?: string; [key: string]: unknown }
+interface InstallationRecord { software?: string; meta?: Record<string, unknown>; ports?: unknown[]; uninstallable?: boolean; [key: string]: unknown }
+interface HostRow {
+  vm?: string;
+  ip?: string | null;
+  reachable?: boolean | null;
+  connection?: HostConnection | null;
+  installations?: InstallationRecord[];
+  details?: Record<string, { meta?: Record<string, unknown>; [key: string]: unknown }>;
+  checkedAt?: string | null;
+  installError?: string | null;
+  [key: string]: unknown;
+}
+interface HostStatusCache { [vmName: string]: HostRow }
+
+const emptyRow = (vm: any): HostRow => ({ vm: vm.name, ip: vm.ip, reachable: null, installations: [], details: {}, checkedAt: null });
+const clone = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T);
 const SNAPSHOT_TTL_MS = Number(process.env.KF_HOST_SNAPSHOT_TTL_MS || 60000);
 const PARALLEL_HOSTS = Number(process.env.KF_HOST_SNAPSHOT_PARALLEL || 6);
 
@@ -40,8 +55,8 @@ function row(project: any, vmName: any) {
  * `fresh: false` reuses a recent snapshot (opt-in "cached" check) and opens no host sessions.
  * Live checks read all hosts in parallel and use one session per host for all installations.
  */
-async function snapshot(project: any, { only = null, results = null, fresh = true } = {}) {
-  const cache = { ...(project.hostStatus || {}) };
+async function snapshot(project: any, { only = null, results = null, fresh = true }: { only?: string[] | null; results?: Record<string, HostConnection> | null; fresh?: boolean } = {}) {
+  const cache: HostStatusCache = { ...(project.hostStatus || {}) };
   const vms = (project.vms || []).filter((vm: any) => !only || only.includes(vm.name));
   const now = Date.now();
 
@@ -77,20 +92,20 @@ function details(project: any, vmName: any, software: any) {
 }
 
 /** Keep the cache truthful after a user-triggered action. Pass `details` to save a fresh host read. Caller saves. */
-function update(project: any, vmName: any, software: any, { meta = null, remove = false, details: freshDetails = null } = {}) {
-  const cache = { ...(project.hostStatus || {}) };
+function update(project: any, vmName: any, software: any, { meta = null, remove = false, details: freshDetails = null }: { meta?: Record<string, unknown> | null; remove?: boolean; details?: { meta?: Record<string, unknown>; [key: string]: unknown } | null } = {}) {
+  const cache: HostStatusCache = { ...(project.hostStatus || {}) };
   const vm = (project.vms || []).find((v: any) => v.name === vmName);
   const entry = cache[vmName] || emptyRow(vm || { name: vmName });
-  const nextDetails = { ...(entry.details || {}) };
-  let installations = entry.installations || [];
+  const nextDetails: Record<string, { meta?: Record<string, unknown>; [key: string]: unknown }> = { ...(entry.details || {}) };
+  let installations: InstallationRecord[] = entry.installations || [];
   if (remove) {
     installations = installations.filter((i: any) => i.software !== software);
     delete nextDetails[software];
   } else if (meta) {
     const record = installations.find((i: any) => i.software === software);
     const next = record
-      ? { ...record, meta: { ...record.meta, ...meta } }
-      : { software, meta, ports: meta.ports || [], uninstallable: catalog.canUninstall(software, vm?.os) };
+      ? { ...record, meta: { ...(record.meta || {}), ...meta } }
+      : { software, meta, ports: Array.isArray(meta.ports) ? meta.ports : [], uninstallable: catalog.canUninstall(software, vm?.os) };
     installations = installations.map((i: any) => (i.software === software ? next : i));
     if (!record) installations.push(next);
     // An action can create the first snapshot record (e.g. install before any Check Connection),

@@ -1,21 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Check } from 'lucide-react';
 
-const LEVELS = [
+const LEVELS: Array<[RegExp, string]> = [
   [/(^|\s)(ERROR|FATAL)\b|\bfailed\b|\bFAILED\b|cannot |not found|denied|refused/i, 'text-red-300'],
   [/\bWARN(ING)?\b/i, 'text-amber-300'],
   [/^\[fix\]|^»|Diagnosis:|Applying fix/i, 'text-lavender-300'],
   [/\b(completed|installed|success|done|ok)\b/i, 'text-green-300'],
 ];
-const colorFor = (line: any) => (LEVELS.find(([re]) => re.test(line)) || [null, 'text-platinum-200'])[1];
+const colorFor = (line: string) => LEVELS.find(([re]) => re.test(line))?.[1] ?? 'text-platinum-200';
 
 /** Terminal-style log: colour by meaning, auto-scroll (pauses when you scroll up), copy, "problems only" filter. */
-export default function LogViewer({ lines, title = 'Log', height = 'h-72', empty = 'Waiting for output…' }: any) {
-  const box = useRef(null);
+export default function LogViewer({ lines, title = 'Log', height = 'h-72', empty = 'Waiting for output…' }: {
+  lines: string[];
+  title?: string;
+  height?: string;
+  empty?: string;
+}) {
+  const box = useRef<HTMLDivElement | null>(null);
   const [stick, setStick] = useState(true);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [copied, setCopied] = useState(false);
-  const shown = useMemo(() => (onlyProblems ? lines.filter((l: any) => colorFor(l) === 'text-red-300' || colorFor(l) === 'text-amber-300') : lines), [lines, onlyProblems]);
+  const shown = useMemo(() => (onlyProblems ? lines.filter((l) => colorFor(l) === 'text-red-300' || colorFor(l) === 'text-amber-300') : lines), [lines, onlyProblems]);
 
   useEffect(() => { if (stick && box.current) box.current.scrollTop = box.current.scrollHeight; }, [shown.length, stick]);
   const onScroll = () => { const el = box.current; if (el) setStick(el.scrollHeight - el.scrollTop - el.clientHeight < 24); };

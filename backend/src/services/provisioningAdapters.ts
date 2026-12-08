@@ -20,6 +20,9 @@ const {
 } = distribution;
 
 class ProvisionError extends Error {
+  vm: any;
+  command: any;
+  result: any;
   constructor(vm: any, command: any, result: any) {
     super(`Command failed on ${(vm && vm.name) || 'cluster'}: ${command}`);
     this.name = 'ProvisionError';
@@ -28,6 +31,13 @@ class ProvisionError extends Error {
     this.result = result;
   }
 }
+
+interface RunOnOptions {
+  sudo?: boolean;
+  description?: string;
+}
+
+type LogFn = (entry: any) => void;
 
 const COMMON_PREP = [
   { command: 'swapoff -a', rollback: 'swapon -a', description: 'Disable swap' },
@@ -40,9 +50,9 @@ const COMMON_PREP = [
 
 /** The 10th address in the Service CIDR range (10.96.0.0/12 -> 10.96.0.10). */
 function deriveClusterDNS(serviceCidr: any) {
-  const base = String(serviceCidr || '10.96.0.0').split('/')[0];
+  const base = String(serviceCidr || '10.96.0.0').split('/')[0] ?? '';
   const octets = base.split('.').map(Number);
-  let n = ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+  let n = (((octets[0] ?? 0) << 24) | ((octets[1] ?? 0) << 16) | ((octets[2] ?? 0) << 8) | (octets[3] ?? 0)) >>> 0;
   n = (n + 10) >>> 0;
   return [24, 16, 8, 0].map((shift) => (n >>> shift) & 255).join('.');
 }
@@ -103,7 +113,7 @@ async function applyManifestCni(project: any, vm: any, runOn: any, kubeconfig: a
 }
 
 function runOnFactory(onLog: any) {
-  return async (vm: any, command: any, { sudo = true, description } = {}) => {
+  return async (vm: any, command: any, { sudo = true, description }: RunOnOptions = {}) => {
     const credential = await getCredential(vm.credentialRef);
     if (!credential) throw new ProvisionError(vm, command, { stdout: '', stderr: `No credential for "${vm.credentialRef}"`, code: 1 });
 
@@ -134,6 +144,26 @@ function runOnFactory(onLog: any) {
 // RKE2
 // ---------------------------------------------------------------------
 
+// Supply-chain safety: never pipe curl to sh. The official installer is
+// downloaded to a temp file, its SHA-256 is verified against a pinned checksum,
+// and only then executed. INSTALL_RKE2_VERSION pins the released artifacts;
+// the installer itself verifies those artifacts' published sha256sum.
+const RKE2_INSTALL_URL = process.env.RKE2_INSTALL_URL || 'https://get.rke2.io';
+const RKE2_INSTALLER_SHA256 = (process.env.RKE2_INSTALLER_SHA256 || '45f5c14cd04aa3de4b164d5a7412113ab415bebbe5cbaa952448a5dabb57876a').toLowerCase();
+const RKE2_VERSION = process.env.RKE2_VERSION || 'v1.30.6+rke2r1';
+
+function rke2InstallCommand(type?: string): string {
+  const t = type === 'agent' ? 'agent' : 'server';
+  const env = t === 'agent' ? 'INSTALL_RKE2_TYPE="agent" ' : '';
+  return [
+    'set -euo pipefail',
+    'kf_tmp="$(mktemp -d)"; trap \'rm -rf "$kf_tmp"\' EXIT',
+    `curl -fsSL "${RKE2_INSTALL_URL}" -o "$kf_tmp/rke2-install.sh"`,
+    `echo "${RKE2_INSTALLER_SHA256}  $kf_tmp/rke2-install.sh" | sha256sum -c -`,
+    `${env}INSTALL_RKE2_VERSION="${RKE2_VERSION}" sh "$kf_tmp/rke2-install.sh"`,
+  ].join('\n');
+}
+
 function buildRke2ServerConfig(project: any) {
   const support = cniSupport('RKE2', project.cni);
   if (!support) throw new Error(`Unsupported RKE2 CNI "${project.cni}"`);
@@ -158,7 +188,7 @@ async function provisionRKE2(project: any, vms: any, runOn: any) {
   const writeServerConfig = `mkdir -p /etc/rancher/rke2 && printf "${serverConfig.replace(/\n/g, '\\n')}" > /etc/rancher/rke2/config.yaml`;
 
   await runOn(primary, writeServerConfig, { description: `Configure RKE2 (cni: ${support.value})` });
-  await runOn(primary, 'curl -sfL https://get.rke2.io | sh -', { description: 'Install RKE2 server' });
+  await runOn(primary, rke2InstallCommand('server'), { description: 'Install RKE2 server' });
   await runOn(primary, 'systemctl enable --now rke2-server', { description: 'Start RKE2 server' });
   await runOn(primary, 'ln -sf /var/lib/rancher/rke2/bin/kubectl /usr/local/bin/kubectl', { description: 'Link kubectl' });
   await runOn(primary, 'mkdir -p /root/.kube && cp /etc/rancher/rke2/rke2.yaml /root/.kube/config', { description: 'Write kubeconfig' });
@@ -175,7 +205,7 @@ async function provisionRKE2(project: any, vms: any, runOn: any) {
     // eslint-disable-next-line no-await-in-loop
     await runOn(vm, `mkdir -p /etc/rancher/rke2 && printf "${cfg.replace(/\n/g, '\\n')}" > /etc/rancher/rke2/config.yaml`, { description: 'Configure as additional control plane' });
     // eslint-disable-next-line no-await-in-loop
-    await runOn(vm, 'curl -sfL https://get.rke2.io | sh -', { description: 'Install RKE2 server' });
+    await runOn(vm, rke2InstallCommand('server'), { description: 'Install RKE2 server' });
     // eslint-disable-next-line no-await-in-loop
     await runOn(vm, 'systemctl enable --now rke2-server', { description: 'Start RKE2 server' });
   }
@@ -185,7 +215,7 @@ async function provisionRKE2(project: any, vms: any, runOn: any) {
     // eslint-disable-next-line no-await-in-loop
     await runOn(vm, `mkdir -p /etc/rancher/rke2 && printf "${cfg.replace(/\n/g, '\\n')}" > /etc/rancher/rke2/config.yaml`, { description: 'Configure RKE2 agent' });
     // eslint-disable-next-line no-await-in-loop
-    await runOn(vm, 'curl -sfL https://get.rke2.io | INSTALL_RKE2_TYPE="agent" sh -', { description: 'Install RKE2 agent' });
+    await runOn(vm, rke2InstallCommand('agent'), { description: 'Install RKE2 agent' });
     // eslint-disable-next-line no-await-in-loop
     await runOn(vm, 'systemctl enable --now rke2-agent', { description: 'Start RKE2 agent' });
   }
@@ -270,7 +300,13 @@ async function provisionKubeadm(project: any, vms: any, runOn: any) {
   await runOn(primaryCP, 'mkdir -p /root/.kube && cp -f /etc/kubernetes/admin.conf /root/.kube/config', { description: 'Write kubeconfig' });
   await writeKubeconfigForUser(primaryCP, '/etc/kubernetes/admin.conf', runOn);
 
-  for (const step of buildKubeadmCniCommands(project)) {
+  const cniSteps = buildKubeadmCniCommands(project);
+  if (!cniSteps) {
+    throw new ProvisionError(primaryCP, `apply ${project.cni} CNI`, {
+      stdout: '', stderr: `No manifest path is defined for CNI "${project.cni}"`, code: 1,
+    });
+  }
+  for (const step of cniSteps) {
     // eslint-disable-next-line no-await-in-loop
     await runOn(primaryCP, step.command, { description: step.description });
   }
@@ -479,7 +515,8 @@ const ADAPTERS = {
 };
 
 function getAdapter(method: any) {
-  return ADAPTERS[method] || null;
+  const table = ADAPTERS as Record<string, any>;
+  return table[method] || null;
 }
 
 function warnFactory(onLog: any) {
@@ -493,7 +530,7 @@ function warnFactory(onLog: any) {
 }
 
 /** Entry point: validates the pair, states it in the log, prepares hosts, then delegates to the adapter. */
-async function provisionCluster(project: any, { onLog = () => {}, vms = project.vms } = {}) {
+async function provisionCluster(project: any, { onLog = () => {}, vms = project.vms }: { onLog?: LogFn; vms?: any } = {}) {
   const configErrors = validateDistribution(project);
   if (configErrors.length) {
     throw new ProvisionError(vms[0] || { name: 'cluster' }, 'validate Kubernetes distribution', {
@@ -546,7 +583,7 @@ async function provisionCluster(project: any, { onLog = () => {}, vms = project.
   onLog({ time: new Date().toISOString(), host: 'cluster', command: '[PROVISION]', output: 'Kubernetes cluster provisioning completed successfully', stage: 'provisioning' });
 }
 
-async function uninstallCluster(project: any, { onLog = () => {}, vms = project.vms } = {}) {
+async function uninstallCluster(project: any, { onLog = () => {}, vms = project.vms }: { onLog?: LogFn; vms?: any } = {}) {
   const adapter = getAdapter(project.provisioningMethod);
   if (!adapter) throw new Error(`Unknown provisioning method "${project.provisioningMethod}"`);
   await adapter.uninstall(project, { vms, onLog, runOn: runOnFactory(onLog) });

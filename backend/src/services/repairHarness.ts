@@ -35,7 +35,7 @@ function uniqueEvidence(items: any) {
 
 function normalizeEntries(entries: any) {
   return (Array.isArray(entries) ? entries : []).map((entry) => {
-    const raw = entry || {};
+    const raw: any = entry || {};
     const exitCode = raw.exitCode !== undefined ? raw.exitCode : raw.exit_code;
     const exitOk = exitCode === undefined || exitCode === null || Number(exitCode) === 0;
     const reportedOk = raw.success === undefined || raw.success === null
@@ -65,7 +65,7 @@ function manualNote(diagnosis: any) {
  * Records an outcome only when there is something real to credit: either a
  * matched knowledge entry or a verified fix payload. Best-effort by design.
  */
-async function recordOutcome(diagnosis: any, success: any, details = {}) {
+async function recordOutcome(diagnosis: any, success: any, details: any = {}, tenantId: any = null) {
   const matchedId = diagnosis && diagnosis.matched_id ? diagnosis.matched_id : null;
   const verifiedCase = details.verifiedCase || null;
   if (!matchedId && !verifiedCase) return false;
@@ -73,6 +73,7 @@ async function recordOutcome(diagnosis: any, success: any, details = {}) {
     matchedId,
     success: Boolean(success),
     case: verifiedCase,
+    tenantId,
   });
 }
 
@@ -85,7 +86,7 @@ const MAX_HISTORY_TEXT_LENGTH = 200;
 
 const clipHistory = (value: any, limit = MAX_HISTORY_TEXT_LENGTH) => String(value === undefined || value === null ? '' : value).slice(0, limit);
 
-function caseContext(project: any, vmName: any, stage: any, issue = {}, currentState: any, desiredState: any) {
+function caseContext(project: any, vmName: any, stage: any, issue: any = {}, currentState: any, desiredState: any) {
   const vm = (project && project.vms || []).find((v: any) => v.name === vmName);
   const discovered = currentState || (project && project.discovery && project.discovery[vmName]) || {};
   const desired = desiredState || (project && project.desiredState) || {};
@@ -103,7 +104,7 @@ function verifiedCommands(entries: any) {
   return (entries || [])
     .filter((entry: any) => {
       if (!entry || !entry.command) return false;
-      const raw = entry;
+      const raw: any = entry;
       const reportedOk = raw.success === undefined || raw.success === null
         || raw.success === true || raw.success === 'true';
       const code = raw.exitCode !== undefined ? raw.exitCode : raw.exit_code;
@@ -126,7 +127,7 @@ function verifiedCommands(entries: any) {
 function buildVerifiedCase(project: any, vmName: any, {
   issue = {}, investigation = {}, diagnosis = {}, entries = [], stage = 'repair',
   currentState, desiredState,
-} = {}) {
+}: any = {}) {
   const commands = verifiedCommands(entries);
   if (!commands.length) return null;
   const signature = investigation.fingerprint
@@ -152,7 +153,7 @@ function buildVerifiedCase(project: any, vmName: any, {
  */
 function rememberVerifiedFix(project: any, vmName: any, {
   issue = {}, investigation = {}, diagnosis = {}, entries = [], stage = 'repair', verification,
-} = {}) {
+}: any = {}) {
   const vm = (project && project.vms || []).find((v: any) => v.name === vmName);
   if (!vm) return false;
 
@@ -190,7 +191,7 @@ async function diagnoseFailure({
   emit,
   stage = 'repair',
   enableAdaptiveProbes = true,
-}: any) {
+}: any): Promise<any> {
   const investigation = investigate({ ...issue, vmName, os });
   emitStep(emit, `[${stage}] Investigating failure${investigation.key ? ` as ${investigation.key}` : ''}${investigation.signatures.length ? `: ${investigation.signatures.slice(0, 2).join(' | ')}` : ''}`);
 
@@ -227,6 +228,7 @@ async function diagnoseFailure({
     suggestedIssueKey: investigation.key,
     context,
     stage,
+    tenantId: project && project.tenantId,
   });
 
   const emitReasoning = (value: any) => {
@@ -250,7 +252,7 @@ async function diagnoseFailure({
       // Dynamic investigation: the local SLM may write its own read-only probes
       // from the evidence we already have. Its output is re-validated in the
       // AI client; if it is absent or unsafe we fall back to the fixed catalog.
-      let probes = [];
+      let probes: any[] = [];
       if (typeof aiClient.suggestProbes === 'function') {
         try {
           // eslint-disable-next-line no-await-in-loop
@@ -263,6 +265,7 @@ async function diagnoseFailure({
             suggestedIssueKey: investigation.key,
             context,
             stage,
+            tenantId: project && project.tenantId,
           }) || [];
         } catch (err) {
           emitStep(emit, `[${stage}] Dynamic probes unavailable, using the catalog: ${err.message}`);
@@ -340,7 +343,7 @@ async function diagnoseFailure({
  * control of verification and outcome reporting (see runRepairLoop for the
  * fully automated version).
  */
-async function prepareFix(options: any) {
+async function prepareFix(options: any): Promise<any> {
   const emit = options.emit || noop;
   const stage = options.stage || 'repair';
   const diagnosed = await diagnoseFailure(options);
@@ -461,8 +464,8 @@ async function prepareFix(options: any) {
   }
 
   const commands = (diagnosis.remediation_plan || [])
-    .map((step) => step && step.command)
-    .filter((command) => typeof command === 'string' && command.trim());
+    .map((step: any) => step && step.command)
+    .filter((command: any) => typeof command === 'string' && command.trim());
 
   // Destructive actions are never auto-applied, even when a project opts into
   // automatic high-risk fixes. The approval card still shows the exact command.
@@ -543,7 +546,7 @@ async function runRepairLoop(options: any) {
 
     if (prepared.status === 'fix_failed') {
       // eslint-disable-next-line no-await-in-loop
-      await recordOutcome(prepared.diagnosis, false);
+      await recordOutcome(prepared.diagnosis, false, {}, options.project && options.project.tenantId);
       // The failed fix's own output is the strongest signal that the next
       // attempt would repeat the same mistake. An investigation fingerprint
       // from the original failure would be too coarse here.
@@ -598,7 +601,7 @@ async function runRepairLoop(options: any) {
     const verifiedCase = success
       ? buildVerifiedCase(options.project, options.vmName, fixDetails) : null;
     // eslint-disable-next-line no-await-in-loop
-    await recordOutcome(prepared.diagnosis, success, { verifiedCase });
+    await recordOutcome(prepared.diagnosis, success, { verifiedCase }, options.project && options.project.tenantId);
     if (success) {
       rememberVerifiedFix(options.project, options.vmName, fixDetails);
       return { ...prepared, status: 'success', attempt, verification };

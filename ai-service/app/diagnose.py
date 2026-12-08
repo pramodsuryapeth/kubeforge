@@ -171,7 +171,7 @@ def _manual_diagnosis(results: list, query: str) -> dict:
         "abstained": True,
         "case_matches": [],
     }
-    if reasoning.ENABLED:
+    if reasoning.enabled():
         result["reasoning"] = {
             "mode": "bounded-high-level",
             "selected": None,
@@ -461,7 +461,7 @@ def diagnose(
     # retrieved hypotheses, lowers confidence when the evidence is ambiguous,
     # and records the decision for operators. The optional model review is
     # validated again before it can change anything.
-    if reasoning.ENABLED:
+    if reasoning.enabled():
         analysis = reasoning.analyze(result, results, evidence, context)
         result["reasoning"] = analysis
         adjustment = float(analysis.get("confidence_adjustment") or 0.0)
@@ -504,7 +504,10 @@ def diagnose(
     # Dynamic apply: when enabled, the local SLM may write evidence-adaptive
     # commands. They are bounded here and re-gated by the backend before any
     # execution. A manual-only deterministic match stays manual above.
-    want_dynamic = local_model.DYNAMIC_APPLY_ENABLED if dynamic_apply is None else bool(dynamic_apply)
+    want_dynamic = (
+        local_model.dynamic_apply_enabled()
+        if dynamic_apply is None else bool(dynamic_apply)
+    )
     if want_dynamic:
         raw_free = local_model.freeform_plan(model_context)
         if raw_free:
