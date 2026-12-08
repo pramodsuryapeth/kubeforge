@@ -1,0 +1,28 @@
+{
+  "name": "winrm-client",
+  "version": "0.0.12-kubeforge.1",
+  "description": "Make WinRM service calls from NodeJS",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shide1989/winrm-client.git"
+  },
+  "keywords": [
+    "winrm"
+  ],
+  "author": "Sebastien Hideux",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/shide1989/winrm-client/issues"
+  },
+  "homepage": "https://github.com/shide1989/winrm-client#readme",
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "js-md4": "^0.3.2",
+    "uuid": "^11.1.0"
+  }
+}
