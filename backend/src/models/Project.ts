@@ -34,6 +34,8 @@ const VMSchema = new mongoose.Schema({
 const ProjectSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  // Tenant isolation. Defaults to owner when no org/tenant; server-set, never frontend-supplied.
+  tenantId: { type: String, default: null, index: true },
     // kubernetes = cluster setup, kerberos = domain controller + workers, software = install software on many hosts
     type: { type: String, enum: ['kubernetes', 'kerberos', 'software'], default: 'kubernetes', index: true },
     name: { type: String, required: true },
@@ -97,16 +99,29 @@ const ProjectSchema = new mongoose.Schema(
       virtuals: true,
       // never send the encrypted DSRM password blob to the browser
       transform: (doc, ret) => {
-        if (ret.kerberos) { const { dsrm, ...rest } = ret.kerberos; ret.kerberos = rest; } // eslint-disable-line no-unused-vars
+        const out: Record<string, unknown> = { ...ret };
+        // never send the encrypted DSRM password blob to the browser
+        const kerberos = out.kerberos;
+        if (kerberos && typeof kerberos === 'object') {
+          const { dsrm, ...rest } = kerberos as Record<string, unknown>;
+          out.kerberos = rest; // eslint-disable-line no-unused-vars
+        }
         // Same rule for the creation-time setup: the browser may know a password was saved, never the ciphertext.
-        if (ret.kerberosSetup) {
-          const { dsrm, ...rest } = ret.kerberosSetup; // eslint-disable-line no-unused-vars
-          ret.kerberosSetup = { ...rest, dsrmSaved: Boolean(dsrm) };
+        const kerberosSetup = out.kerberosSetup;
+        if (kerberosSetup && typeof kerberosSetup === 'object') {
+          const { dsrm, ...rest } = kerberosSetup as Record<string, unknown>; // eslint-disable-line no-unused-vars
+          out.kerberosSetup = { ...rest, dsrmSaved: Boolean(dsrm) };
         }
         // credential refs are stored namespaced per user ("<userId>:<ref>"); the browser only ever sees the plain ref
-        if (Array.isArray(ret.vms)) ret.vms = ret.vms.map((v) => ({ ...v, credentialRef: String(v.credentialRef).replace(/^[a-f0-9]{24}:/, '') }));
-        delete ret.owner;
-        return ret;
+        if (Array.isArray(out.vms)) {
+          out.vms = out.vms.map((v) => {
+            if (!v || typeof v !== 'object') return v;
+            const vm = v as Record<string, unknown>;
+            return { ...vm, credentialRef: String(vm.credentialRef).replace(/^[a-f0-9]{24}:/, '') };
+          });
+        }
+        delete out.owner;
+        return out;
       },
     },
     toObject: { virtuals: true },

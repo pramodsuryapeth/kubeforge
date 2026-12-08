@@ -158,47 +158,51 @@ function validProbeCommands(value: any, os = 'linux', limit = 2) {
 function isAllowlistedDynamicCommand(command: any, os = 'linux') {
   const text = asCommand(command, MAX_FIX_LENGTH);
   if (!commonChecks(text, MAX_FIX_LENGTH)) return false;
-  const [exe, ...args] = text.split(/\s+/);
+  const parts = text.split(/\s+/);
+  const exe = parts[0];
+  if (!exe) return false;
+  const args = parts.slice(1);
+  const arg = (index: number): string => args[index] ?? '';
   const windows = String(os).toLowerCase() === 'windows';
 
   if (windows) {
     if (['start-service', 'restart-service'].includes(exe.toLowerCase())) {
-      return args.length === 1 && ALLOWED_WINDOWS_SERVICES.has(args[0]);
+      return args.length === 1 && ALLOWED_WINDOWS_SERVICES.has(arg(0));
     }
     if (exe.toLowerCase() === 'install-windowsfeature') {
-      return args.length === 1 && ALLOWED_WINDOWS_FEATURES.has(args[0].toLowerCase());
+      return args.length === 1 && ALLOWED_WINDOWS_FEATURES.has(arg(0).toLowerCase());
     }
     return false;
   }
 
   if (exe === 'systemctl') {
     return args.length === 2
-      && ['restart', 'try-restart', 'reload', 'start', 'enable'].includes(args[0])
-      && ALLOWED_LINUX_SERVICES.has(args[1]);
+      && ['restart', 'try-restart', 'reload', 'start', 'enable'].includes(arg(0))
+      && ALLOWED_LINUX_SERVICES.has(arg(1));
   }
-  if (exe === 'swapoff' || exe === 'swapon') return args.length === 1 && args[0] === '-a';
-  if (exe === 'modprobe') return args.length === 1 && ALLOWED_MODULES.has(args[0]);
+  if (exe === 'swapoff' || exe === 'swapon') return args.length === 1 && arg(0) === '-a';
+  if (exe === 'modprobe') return args.length === 1 && ALLOWED_MODULES.has(arg(0));
   if (['apt-get', 'apt', 'dnf', 'yum'].includes(exe)) {
-    return args.length >= 3 && args[0] === 'install' && args[1] === '-y'
+    return args.length >= 3 && arg(0) === 'install' && arg(1) === '-y'
       && args.slice(2).every((pkg) => ALLOWED_LINUX_PACKAGES.has(pkg));
   }
   if (exe === 'apk') {
-    return args.length >= 2 && args[0] === 'add'
+    return args.length >= 2 && arg(0) === 'add'
       && args.slice(1).every((pkg) => ALLOWED_LINUX_PACKAGES.has(pkg));
   }
   if (exe === 'sysctl') {
-    if (args.length !== 2 || args[0] !== '-w' || !args[1].includes('=')) return false;
-    const [key, value] = args[1].split('=');
+    if (args.length !== 2 || arg(0) !== '-w' || !arg(1).includes('=')) return false;
+    const [key = '', value = ''] = arg(1).split('=');
     return ALLOWED_SYSCTLS.has(key) && /^\d{1,8}$/.test(value);
   }
-  if (exe === 'mkdir') return args.length === 2 && args[0] === '-p' && allowedPath(args[1]);
-  if (exe === 'touch') return args.length === 1 && allowedPath(args[0]);
+  if (exe === 'mkdir') return args.length === 2 && arg(0) === '-p' && allowedPath(arg(1));
+  if (exe === 'touch') return args.length === 1 && allowedPath(arg(0));
   if (exe === 'chmod') {
-    return args.length === 2 && /^[0-7]{3,4}$/.test(args[0]) && allowedPath(args[1]);
+    return args.length === 2 && /^[0-7]{3,4}$/.test(arg(0)) && allowedPath(arg(1));
   }
   if (exe === 'crictl' || exe === 'docker') {
-    return args.length === 2 && args[0] === 'pull'
-      && /^[a-z0-9./_-]+(?::[a-z0-9._-]+)?$/.test(args[1]);
+    return args.length === 2 && arg(0) === 'pull'
+      && /^[a-z0-9./_-]+(?::[a-z0-9._-]+)?$/.test(arg(1));
   }
   return false;
 }

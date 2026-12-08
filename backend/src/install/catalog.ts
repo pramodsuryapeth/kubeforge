@@ -722,7 +722,7 @@ function portFields(id: any, os = 'linux', values = {}) {
   const valuesAny: any = values;
   for (const f of entry.fields) {
     if (f.type === 'instances' && f.portKey) {
-      const rows = Array.isArray((values as any)[f.key]) ? (values as any)[f.key] : (Array.isArray(f.default) ? f.default : []);
+      const rows = Array.isArray(valuesAny[f.key]) ? valuesAny[f.key] : (Array.isArray(f.default) ? f.default : []);
       rows.forEach((row: any, i: any) => out.push({
         key: `${f.key}[${i}].${f.portKey}`,
         label: `${row?.name || `${f.label || 'Instance'} ${i + 1}`} · ${f.portLabel || 'Port'}`,
@@ -732,7 +732,7 @@ function portFields(id: any, os = 'linux', values = {}) {
       }));
     } else if (f.type === 'number' && /port/i.test(f.key)) {
       out.push({
-        key: f.key, label: f.label, value: (values as any)[f.key] === undefined ? f.default : (values as any)[f.key],
+        key: f.key, label: f.label, value: valuesAny[f.key] === undefined ? f.default : valuesAny[f.key],
         min: f.min === undefined ? 1 : f.min,
         max: f.max === undefined ? 65535 : f.max,
       });
@@ -778,7 +778,7 @@ function applyPortValues(id: any, os: any, values: any, ports: any) {
   return { values: normalize(id, next, os), changed };
 }
 
-const UNINSTALL_SCRIPTS = {
+const UNINSTALL_SCRIPTS: { linux: Record<string, string>; windows: Record<string, string> } = {
   linux: {
     tomcat: 'TomcatUninstall.sh', wildfly: 'WildFlyUninstall.sh', postgresql: 'PostgreSQLUninstall.sh',
     mysql: 'MySQLUninstall.sh', docker: 'DockerUninstall.sh', nginx: 'NginxUninstall.sh',
@@ -791,11 +791,11 @@ const UNINSTALL_SCRIPTS = {
   },
 };
 
-const canUninstall = (id: any, os = 'linux') => Boolean(((os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux) as any)[id]);
+const canUninstall = (id: any, os = 'linux') => Boolean((os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux)[String(id)]);
 
 /** The matching uninstaller for a completed install, or a 400 when no script exists for that OS. */
 function uninstallScript(id: any, os = 'linux') {
-  const script = ((os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux) as any)[id];
+  const script = (os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux)[String(id)];
   if (!script) { const e = new Error(`No uninstall script is available for "${id}" on ${os === 'windows' ? 'Windows' : 'Linux'}`); e.status = 400; throw e; }
   return script;
 }

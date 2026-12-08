@@ -10,7 +10,7 @@ function logEntry(host: any, command: any, output: any, stage = 'setup') {
   return { time: new Date().toISOString(), host, command, output, stage };
 }
 
-function log(emit: any, host: any, command: any, output: any, stage: any) {
+function log(emit: any, host: any, command: any = '', output: any = '', stage: any = 'setup') {
   if (emit) emit({ type: 'log', entry: logEntry(host, command, output, stage) });
 }
 
@@ -106,7 +106,7 @@ function chooseHosts(project: any) {
 }
 
 async function workerStates(project: any, workers: any) {
-  const states = {};
+  const states: Record<string, string> = {};
   for (const w of workers) {
     try {
       // eslint-disable-next-line no-await-in-loop
@@ -122,7 +122,7 @@ async function workerStates(project: any, workers: any) {
 
 async function waitForWorkers(project: any, workers: any, emit: any, host: any) {
   const deadline = Date.now() + WORKER_TIMEOUT_MS;
-  let states = {};
+  let states: Record<string, string> = {};
   while (Date.now() < deadline) {
     // eslint-disable-next-line no-await-in-loop
     states = await workerStates(project, workers);
@@ -205,7 +205,7 @@ async function runSetup(project: any, emit: any) {
 }
 
 /** Applies an approved Kerberos DC fix, then resumes the full setup so the fix is verified. */
-async function approveAndResume(project: any, emit = () => {}) {
+async function approveAndResume(project: any, emit: (event: any) => unknown = () => {}) {
   const pending = project.pendingApproval;
   if (!pending) {
     const err = new Error('Nothing is pending approval on this project');

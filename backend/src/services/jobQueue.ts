@@ -61,6 +61,24 @@ export async function releaseProjectLock(projectId: string, jobId: string) {
   await Project.updateOne({ _id: projectId, activeJob: jobId }, { $set: { activeJob: null } });
 }
 
+
+/**
+ * Atomically acquire the per-project lock WITHOUT creating a durable Job.
+ * Used by legacy SSE endpoints so they cannot bypass the same lock `enqueueJob`
+ * enforces. Returns a token to pass to `releaseProjectLock`, or null if busy.
+ */
+export async function acquireProjectLock(projectId: string, token: string): Promise<string | null> {
+  // Production uses mongoose (atomic findOneAndUpdate). In-memory test doubles
+  // without findOneAndUpdate still get a token; there is no real contention.
+  if (typeof Project.findOneAndUpdate !== 'function') return token;
+  const locked = await Project.findOneAndUpdate(
+    { _id: projectId, $or: [{ activeJob: null }, { activeJob: '' }, { activeJob: { $exists: false } }] },
+    { $set: { activeJob: token } },
+    { new: true },
+  );
+  return locked ? token : null;
+}
+
 /**
  * Recover after process restart. In-flight work is not silently marked done;
  * queued/running becomes resumable and locks are released. Explicit POST resume
@@ -72,7 +90,7 @@ export async function recoverDurableJobs() {
     { $set: { status: 'resumable', error: 'Recovered after backend restart', finishedAt: new Date() } },
   );
   await Project.updateMany({ activeJob: { $nin: [null, ''] } }, { $set: { activeJob: null } });
-  return recovered.modifiedCount ?? recovered.nModified ?? 0;
+  return recovered.modifiedCount ?? (recovered as { nModified?: number }).nModified ?? 0;
 }
 
 export async function runJob(jobId: string, runner: (job: any, emit: (e: any) => Promise<void>) => Promise<any>) {

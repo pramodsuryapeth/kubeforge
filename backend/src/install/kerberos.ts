@@ -46,12 +46,13 @@ async function start(project: any, input: any, baseUrl: any) {
   if (workers.some((w: any) => w.os === 'windows')) errors.push('Kerberos workers must be Linux hosts');
 
   // Domain details and the DSRM password can come from the New Project form instead of being retyped here.
-  let values = null;
+  interface KerberosValues { domain_fqdn: string; netbios_name: string; [key: string]: unknown }
+  let values: KerberosValues | null = null;
   try {
     values = catalog.normalize('kerberos', {
       domain_fqdn: input.domain_fqdn || setup.domain_fqdn,
       netbios_name: input.netbios_name || setup.netbios_name,
-    });
+    }) as KerberosValues;
   } catch (e) { errors.push(...(e.details || [e.message])); }
   let dsrm = input.dsrm_password;
   if (!dsrm && setup.dsrm) {
@@ -61,6 +62,7 @@ async function start(project: any, input: any, baseUrl: any) {
   const effectiveBaseUrl = baseUrl || setup.baseUrl;
   if (!effectiveBaseUrl) errors.push('Backend public URL is unknown: set PUBLIC_BASE_URL in backend/.env so the DC can reach it');
   if (errors.length) { const e = new Error('Kerberos settings failed validation'); e.status = 400; e.details = errors; throw e; }
+  if (!values) { const e = new Error('Kerberos settings failed validation'); e.status = 400; throw e; }
 
   const workerRecords = [];
   for (const w of workers) {
@@ -146,7 +148,7 @@ async function runDc(project: any, emit: any) {
     }
 
     const raw = await win.getFile(r, id, 'status/dc-setup-status.json');
-    let status = {};
+    let status: { status?: string; message?: string } = {};
     try { status = JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, '')); } catch { /* script wrote no status file */ }
     const state = String(status.status || (outcome.code === 0 ? 'COMPLETED' : 'FAILED')).toLowerCase();
     const message = status.message || (outcome.code === 0 ? 'DC script finished' : `DC script exited with code ${outcome.code}`);

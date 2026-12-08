@@ -1,5 +1,5 @@
 import express from 'express';
-import { findOwned } from '../services/projectAccess.ts';
+import { findOwned, verifyProjectTenant } from '../services/projectAccess.ts';
 import { cancelJob, resumeJob, enqueueJob, runJob } from '../services/jobQueue.ts';
 import Job from '../models/Job.ts';
 import { requireRole } from '../middleware/auth.ts';
@@ -16,6 +16,18 @@ const TERMINAL = ['succeeded', 'cancelled', 'resumable'];
 async function runJobType(job: any, emit: (e: any) => Promise<void>) {
   const project = await Project.findById(job.project);
   if (!project) throw new Error('Project not found');
+  
+  // Re-verify ownership + tenant membership at execution time (membership can change after queue)
+  const ownerId = String(job.owner);
+  if (String(project.owner) !== ownerId) throw new Error('Project not found');
+  if (project.tenantId && String(project.tenantId) !== ownerId) {
+    const { verifyProjectTenant } = await import('../services/projectAccess.ts');
+    // verifyProjectTenant expects req; construct minimal req for membership check
+    const fakeReq = { user: { id: job.owner } };
+    const ok = await verifyProjectTenant(fakeReq, project);
+    if (!ok) throw new Error('Tenant membership revoked or cross-tenant access denied');
+  }
+  
   const onLog = async (entry: any) => { await emit({ type: 'log', entry }); };
   switch (job.type) {
     case 'connection-check': return checkConnectionForProject(project, onLog, job.payload?.hosts || null);
@@ -39,7 +51,9 @@ router.post('/', requireRole(['operator', 'approver', 'admin']), async (req, res
     if (!projectId || !type) return res.status(400).json({ error: 'projectId and type are required' });
     const project = await findOwned(projectId, req.user.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
+    if (typeof verifyProjectTenant === 'function' && !(await verifyProjectTenant(req, project))) return res.status(404).json({ error: 'Project not found' });
     const job = await enqueueJob({ owner: req.user.id, projectId, type, payload: req.body?.payload || {} });
+    if (!job) throw new Error('Could not enqueue the job');
     void runJob(String(job._id), runJobType).catch(() => {});
     return res.status(202).json(job);
   } catch (err: any) { return err?.status ? res.status(err.status).json({ error: err.message }) : next(err); }

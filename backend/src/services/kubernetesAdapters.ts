@@ -77,7 +77,7 @@ const CNI_SELECTORS: Record<string, string> = {
   Weave: 'name=weave-net',
 };
 
-const KUBECONFIG_CANDIDATES = {
+const KUBECONFIG_CANDIDATES: Record<string, string[]> = {
   RKE2: ['/etc/rancher/rke2/rke2.yaml', '/root/.kube/config'],
   kubeadm: ['/root/.kube/config', '/etc/kubernetes/admin.conf'],
   Kubespray: ['/etc/kubernetes/admin.conf', '/root/.kube/config'],
@@ -103,7 +103,8 @@ function cniHealthQuery(project: any = {}) {
 }
 
 function cniSupport(method: any, cni: any) {
-  const entry = ((CNI_MATRIX as any)[method] || {})[cni];
+  const matrix = CNI_MATRIX as unknown as Record<string, Record<string, Record<string, unknown>>>;
+  const entry = (matrix[String(method)] || {})[String(cni)];
   if (!entry) return null;
   return { ...entry };
 }
@@ -161,7 +162,7 @@ function validationIssueKey({ method, cni, key, detail = '' }: any = {}) {
     return repairIssueKey({ method, cni, output: detail })
       || 'cluster-cni-not-ready';
   }
-  return (VALIDATION_ISSUE_KEYS as any)[key] || 'cluster-validation-failed';
+  return (VALIDATION_ISSUE_KEYS as Record<string, string>)[String(key)] || 'cluster-validation-failed';
 }
 
 function repairIssueKey({ method, cni, output = '', command = '' }: any = {}) {

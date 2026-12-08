@@ -140,7 +140,7 @@ function makePinnedAgent(conn: any): https.Agent {
       // If TLS itself rejected, propagate. Pinning is checked inside this handshake.
       if (base) return base;
       if (!want) return undefined;
-      const raw = String((cert as any).fingerprint256 || '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+      const raw = String((cert as { fingerprint256?: string }).fingerprint256 || '').replace(/[^a-fA-F0-9]/g, '').toLowerCase();
       if (!raw) return new Error('WinRM TLS certificate has no SHA-256 fingerprint');
       if (raw !== want) return new Error(`WinRM TLS certificate pin mismatch for ${conn.host}: wanted ${want}, got ${raw}`);
       return undefined;

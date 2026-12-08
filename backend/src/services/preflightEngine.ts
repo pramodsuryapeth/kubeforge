@@ -11,10 +11,28 @@ const { CHECKS } = mod_41;
  * not all have the same prerequisites, so the diff must not run a generic
  * list that has nothing to do with the selected installer.
  */
-function generateDiff(discoveryByVm: any, desiredState = {}) {
+interface DiscoveryRecord {
+  connection?: string;
+  ip?: string;
+  role?: string;
+  cpuCores?: number;
+  ramGb?: number;
+  [key: string]: unknown;
+}
+
+interface DesiredState {
+  checks?: unknown;
+  minCpuCores?: number;
+  minRamGb?: number;
+  [key: string]: unknown;
+}
+
+function generateDiff(discoveryByVm: Record<string, DiscoveryRecord>, desiredState: DesiredState = {}) {
   const issues = [];
   const allowed = Array.isArray(desiredState.checks) ? new Set(desiredState.checks) : null;
   const checks = CHECKS.filter((check) => !allowed || allowed.has(check.key));
+  const minCpuCores = Number(desiredState.minCpuCores ?? 0);
+  const minRamGb = Number(desiredState.minRamGb ?? 0);
 
   for (const [vmName, d] of Object.entries(discoveryByVm || {})) {
     if (d.connection === 'Failed') {
@@ -26,7 +44,7 @@ function generateDiff(discoveryByVm: any, desiredState = {}) {
     }
 
     for (const check of checks) {
-      if (check.isIssue(d, desiredState)) {
+      if (check.isIssue(d)) {
         issues.push({
           vmName,
           key: check.key,
@@ -37,7 +55,7 @@ function generateDiff(discoveryByVm: any, desiredState = {}) {
       }
     }
 
-    if (d.cpuCores < desiredState.minCpuCores) {
+    if ((d.cpuCores ?? 0) < minCpuCores) {
       issues.push({
         vmName,
         key: 'insufficient-cpu',
@@ -46,7 +64,7 @@ function generateDiff(discoveryByVm: any, desiredState = {}) {
         severity: 'high',
       });
     }
-    if (d.ramGb < desiredState.minRamGb) {
+    if ((d.ramGb ?? 0) < minRamGb) {
       issues.push({
         vmName,
         key: 'insufficient-memory',

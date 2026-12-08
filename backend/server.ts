@@ -13,8 +13,11 @@ import jobsRouter from './src/routes/jobs.ts';
 import { recoverDurableJobs } from './src/services/jobQueue.ts';
 import auditRouter from './src/routes/audit.ts';
 import keysRouter from './src/routes/keys.ts';
+import settingsRouter from './src/routes/settings.ts';
+import teamRouter from './src/routes/team.ts';
 import mod_1 from './src/middleware/auth.ts';
 import { auditMiddleware, readOnlySafeWrites } from './src/middleware/audit.ts';
+import { rateLimit, securityHeaders } from './src/middleware/security.ts';
 dotenv.config();
 const { connectDB } = mod_0;
 const { requireAuth, requireRole } = mod_1;
@@ -22,8 +25,11 @@ const { requireAuth, requireRole } = mod_1;
 const app = express();
 
 // Same-origin by design (nginx / the Vite proxy serve UI and API together), so cross-origin access is off unless CORS_ORIGIN is set.
+app.disable('x-powered-by');
+app.use(securityHeaders);
 app.use(cors({ origin: process.env.CORS_ORIGIN || false, credentials: true }));
 app.set('trust proxy', 1);
+// Hard cap on JSON bodies; install forms are the largest legitimate payload.
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', (req, res) => {
@@ -31,13 +37,16 @@ app.get('/api/health', (req, res) => {
 });
 
 // public: sign in/up, and the endpoints the Kerberos DC script calls (token-protected)
-app.use('/api/auth', authRouter);
+app.use('/api/auth', rateLimit({ windowMs: 60_000, max: 60, message: 'Too many authentication attempts. Please retry shortly.' }), authRouter);
 app.use('/api/kerberos', kerberosPublicRouter);
 
 // everything below needs a signed-in user and only ever sees that user's data
 app.use('/api', requireAuth, auditMiddleware);
-// Full RBAC: known role + viewer cannot write; operator/approver/reviewer/admin can write; admin-only routes add requireRole(['admin']).
+// Full RBAC: known role + viewer cannot write; operator/approver/reviewer/admin can write;
+// tenant-admin routes add requireRole(['admin']); Platform Owner routes use requirePlatformOwner.
 app.use('/api', requireRole(['viewer', 'operator', 'approver', 'reviewer', 'admin']));
+// Resource guard: bound expensive mutations per caller. Reads (including SSE) are unaffected.
+app.use('/api', rateLimit({ windowMs: 60_000, max: 120, methods: ['POST', 'PUT', 'PATCH', 'DELETE'], message: 'Too many write requests. Please retry shortly.' }));
 app.use('/api', readOnlySafeWrites(['operator', 'approver', 'reviewer', 'admin'], requireRole));
 app.use('/api/projects', projectsRouter);
 app.use('/api/projects', pipelineRouter);
@@ -47,6 +56,10 @@ app.use('/api/knowledge', knowledgeRouter); // approval-gated dynamic repair kno
 app.use('/api/jobs', jobsRouter); // durable jobs + read-only SSE
 app.use('/api/audit', auditRouter); // append-only audit; admin read
 app.use('/api/keys', keysRouter); // key ring metadata + dry-run/apply rotation; admin only
+app.use('/api/settings', settingsRouter); // platform-level AI settings; admin only
+
+// Team & invitation management
+app.use('/api/team', teamRouter);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });
@@ -65,6 +78,10 @@ connectDB()
     void recoverDurableJobs().catch((err) => console.error('Could not recover durable jobs', err));
     app.listen(PORT, () => {
       console.log(`KubeForge backend listening on http://localhost:${PORT}`);
+    }).on('listening', function onListening(this: any) {
+      // Bound slow/malformed clients without cutting long SSE responses.
+      this.requestTimeout = 120_000;
+      this.headersTimeout = 65_000;
     });
   })
   .catch((err) => {

@@ -11,6 +11,35 @@ const { derivePassphrase, encryptCbc, decrypt } = mod_9;
 const MAX_FIX_ATTEMPTS = 3;
 const running = new Set();
 
+interface Diagnosis {
+  root_cause?: string;
+  explanation?: string;
+  matched_id?: string;
+  matched_knowledge?: unknown[];
+  confidence?: number;
+  risk_level?: string;
+  remediation_plan?: Array<{ action?: string; description?: string; command?: string | null }>;
+  [key: string]: unknown;
+}
+
+interface InstallMeta {
+  software?: string;
+  label?: string;
+  state?: string;
+  attempts?: number;
+  createdAt?: string;
+  completedAt?: string | null;
+  command?: string;
+  lastError?: string | null;
+  pendingFix?: { diagnosis?: Diagnosis; reason?: string; commands?: unknown[]; manualPrompt?: unknown } | null;
+  portPrompt?: { fields?: Array<{ value?: unknown }>; matchedId?: string | null } | null;
+  manualPrompt?: { external?: boolean; title?: string; id?: string; matchedId?: string; inspection?: unknown[] } | null;
+  alreadyInstalled?: boolean;
+  accounts?: Array<{ label?: string; username?: string; database?: string | null }>;
+  uninstallFailed?: boolean;
+  [key: string]: unknown;
+}
+
 const passFor = (vm: any, id: any) => derivePassphrase(`${vm.ip}:${id}`);
 
 /** Bound concurrent reads on one host so many installations do not spawn unlimited channels. */
@@ -72,7 +101,7 @@ const ALREADY_INSTALLED_RE = /KF_ALREADY_INSTALLED:\s*(.+)/i;
 function alreadyInstalledNote(tail: any) {
   for (let i = (tail || []).length - 1; i >= 0; i -= 1) {
     const match = ALREADY_INSTALLED_RE.exec(String(tail[i] || '').trim());
-    if (match) return match[1].trim().slice(0, 1000);
+    if (match) return (match[1] ?? '').trim().slice(0, 1000);
   }
   return null;
 }
@@ -97,8 +126,8 @@ async function portPromptFor({ id, os, vmName, label, values, prepared, diagnosi
   if (!fields.length) return null;
   const many = fields.length > 1;
   // Read-only. A failure here must not hide the "change port" choice.
-  let holders = [];
-  let holderInspectError = null;
+  let holders: unknown[] = [];
+  let holderInspectError: string | null = null;
   try {
     holders = await portHolders.inspect(driver, r, vm, fields.map((f) => f.value).filter((p) => Number.isInteger(p)));
   } catch (err) {
@@ -122,7 +151,7 @@ function context(project: any, vmName: any, id: any) {
 }
 
 /* ------------------------------------------------------------------ prepare */
-async function prepare(project: any, vmName: any, id: any, rawValues: any, note = null) {
+async function prepare(project: any, vmName: any, id: any, rawValues: any, note: string | null = null) {
   const { vm, driver, entry } = context(project, vmName, id);
   const values = catalog.normalize(id, rawValues, vm.os);
   const built = entry.build(values);
@@ -184,14 +213,14 @@ async function executeScript(driver: any, r: any, vm: any, id: any, entry: any, 
   // The login of the host itself is handed to the script as KF_HOST_USER / KF_HOST_PASSWORD, over the same stdin/payload channel as
   // the other secrets (never on a command line, never written to disk, masked in logs), for scripts that need to authenticate as that user.
   const cred = r.credential || {};
-  const hostEnv = {};
+  const hostEnv: Record<string, string> = {};
   if (cred.username) hostEnv.KF_HOST_USER = cred.username;
   if (['password', 'windows-password'].includes(cred.authType) && cred.secret) hostEnv.KF_HOST_PASSWORD = cred.secret;
   const env = { DEBIAN_FRONTEND: 'noninteractive', ...hostEnv, ...built.env, ...built.secrets };
   return driver.execute(r, vm, id, entry, built, passFor(vm, id), emit, redactor({ ...built.secrets, ...(hostEnv.KF_HOST_PASSWORD ? { KF_HOST_PASSWORD: hostEnv.KF_HOST_PASSWORD } : {}) }), env);
 }
 
-async function applyFix(driver: any, project: any, vm: any, id: any, entry: any, diagnosis: any, emit: any, approvedBy: any) {
+async function applyFix(driver: any, project: any, vm: any, id: any, entry: any, diagnosis: any, emit: any, approvedBy: any = null) {
   const issue = {
     vmName: vm.name,
     key: `install-${entry.script}`,
@@ -248,7 +277,7 @@ async function run(project: any, vmName: any, id: any, emit: any, { approve = fa
     return await driver.withRemote(vm, async (r: any) => {
       const info = await driver.readInstallation(r, id);
       if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}; submit the install form first`); e.status = 404; throw e; }
-      const meta = info.meta;
+      const meta = info.meta as InstallMeta;
       // A saved "running" state can outlive the process that started it (restart, lost SSE, killed script).
       // Require the explicit Re-run action so an old state cannot silently start a second installation.
       if (meta.state === 'running' && !approve && !restart) {
@@ -311,14 +340,14 @@ async function run(project: any, vmName: any, id: any, emit: any, { approve = fa
       };
 
       let lastFix = null;
-      let lastFixIssue = {};
+      let lastFixIssue: Record<string, string> = {};
       let lastFixEntries = [];
       let lastSig = null;
       let fixes = 0;
 
       if (approve) {
         if (!driver.fixes) { const e = new Error('Automatic fixes are not available for this VM'); e.status = 409; throw e; }
-        if (!meta.pendingFix) { const e = new Error('There is no fix waiting for approval'); e.status = 409; throw e; }
+        if (!meta.pendingFix || !meta.pendingFix.diagnosis) { const e = new Error('There is no fix waiting for approval'); e.status = 409; throw e; }
         const diag = meta.pendingFix.diagnosis;
         solution = {
           attempt: meta.attempts, command: meta.command, error: meta.lastError, exitCode: null,
@@ -504,7 +533,8 @@ async function retryPorts(project: any, vmName: any, id: any, ports: any) {
   const values = await driver.withRemote(vm, async (r: any) => {
     const info = await driver.readInstallation(r, id);
     if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
-    if (!info.meta?.portPrompt) {
+    const meta = info.meta as InstallMeta;
+    if (!meta.portPrompt) {
       const e = new Error(`KubeForge did not ask for a new ${entry.label} port on ${vmName}`); e.status = 409; throw e;
     }
     const encrypted = await driver.getFile(r, id, 'config/values.json.enc');
@@ -536,10 +566,11 @@ async function clearPort(project: any, vmName: any, id: any, holders: any, { con
   return driver.withRemote(vm, async (r: any) => {
     const info = await driver.readInstallation(r, id);
     if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
-    if (!info.meta?.portPrompt) { const e = new Error(`KubeForge did not ask for a port decision on ${vmName}`); e.status = 409; throw e; }
-    if (info.meta.alreadyInstalled) { const e = new Error(`${entry.label} is already installed; no process was stopped`); e.status = 409; throw e; }
+    const meta = info.meta as InstallMeta;
+    if (!meta.portPrompt) { const e = new Error(`KubeForge did not ask for a port decision on ${vmName}`); e.status = 409; throw e; }
+    if (meta.alreadyInstalled) { const e = new Error(`${entry.label} is already installed; no process was stopped`); e.status = 409; throw e; }
 
-    const ports = (info.meta.portPrompt.fields || []).map((f: any) => f.value).filter((p: any) => Number.isInteger(p));
+    const ports = (meta.portPrompt.fields || []).map((f) => f.value).filter((p) => Number.isInteger(p));
     const fresh = await portHolders.inspect(driver, r, vm, ports);
     const requested = new Set((Array.isArray(holders) ? holders : []).map((h) => `${Number(h?.port)}:${Number(h?.pid)}`));
     const chosen = fresh.filter((h) => requested.has(`${h.port}:${h.pid}`));
@@ -576,7 +607,7 @@ async function clearPort(project: any, vmName: any, id: any, holders: any, { con
       ? `User chose to keep the configured port; stopped ${chosen.map((h) => `PID ${h.pid} (${h.name || 'unknown'}) on port ${h.port}`).join(', ')}`
       : 'User chose to keep the configured port; it was already free when checked';
     await driver.appendHistory(r, id, chosen.length ? 'fix_applied' : 'port_decision', summary, {
-      approvedBy: 'user', ok: true, commands, matchedId: info.meta.portPrompt.matchedId || null, portDecision: 'takeover',
+      approvedBy: 'user', ok: true, commands, matchedId: meta.portPrompt.matchedId || null, portDecision: 'takeover',
     });
     if (chosen.length && info.solution) {
       await driver.writeSolution(r, id, {
@@ -590,8 +621,8 @@ async function clearPort(project: any, vmName: any, id: any, holders: any, { con
       await driver.appendHistory(r, id, 'ai_solution', 'KubeForge AI fix: applied (user-authorized port takeover)', { outcome: 'applied', commands });
     }
 
-    const meta = {
-      ...info.meta,
+    const nextMeta = {
+      ...meta,
       state: 'prepared',
       portPrompt: null,
       manualPrompt: null,
@@ -601,9 +632,9 @@ async function clearPort(project: any, vmName: any, id: any, holders: any, { con
       lastError: null,
       portDecision: { mode: 'takeover', at, holders: results.map(({ port, pid, name, command, user, os, protected: blocked }) => ({ port, pid, name, command, user, os, protected: blocked })), commands, note: summary },
     };
-    await driver.writeMeta(r, id, meta);
+    await driver.writeMeta(r, id, nextMeta);
     detailCache.invalidate(project.id, vmName, id);
-    return { ...meta, portsCleared: chosen.map(({ port, pid, name }) => ({ port, pid, name })) };
+    return { ...nextMeta, portsCleared: chosen.map(({ port, pid, name }) => ({ port, pid, name })) };
   });
 }
 
@@ -626,9 +657,10 @@ async function acknowledgeManual(project: any, vmName: any, id: any, { confirmed
   return driver.withRemote(vm, async (r: any) => {
     const info = await driver.readInstallation(r, id);
     if (!info) { const e = new Error(`Nothing prepared for ${entry.label} on ${vmName}`); e.status = 404; throw e; }
-    const prompt = info.meta?.manualPrompt;
+    const currentMeta = info.meta as InstallMeta;
+    const prompt = currentMeta.manualPrompt;
     if (!prompt) { const e = new Error(`KubeForge did not ask for a manual action on ${vmName}`); e.status = 409; throw e; }
-    if (info.meta.alreadyInstalled || prompt.external !== true) {
+    if (currentMeta.alreadyInstalled || prompt.external !== true) {
       const e = new Error('This prompt does not represent an external change'); e.status = 409; throw e;
     }
 
@@ -638,7 +670,7 @@ async function acknowledgeManual(project: any, vmName: any, id: any, { confirmed
       approvedBy: 'user', matchedId: prompt.matchedId || null, inspection: prompt.inspection || [],
     });
     const meta = {
-      ...info.meta,
+      ...currentMeta,
       state: 'prepared',
       manualPrompt: null,
       manualAction: null,
@@ -672,7 +704,7 @@ async function readDetails(project: any, vmName: any, id: any, { reveal = false,
     const pass = passFor(vm, id);
     const cfgEnc = await driver.getFile(r, id, 'config/worker-config.json.enc');
     const valEnc = await driver.getFile(r, id, 'config/values.json.enc');
-    const out = { ...info, root: driver.root(id), encryptedPreview: cfgEnc ? cfgEnc.toString('base64').slice(0, 96) : null, config: null, accounts: info.meta.accounts || [] };
+    const out: Record<string, unknown> = { ...info, root: driver.root(id), encryptedPreview: cfgEnc ? cfgEnc.toString('base64').slice(0, 96) : null, config: null, values: null, accounts: info.meta.accounts || [] };
     if (cfgEnc) out.config = JSON.parse(decrypt(cfgEnc, pass));
     if (valEnc) {
       const values = JSON.parse(decrypt(valEnc, pass));
@@ -724,7 +756,7 @@ async function snapshot(project: any, vmName: any, { reveal = false } = {}) {
   const driver = drivers.forVm(vm);
   return driver.withRemote(vm, async (r: any) => {
     const installations = await readOverview(project, vmName, r);
-    const details = {};
+    const details: Record<string, unknown> = {};
     await mapLimit(installations.map((i: any) => i.software), 4, async (id: any) => {
       try { details[id] = await readDetails(project, vmName, id, { reveal, remote: r }); } catch { /* the overview is still useful */ }
     });

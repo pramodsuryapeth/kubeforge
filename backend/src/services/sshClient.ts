@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import mod_62 from 'ssh2';
+import type { Client as SshClient } from 'ssh2';
 import mod_63 from './shellQuote.ts';
 const { Client } = mod_62;
 const { shellSingleQuote } = mod_63;
@@ -13,12 +14,9 @@ export interface SshExecResult {
 }
 
 /** ssh2 Client with the additional host-key metadata KubeForge attaches on ready. */
-export interface KubeForgeConnection {
-  exec(command: string, callback: (err: Error | null, stream: any) => void): void;
-  end(): void;
+export interface KubeForgeConnection extends SshClient {
   kubeforgeHostKey?: string;
   kubeforgeHostKeyPinned?: boolean;
-  [key: string]: any;
 }
 
 /**
@@ -53,7 +51,7 @@ function sshHostKeyPolicy(vm: any) {
 
 function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}): Promise<KubeForgeConnection> {
   return new Promise<KubeForgeConnection>((resolve, reject) => {
-    const conn = new Client();
+    const conn: KubeForgeConnection = new Client();
     const pinned = normaliseSshFingerprint(vm && (vm.sshHostKeyFingerprint || vm.hostKeyFingerprint));
     const policy = sshHostKeyPolicy(vm);
     let presented = '';
@@ -96,8 +94,8 @@ function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}
     conn.on('ready', () => {
       if (settled) return;
       settled = true;
-      (conn as any).kubeforgeHostKey = presented;
-      (conn as any).kubeforgeHostKeyPinned = Boolean(pinned);
+      (conn as KubeForgeConnection).kubeforgeHostKey = presented;
+      (conn as KubeForgeConnection).kubeforgeHostKeyPinned = Boolean(pinned);
       resolve(conn);
     });
     conn.on('error', (err: any) => {
@@ -117,7 +115,7 @@ function connect(vm: any, credential: any, { timeout = DEFAULT_TIMEOUT_MS } = {}
  * on the remote user having passwordless (NOPASSWD) sudo configured for
  * automation — see README.md.
  */
-function exec(conn: any, command: any, { sudo = false, password = null } = {}): Promise<SshExecResult> {
+function exec(conn: any, command: any, { sudo = false, password = null }: { sudo?: boolean; password?: string | null } = {}): Promise<SshExecResult> {
   return new Promise<SshExecResult>((resolve, reject) => {
     const finalCommand = sudo
       ? `sudo -S -p '' bash -c ${shellSingleQuote(command)}`

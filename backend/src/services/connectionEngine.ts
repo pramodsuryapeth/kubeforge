@@ -22,7 +22,7 @@ async function checkConnection(vm: any, onLog: any) {
       await winrm.withWinVm(vm, (r: any) => r.ps('"ok"'));
     } else {
       const conn = await sshClient.connect(vm, credential);
-      const fingerprint = (conn as any).kubeforgeHostKey || '';
+      const fingerprint = (conn as { kubeforgeHostKey?: string }).kubeforgeHostKey || '';
       // Trust on first use: pin the presented SHA-256 host key on the VM record.
       // Callers that persist `project` keep it; a mismatch would have blocked above.
       if (fingerprint && !vm.sshHostKeyFingerprint) {

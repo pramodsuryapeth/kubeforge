@@ -1,4 +1,5 @@
 import mod_33 from './dynamicAiGuard.ts';
+import { getAiSettings } from './platformSettings.ts';
 import type { AppError } from '../types.ts';
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 10000);
@@ -10,6 +11,27 @@ const DYNAMIC_APPLY_ENABLED = flag('DYNAMIC_APPLY_ENABLED', 'true');
 
 const asText = (value: any, limit = 2000) => String(value === undefined || value === null ? '' : value).slice(0, limit);
 const { validProbeCommands } = mod_33;
+
+/**
+ * Resolves the effective AI settings for a request. When a tenant is present
+ * the full tenant > platform > env chain is used; otherwise platform + env.
+ */
+async function effectiveSettings(tenantId?: string | null) {
+  return getAiSettings(tenantId ? String(tenantId) : undefined);
+}
+
+/**
+ * Non-secret config block forwarded to the Python service so it can apply the
+ * exact same settings per request. `config` contains only validated, non-secret
+ * AI keys; infrastructure values stay in this process. `tenant_id` scopes the
+ * service's local learned stores (cases + dynamic KB).
+ */
+async function scopedConfig(tenantId?: string | null): Promise<Record<string, unknown>> {
+  // No tenant -> keep the legacy, config-free request shape (env fallback).
+  if (!tenantId) return {};
+  const settings = await effectiveSettings(tenantId);
+  return { config: settings, tenant_id: String(tenantId) };
+}
 
 function cleanEvidence(evidence: any) {
   if (!Array.isArray(evidence)) return [];
@@ -68,10 +90,11 @@ function cleanReasoning(value: any) {
  * validated diagnosis shape. A timeout is enforced so a stalled model service
  * cannot hang a setup or install forever.
  */
-async function diagnose({ vmName, os = 'linux', currentState, desiredState, issue, evidence, signatures = [], suggestedIssueKey = null, stage = null }: any) {
+async function diagnose({ vmName, os = 'linux', currentState, desiredState, issue, evidence, signatures = [], suggestedIssueKey = null, stage = null, tenantId = null }: any) {
   const timeout = Number.isFinite(AI_TIMEOUT_MS) && AI_TIMEOUT_MS > 0 ? AI_TIMEOUT_MS : 10000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const settings = await effectiveSettings(tenantId);
 
   // Keep the canonical check key in free text as well as a dedicated field so
   // older AI service versions still get useful context during a rolling deploy.
@@ -112,7 +135,9 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
         failure_signatures: cleanList(signatures, 8),
         evidence: cleanEvidence(evidence),
         context,
-        dynamic_apply: DYNAMIC_APPLY_ENABLED,
+        dynamic_apply: settings.dynamicApplyEnabled,
+        config: settings,
+        ...(tenantId ? { tenant_id: String(tenantId) } : {}),
       }),
     });
 
@@ -160,14 +185,14 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
   }
 }
 
-function requestHeaders() {
-  const headers = { 'Content-Type': 'application/json' };
+function requestHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (AI_ADMIN_TOKEN) headers['X-Admin-Token'] = AI_ADMIN_TOKEN;
   return headers;
 }
 
 /** Best-effort JSON call. Learning/review must never break a running workflow. */
-async function request(path: any, { method = 'GET', body } = {}) {
+async function request(path: string, { method = 'GET', body }: { method?: string; body?: unknown } = {}) {
   const timeout = Number.isFinite(AI_TIMEOUT_MS) && AI_TIMEOUT_MS > 0 ? AI_TIMEOUT_MS : 10000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -182,7 +207,8 @@ async function request(path: any, { method = 'GET', body } = {}) {
       const text = await res.text().catch(() => '');
       throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
     }
-    return { ok: true, data: await res.json().catch(() => null) as any };
+    const data: unknown = await res.json().catch(() => null);
+    return { ok: true, data };
   } catch (err) {
     const reason = err && err.name === 'AbortError'
       ? `timed out after ${timeout}ms`
@@ -219,9 +245,10 @@ function casePayload(verifiedCase: any, matchedId: any, success: any) {
  */
 async function suggestProbes({
   vmName, os = 'linux', issue, evidence, signatures = [],
-  suggestedIssueKey = null, context = {}, stage = null,
+  suggestedIssueKey = null, context = {}, stage = null, tenantId = null,
 }: any) {
-  if (!DYNAMIC_INVESTIGATION_ENABLED) return [];
+  const ai = await effectiveSettings(tenantId);
+  if (!ai.enabled || !ai.dynamicInvestigationEnabled || !ai.allowDynamicProbes) return [];
   const timeout = Number.isFinite(AI_TIMEOUT_MS) && AI_TIMEOUT_MS > 0 ? AI_TIMEOUT_MS : 10000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -250,6 +277,8 @@ async function suggestProbes({
           stage: asText(stage || context.stage, 60),
           software: asText(context.software, 80),
         },
+        config: ai,
+        ...(tenantId ? { tenant_id: String(tenantId) } : {}),
       }),
     });
     if (!res.ok) return [];
@@ -268,57 +297,62 @@ async function suggestProbes({
  * failure must never break a workflow that is already in progress. A verified
  * fix is also promoted to a dynamic-KB candidate by the AI service.
  */
-async function reportOutcome({ matchedId, success, case: verifiedCase = null }: any) {
+async function reportOutcome({ matchedId, success, case: verifiedCase = null, tenantId = null }: any) {
   const payload = casePayload(verifiedCase, matchedId, success);
   if (!matchedId && !payload) return false;
+  const scoped = await scopedConfig(tenantId);
 
   let recorded = false;
   if (matchedId) {
     const result = await request('/feedback', {
       method: 'POST',
-      body: { matched_id: asText(matchedId, 200), success: Boolean(success) },
+      body: { matched_id: asText(matchedId, 200), success: Boolean(success), ...scoped },
     });
     recorded = result.ok;
   }
   // A verified fix becomes a reusable local case even when no static KB entry
   // matched (the whole point of learning new problems). The AI service turns
   // successful cases into approval-gated dynamic candidates.
-  if (payload) recorded = (await request('/cases', { method: 'POST', body: payload })).ok || recorded;
+  if (payload) recorded = (await request('/cases', { method: 'POST', body: { ...payload, ...scoped } })).ok || recorded;
   return recorded;
 }
 
-async function listDynamicKnowledge() {
-  const result = await request('/dynamic-kb');
+async function listDynamicKnowledge(tenantId: string | null = null) {
+  const query = tenantId ? `?tenant_id=${encodeURIComponent(asText(tenantId, 120))}` : '';
+  const result = await request(`/dynamic-kb${query}`);
   return result.ok ? result.data : null;
 }
 
-async function proposeDynamicCandidate(payload: any) {
+async function proposeDynamicCandidate(payload: any, tenantId: string | null = null) {
   const body = casePayload(payload, payload && payload.matched_id, true);
   if (!body) return null;
-  const result = await request('/dynamic-kb/candidates', { method: 'POST', body });
+  const result = await request('/dynamic-kb/candidates', {
+    method: 'POST',
+    body: { ...body, ...(await scopedConfig(tenantId)) },
+  });
   return result.ok ? result.data : null;
 }
 
-async function approveDynamicKnowledge(entryId: any, approvedBy: any) {
+async function approveDynamicKnowledge(entryId: any, approvedBy: any, tenantId: string | null = null) {
   const result = await request(`/dynamic-kb/${encodeURIComponent(asText(entryId, 120))}/approve`, {
     method: 'POST',
-    body: { approved_by: asText(approvedBy, 120) },
+    body: { approved_by: asText(approvedBy, 120), ...(await scopedConfig(tenantId)) },
   });
   return result.ok ? result.data : null;
 }
 
-async function rejectDynamicKnowledge(entryId: any, reason = '') {
+async function rejectDynamicKnowledge(entryId: any, reason = '', tenantId: string | null = null) {
   const result = await request(`/dynamic-kb/${encodeURIComponent(asText(entryId, 120))}/reject`, {
     method: 'POST',
-    body: { reason: asText(reason, 240) },
+    body: { reason: asText(reason, 240), ...(await scopedConfig(tenantId)) },
   });
   return result.ok ? result.data : null;
 }
 
-async function reportDynamicOutcome(entryId: any, success: any) {
+async function reportDynamicOutcome(entryId: any, success: any, tenantId: string | null = null) {
   const result = await request('/dynamic-kb/outcomes', {
     method: 'POST',
-    body: { id: asText(entryId, 120), success: Boolean(success) },
+    body: { id: asText(entryId, 120), success: Boolean(success), ...(await scopedConfig(tenantId)) },
   });
   return result.ok ? result.data : null;
 }

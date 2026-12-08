@@ -360,7 +360,22 @@ function taskFamily(input: any) {
  * @param {object} failure - { issueKey?, trustedKey?, label?, description?, command?, output?, os?, root?, task?, software? }
  * @returns {{key: string|null, label: string|null, signatures: string[], evidenceCommands: string[], fingerprint: string|null}}
  */
-function investigate(failure = {}) {
+interface FailureInput {
+  issueKey?: string;
+  key?: string;
+  trustedKey?: string;
+  label?: string;
+  description?: string;
+  command?: string;
+  output?: string;
+  os?: string;
+  root?: string;
+  task?: string;
+  software?: string;
+  [key: string]: unknown;
+}
+
+function investigate(failure: FailureInput = {}) {
   const input = failure || {};
   // Callers use both names: diff/preflight issues carry `key`, provisioning and
   // install failures carry `issueKey`. Accept either so a trusted canonical

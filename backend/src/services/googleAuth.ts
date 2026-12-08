@@ -12,8 +12,8 @@ import { createRequire } from 'node:module';
 const req = createRequire(import.meta.url);
 
 class GoogleAuthError extends Error {
-  status: number;
-  code: string;
+  override status: number;
+  override code: string;
   constructor(message: string, status = 401, code = 'GOOGLE_INVALID_CREDENTIAL') {
     super(message);
     this.status = status;

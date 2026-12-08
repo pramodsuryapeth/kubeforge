@@ -1,10 +1,11 @@
 import express from 'express';
 import mod_23 from '../services/projectAccess.ts';
+import { hasRole } from '../middleware/auth.ts';
 import catalog from '../install/catalog.ts';
 import installer from '../install/installer.ts';
 import kerberos from '../install/kerberos.ts';
 import hostStatus from '../install/hostStatus.ts';
-const { findOwned } = mod_23;
+const { findOwned, verifyProjectTenant } = mod_23;
 const router = express.Router();
 
 /* ---------- SSE (same contract as pipeline.js: one `done` or `error` event, then close) ---------- */
@@ -16,6 +17,7 @@ const sseSend = (res: any, payload: any) => { if (!res.writableEnded) res.write(
 async function loadProject(req: any, res: any) {
   const project = await findOwned(req.params.id, req.user.id);
   if (!project) { res.status(404).json({ error: 'Project not found' }); return null; }
+  if (typeof verifyProjectTenant === 'function' && !(await verifyProjectTenant(req, project))) { res.status(404).json({ error: 'Project not found' }); return null; }
   return project;
 }
 
@@ -62,7 +64,7 @@ async function freshDetails(project: any, vm: any, software: any) {
 
 /** Reflect an action in the saved snapshot without making the UI reconnect to the host. */
 function rememberResult(project: any, vm: any, software: any, result: any, details = null) {
-  const patch = { state: result.state, lastError: ['completed', 'uninstalled'].includes(result.state) ? null : result.message };
+  const patch: Record<string, unknown> = { state: result.state, lastError: ['completed', 'uninstalled'].includes(result.state) ? null : result.message };
   // Carry terminal decisions into the saved snapshot so the drawer can offer
   // the port prompt or retry button immediately, without opening another host
   // session. Clear them when the new state no longer needs them.
@@ -103,6 +105,10 @@ router.get('/projects/:id/vms/:vm/installations/:software', wrap(async (project:
   // record; read it once and heal the snapshot instead of leaving the drawer loading forever.
   let info;
   if (req.query.reveal === '1') {
+    // SECURITY: reveal=1 returns generated account passwords; restrict to
+    // authorized roles. Viewers cannot reveal credentials. Backend re-checks;
+    // frontend hiding isn't sufficient. (Requirement: viewer cannot reveal.)
+    if (!hasRole(req.user, ['operator', 'approver', 'reviewer', 'admin'])) { res.status(403).json({ error: 'Requires operator, approver, reviewer or admin to reveal credentials' }); return undefined; }
     info = await installer.details(project, req.params.vm, req.params.software, { reveal: true });
   } else {
     info = hostStatus.details(project, req.params.vm, req.params.software);

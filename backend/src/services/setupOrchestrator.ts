@@ -384,7 +384,7 @@ async function runValidationWithRepair(project: any, usableVMs: any, emit: any) 
 }
 
 /** Runs the full automated setup starting from wherever the project currently is. `emit`, if given, is called with live { type: 'log' | 'status', ... } events as they happen. */
-async function runSetup(project: any, emit = noop) {
+async function runSetup(project: any, emit: (event: any) => unknown = noop) {
   if (Object.keys(project.discovery || {}).length === 0) {
     const err: AppError = new Error('Run Discover before starting setup');
     err.status = 400;
@@ -436,7 +436,7 @@ async function runSetup(project: any, emit = noop) {
 }
 
 /** Called after the user approves a RISKY fix mid-setup — applies it, then resumes runSetup(). */
-async function approveAndResume(project: any, emit = noop) {
+async function approveAndResume(project: any, emit: (event: any) => unknown = noop) {
   const pending = project.pendingApproval;
   if (!pending) {
     const err: AppError = new Error('Nothing is pending approval on this project');
@@ -444,7 +444,7 @@ async function approveAndResume(project: any, emit = noop) {
     throw err;
   }
 
-  let entries = [];
+  let entries: Array<Record<string, unknown>> = [];
   if (pending.external) {
     // Nothing can be executed from the host shell for this case. The user has
     // confirmed the external change; verification below decides if it worked.
@@ -501,7 +501,7 @@ async function approveAndResume(project: any, emit = noop) {
 }
 
 /** Reverts every reversible remediation (newest first) and, if the cluster was provisioned, uninstalls it for real. */
-async function rollback(project: any, emit = noop) {
+async function rollback(project: any, emit: (event: any) => unknown = noop) {
   const onLog = (entry: any) => {
     const withStage = { ...entry, stage: 'rollback' };
     project.executionLog.push(withStage);

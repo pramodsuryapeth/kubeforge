@@ -65,7 +65,7 @@ function manualNote(diagnosis: any) {
  * Records an outcome only when there is something real to credit: either a
  * matched knowledge entry or a verified fix payload. Best-effort by design.
  */
-async function recordOutcome(diagnosis: any, success: any, details: any = {}) {
+async function recordOutcome(diagnosis: any, success: any, details: any = {}, tenantId: any = null) {
   const matchedId = diagnosis && diagnosis.matched_id ? diagnosis.matched_id : null;
   const verifiedCase = details.verifiedCase || null;
   if (!matchedId && !verifiedCase) return false;
@@ -73,6 +73,7 @@ async function recordOutcome(diagnosis: any, success: any, details: any = {}) {
     matchedId,
     success: Boolean(success),
     case: verifiedCase,
+    tenantId,
   });
 }
 
@@ -227,6 +228,7 @@ async function diagnoseFailure({
     suggestedIssueKey: investigation.key,
     context,
     stage,
+    tenantId: project && project.tenantId,
   });
 
   const emitReasoning = (value: any) => {
@@ -263,6 +265,7 @@ async function diagnoseFailure({
             suggestedIssueKey: investigation.key,
             context,
             stage,
+            tenantId: project && project.tenantId,
           }) || [];
         } catch (err) {
           emitStep(emit, `[${stage}] Dynamic probes unavailable, using the catalog: ${err.message}`);
@@ -543,7 +546,7 @@ async function runRepairLoop(options: any) {
 
     if (prepared.status === 'fix_failed') {
       // eslint-disable-next-line no-await-in-loop
-      await recordOutcome(prepared.diagnosis, false);
+      await recordOutcome(prepared.diagnosis, false, {}, options.project && options.project.tenantId);
       // The failed fix's own output is the strongest signal that the next
       // attempt would repeat the same mistake. An investigation fingerprint
       // from the original failure would be too coarse here.
@@ -598,7 +601,7 @@ async function runRepairLoop(options: any) {
     const verifiedCase = success
       ? buildVerifiedCase(options.project, options.vmName, fixDetails) : null;
     // eslint-disable-next-line no-await-in-loop
-    await recordOutcome(prepared.diagnosis, success, { verifiedCase });
+    await recordOutcome(prepared.diagnosis, success, { verifiedCase }, options.project && options.project.tenantId);
     if (success) {
       rememberVerifiedFix(options.project, options.vmName, fixDetails);
       return { ...prepared, status: 'success', attempt, verification };

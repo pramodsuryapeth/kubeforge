@@ -1,11 +1,12 @@
 import express from 'express';
 import Project from '../models/Project.ts';
-import projectService from '../services/projectService.ts';
+import { getTenantId } from '../services/tenant.ts';
+import projectService, { type HostLike } from '../services/projectService.ts';
 import mod_29 from '../services/projectAccess.ts';
 import mod_30 from '../services/cryptoVault.ts';
 import mod_31 from '../install/crypto.ts';
 import mod_32 from '../services/requirementEngine.ts';
-const { findOwned } = mod_29;
+const { findOwnedForRequest } = mod_29;
 const { internalRef, credentialExists } = mod_30;
 const { derivePassphrase, encrypt } = mod_31;
 const { ensureDesiredState } = mod_32;
@@ -49,7 +50,7 @@ async function resolveCredentials(vms: any, userId: any, errors: any) {
   return vms.map((v: any) => ({ ...v, credentialRef: internalRef(userId, v.credentialRef) }));
 }
 
-const cleanHost = (h: any, projectType = 'software') => {
+const cleanHost = (h: any, projectType: unknown = 'software') => {
   const os = h.os === 'windows' ? 'windows' : 'linux';
   return {
     name: String(h.name).trim(),
@@ -109,13 +110,23 @@ function rekeyProjectHost(project: any, oldName: any, newName = null) {
 // GET /api/projects
 router.get('/', async (req, res, next) => {
   try {
-    const projects = await Project.find({ owner: req.user.id }).sort({ updatedAt: -1 });
+    const tenantId = getTenantId(req);
+    const userId = req.user.id || req.user._id || req.user.sub;
+    let projects = await Project.find({ owner: userId }).sort({ updatedAt: -1 });
+    if (tenantId) {
+      // Scope to current tenant while preserving legacy per-user / null-tenant projects.
+      // Post-filter in JS for compatibility; per-resource findOwnedForRequest re-verifies tenant.
+      projects = projects.filter((p: any) => {
+        const pt = p.tenantId;
+        return !pt || pt === tenantId || pt === userId || pt === null;
+      });
+    }
     res.json({
       projects: projects.map(summarize),
       stats: {
         total: projects.length,
         completed: projects.filter((p) => p.status === 'Ready').length,
-        inProgress: projects.filter((p) => IN_PROGRESS_STATUSES.includes(p.status)).length,
+        inProgress: projects.filter((p) => IN_PROGRESS_STATUSES.includes(String(p.status))).length,
         issues: projects.filter((p) => p.status === 'Failed' || p.status === 'Awaiting Approval').length,
         byType: {
           kubernetes: projects.filter((p) => (p.type || 'kubernetes') === 'kubernetes').length,
@@ -158,6 +169,7 @@ router.post('/', async (req, res, next) => {
         description: String(body.description || '').slice(0, 500),
         aiModel: projectService.normalizeAiModel(body.aiModel),
         vms, status: 'Draft',
+        tenantId: getTenantId(req),
       });
       if (type === 'kerberos') {
         applyKerberosSetup(project, body.kerberosSetup);
@@ -191,6 +203,7 @@ router.post('/', async (req, res, next) => {
       aiModel: projectService.normalizeAiModel(body.aiModel),
       vms,
       autoApproveRisky: Boolean(body.autoApproveRisky),
+      tenantId: getTenantId(req),
     });
 
     return res.status(201).json(project);
@@ -202,7 +215,7 @@ router.post('/', async (req, res, next) => {
 // GET /api/projects/:id
 router.get('/:id', async (req, res, next) => {
   try {
-    const project = await findOwned(req.params.id, req.user.id);
+    const project = await findOwnedForRequest(req, req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     return res.json(project);
   } catch (err) {
@@ -213,11 +226,12 @@ router.get('/:id', async (req, res, next) => {
 // POST /api/projects/:id/vms  { hosts: [{ name, ip, credentialRef, os?, port?, winrmHttps? }] }  (Software and Kerberos projects, 100 hosts max)
 router.post('/:id/vms', async (req, res, next) => {
   try {
-    const project = await findOwned(req.params.id, req.user.id);
+    const project = await findOwnedForRequest(req, req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     if (project.type === 'kubernetes') return res.status(400).json({ error: 'Kubernetes projects define their nodes when the project is created' });
     const hosts = (req.body || {}).hosts;
-    const errors = projectService.validateHosts(hosts, project.vms, project.type);
+    const existingHosts = project.vms as unknown as HostLike[];
+    const errors = projectService.validateHosts(hosts, existingHosts, project.type as string | undefined);
     const prepared = errors.length === 0 ? await resolveCredentials(hosts.map((h: any) => cleanHost(h, project.type)), req.user.id, errors) : [];
     if (errors.length > 0) return res.status(400).json({ error: 'Host validation failed', details: errors });
     project.vms.push(...prepared);
@@ -231,16 +245,16 @@ router.post('/:id/vms', async (req, res, next) => {
 // PUT /api/projects/:id/vms/:name  — edit one host in any project type (the three-dot menu's "Update host").
 router.put('/:id/vms/:name', async (req, res, next) => {
   try {
-    const project = await findOwned(req.params.id, req.user.id);
+    const project = await findOwnedForRequest(req, req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     const host = project.vms.find((v) => v.name === req.params.name);
     if (!host) return res.status(404).json({ error: 'Host not found' });
 
     const patch = { ...(req.body || {}) };
-    const errors = projectService.validateHostPatch(patch, project.type, project.vms, host.name);
+    const errors = projectService.validateHostPatch(patch, project.type, project.vms as unknown as HostLike[], host.name);
     if (errors.length > 0) return res.status(400).json({ error: 'Host validation failed', details: errors });
     if (patch.credentialRef && patch.credentialRef !== host.credentialRef) {
-      const credentialErrors = [];
+      const credentialErrors: string[] = [];
       const [resolved] = await resolveCredentials([{ credentialRef: patch.credentialRef }], req.user.id, credentialErrors);
       if (credentialErrors.length > 0) return res.status(400).json({ error: 'Host validation failed', details: credentialErrors });
       patch.credentialRef = resolved.credentialRef;
@@ -265,7 +279,7 @@ router.put('/:id/vms/:name', async (req, res, next) => {
 // DELETE /api/projects/:id/vms/:name  (only removes the host from KubeForge; nothing is uninstalled on the machine)
 router.delete('/:id/vms/:name', async (req, res, next) => {
   try {
-    const project = await findOwned(req.params.id, req.user.id);
+    const project = await findOwnedForRequest(req, req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     const host = project.vms.find((v) => v.name === req.params.name);
     if (!host) return res.status(404).json({ error: 'Host not found' });
@@ -288,7 +302,7 @@ router.delete('/:id/vms/:name', async (req, res, next) => {
 // distribution/CNI/CIDRs that drive desired state and the repair harness.
 router.patch('/:id', async (req, res, next) => {
   try {
-    const project = await findOwned(req.params.id, req.user.id);
+    const project = await findOwnedForRequest(req, req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     const patch = req.body || {};
     const errors = [];
@@ -308,7 +322,7 @@ router.patch('/:id', async (req, res, next) => {
         vms: project.vms,
       };
       errors.push(...projectService.validateProjectConfig(candidate));
-      configChanged = configKeys.some((key) => patch[key] !== undefined && String(patch[key]) !== String(project[key] || ''));
+      configChanged = configKeys.some((key) => patch[key] !== undefined && String(patch[key]) !== String((project as unknown as Record<string, unknown>)[key] || ''));
     }
     if (errors.length > 0) return res.status(400).json({ error: 'Project validation failed', details: errors });
 
@@ -318,7 +332,7 @@ router.patch('/:id', async (req, res, next) => {
     if (patch.autoApproveRisky !== undefined) project.autoApproveRisky = Boolean(patch.autoApproveRisky);
     if (project.type === 'kubernetes') {
       for (const key of configKeys) {
-        if (patch[key] !== undefined) project[key] = patch[key];
+        if (patch[key] !== undefined) (project as unknown as Record<string, unknown>)[key] = patch[key];
       }
       if (configChanged) {
         // A different installer/CNI/CIDR invalidates any prior cluster state.
@@ -341,7 +355,7 @@ router.patch('/:id', async (req, res, next) => {
 // DELETE /api/projects/:id
 router.delete('/:id', async (req, res, next) => {
   try {
-    const project = await findOwned(req.params.id, req.user.id);
+    const project = await findOwnedForRequest(req, req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     await Project.deleteOne({ _id: project._id });
     return res.status(204).end();

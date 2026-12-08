@@ -7,7 +7,9 @@ import kerberosOrchestrator from '../services/kerberosSetupOrchestrator.ts';
 import orchestrator from '../services/setupOrchestrator.ts';
 import hostStatus from '../install/hostStatus.ts';
 import { requireRole } from '../middleware/auth.ts';
-const { findOwned } = mod_25;
+import { acquireProjectLock, releaseProjectLock } from '../services/jobQueue.ts';
+import crypto from 'crypto';
+const { findOwned, verifyProjectTenant } = mod_25;
 const { checkConnectionForProject } = mod_26;
 const { runDiscoveryForProject } = mod_27;
 const { runKerberosDiscoveryForProject } = mod_28;
@@ -51,6 +53,10 @@ async function findProjectOr404(req: any, res: any) {
     res.status(404).json({ error: 'Project not found' });
     return null;
   }
+  if (typeof verifyProjectTenant === 'function' && !(await verifyProjectTenant(req, project))) {
+    res.status(404).json({ error: 'Project not found' });
+    return null;
+  }
   return project;
 }
 
@@ -65,17 +71,19 @@ function streamAction(fn: any) {
     }
     if (!project) return undefined;
 
+    // Unbypassable per-project lock (same atomic lock as jobQueue); disconnects never release it or cancel work.
+    const token = `sse:${crypto.randomUUID()}`;
+    if (!await acquireProjectLock(String(project.id || project._id), token)) return res.status(409).json({ error: 'Project already has a queued or running job' });
+
     sseStart(res);
     const emit = (payload: any) => sseSend(res, payload);
-    let aborted = false;
-    req.on('close', () => { aborted = true; });
-
     try {
       await fn(project, emit, req);
-      if (!aborted) sseSend(res, { type: 'done', project });
+      sseSend(res, { type: 'done', project });
     } catch (err) {
-      if (!aborted) sseSend(res, { type: 'error', message: err.message });
+      sseSend(res, { type: 'error', message: err.message });
     } finally {
+      await releaseProjectLock(String(project.id || project._id), token).catch(() => {});
       res.end();
     }
     return undefined;
@@ -101,6 +109,7 @@ router.post('/:id/vms/:name/ssh-host-key/trust', async (req: any, res: any, next
   try {
     const project = await findOwned(req.params.id, req.user.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
+    if (typeof verifyProjectTenant === 'function' && !(await verifyProjectTenant(req, project))) return res.status(404).json({ error: 'Project not found' });
     const name = decodeURIComponent(req.params.name);
     const vm = (project.vms || []).find((v: any) => v.name === name);
     if (!vm) return res.status(404).json({ error: 'Host not found' });
@@ -170,7 +179,7 @@ router.get('/:id/discovery/run/stream', streamAction(async (project: any, emit: 
   const onLog = (entry: any) => emit({ type: 'log', entry });
   const { results } = await runDiscoveryForProject(project, onLog);
   project.discovery = results;
-  const allOk = Object.values(results).every((d) => d.connection === 'Connected');
+  const allOk = Object.values(results).every((d) => (d as { connection?: string }).connection === 'Connected');
   project.status = allOk ? 'Discovered' : 'Failed';
   await project.save();
 }));

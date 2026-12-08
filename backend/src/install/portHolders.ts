@@ -35,10 +35,20 @@ function commandsFor(os: any, holder: any) {
   ];
 }
 
+interface PortHolder {
+  port: number;
+  pid: number;
+  name: string;
+  command: string;
+  user: string;
+  os: any;
+  [key: string]: unknown;
+}
+
 function normalize(os: any, rows: any) {
-  const seen = new Set();
-  return (Array.isArray(rows) ? rows : []).map((r) => {
-    const holder = {
+  const seen = new Set<string>();
+  return (Array.isArray(rows) ? rows : []).map((r): PortHolder | null => {
+    const holder: PortHolder = {
       port: Number(r?.port),
       pid: Number(r?.pid),
       name: String(r?.name || ''),
@@ -48,7 +58,7 @@ function normalize(os: any, rows: any) {
     };
     if (!Number.isInteger(holder.port) || !Number.isInteger(holder.pid) || holder.pid <= 0) return null;
     return holder;
-  }).filter((h) => {
+  }).filter((h): h is PortHolder => h !== null).filter((h) => {
     const key = `${h.port}:${h.pid}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -68,7 +78,7 @@ function normalize(os: any, rows: any) {
 function linuxInspectScript(ports: any) {
   return `python3 - <<'PY'
 import json, re, subprocess
-ports = ${JSON.stringify([...new Set(ports.map(Number)).filter((p: any) => Number.isInteger(p) && p > 0 && p <= 65535)])}
+ports = ${JSON.stringify([...new Set(ports.map(Number).filter((p: any) => Number.isInteger(p) && p > 0 && p <= 65535))])}
 out = []
 for port in ports:
     pids = set()
@@ -103,7 +113,7 @@ PY`;
 
 /** Windows: Get-NetTCPConnection owns the port; Win32_Process supplies name/command. */
 function windowsInspectScript(ports: any) {
-  const list = [...new Set(ports.map(Number)).filter((p: any) => Number.isInteger(p) && p > 0 && p <= 65535)].join(',');
+  const list = [...new Set(ports.map(Number).filter((p: any) => Number.isInteger(p) && p > 0 && p <= 65535))].join(',');
   return `$ports=@(${list})
 $out=@()
 foreach($p in $ports){
@@ -141,7 +151,7 @@ async function inspect(driver: any, r: any, vm: any, ports: any) {
  * Stops only the exact PIDs the backend just re-inspected. Every command is
  * returned so the install detail can show what KubeForge AI actually ran.
  */
-async function stop(driver: any, r: any, vm: any, holders: any, emit: any) {
+async function stop(driver: any, r: any, vm: any, holders: any, emit?: any) {
   const os = vm.os || 'linux';
   const results = [];
   for (const holder of holders) {

@@ -4,50 +4,72 @@ const { shellSingleQuote } = mod_15;
 const BASE = '/opt/kubeforge';
 const rootOf = (id: any) => `${BASE}/${id}`;
 
-function parseJson(text: any, fallback = null) {
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function parseJson(text: string, fallback: unknown = null): unknown {
   try { return JSON.parse(text); } catch { return fallback; }
 }
 
 /** Splits "@@KF:name\n...body..." output into { name: body }. */
-function sections(text: any) {
-  const out = {};
-  let name = null;
-  let buf = [];
+function sections(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  let name: string | null = null;
+  let buf: string[] = [];
   for (const line of text.split('\n')) {
     const m = /^@@KF:(.+)$/.exec(line);
-    if (m) { if (name) out[name] = buf.join('\n').trim(); name = m[1]; buf = []; } else buf.push(line);
+    if (m) { if (name) out[name] = buf.join('\n').trim(); name = m[1] ?? ''; buf = []; } else buf.push(line);
   }
   if (name) out[name] = buf.join('\n').trim();
   return out;
 }
 
+interface AuditStep {
+  step: string;
+  status: string;
+  detail: string;
+  time: unknown;
+}
+
 /** Every vendor script audits differently (jsonl, JSON array, single object). Normalise to steps. */
-function parseAudit(text: any) {
+function parseAudit(text: string): AuditStep[] {
   if (!text) return [];
-  let items = null;
+  let items: unknown[] = [];
   const whole = parseJson(text);
   if (Array.isArray(whole)) items = whole;
   else if (whole && typeof whole === 'object') items = [whole];
-  else items = text.split('\n').map((l: any) => parseJson(l.trim())).filter(Boolean);
-  return items.map((e: any) => ({
-    step: String(e.step || e.event || e.command || e.action || e.name || 'step').slice(0, 200),
-    status: String(e.result || e.status || e.outcome || 'info').toLowerCase(),
-    detail: String(e.detail || e.details || e.message || e.error || e.output || '').slice(0, 400),
-    time: e.time || e.timestamp || e.timestamp_utc || e.started_at || null,
-  }));
+  else items = text.split('\n').map((l) => parseJson(l.trim())).filter(Boolean);
+  return items.map((e) => {
+    const obj = asRecord(e);
+    return {
+      step: String(obj.step || obj.event || obj.command || obj.action || obj.name || 'step').slice(0, 200),
+      status: String(obj.result || obj.status || obj.outcome || 'info').toLowerCase(),
+      detail: String(obj.detail || obj.details || obj.message || obj.error || obj.output || '').slice(0, 400),
+      time: obj.time || obj.timestamp || obj.timestamp_utc || obj.started_at || null,
+    };
+  });
 }
 
-function parseHistory(text: any) {
-  return (text || '').split('\n').map((l: any) => parseJson(l.trim())).filter(Boolean);
+function parseHistory(text: string): unknown[] {
+  return (text || '').split('\n').map((l) => parseJson(l.trim())).filter(Boolean);
 }
 
-function listeningPorts(text: any) {
-  const set = new Set();
+function listeningPorts(text: string): Set<number> {
+  const set = new Set<number>();
   for (const l of (text || '').split('\n')) {
     const m = /:(\d+)\s*$/.exec(l.trim());
     if (m) set.add(Number(m[1]));
   }
   return set;
+}
+
+function withListeningPorts(meta: Record<string, unknown>, listening: Set<number>) {
+  const ports = Array.isArray(meta.ports) ? meta.ports : [];
+  return ports.map((p) => {
+    const port = asRecord(p);
+    return { ...port, listening: listening.has(Number(port.port)) };
+  });
 }
 
 /** Full picture of one installation. Returns null when nothing has ever been prepared for it. */
@@ -72,21 +94,21 @@ sec ports; ss -ltnH 2>/dev/null | awk '{print $4}'
   const res = await r.sh(cmd);
   const s = sections(res.stdout);
   if (s.none !== undefined || !s.meta) return null;
-  const meta = parseJson(s.meta, {});
-  const status = parseJson(s.status, null);
-  const listening = listeningPorts(s.ports);
+  const meta = asRecord(parseJson(s.meta, {}));
+  const status = parseJson(s.status ?? '', null);
+  const listening = listeningPorts(s.ports ?? '');
   return {
     software: id,
     meta,
     status,
-    runner: parseJson(s.runner, null),
-    solution: parseJson(s.solution, null),
-    history: parseHistory(s.history),
-    steps: parseAudit(s.audit),
+    runner: parseJson(s.runner ?? '', null),
+    solution: parseJson(s.solution ?? '', null),
+    history: parseHistory(s.history ?? ''),
+    steps: parseAudit(s.audit ?? ''),
     auditFile: s.auditfile || null,
     logFile: s.logfile || null,
     logTail: s.log ? s.log.split('\n') : [],
-    ports: (meta.ports || []).map((p: any) => ({ ...p, listening: listening.has(p.port) })),
+    ports: withListeningPorts(meta, listening),
   };
 }
 
@@ -101,12 +123,12 @@ done
 echo "@@KF:ports"; ss -ltnH 2>/dev/null | awk '{print $4}'
 `;
   const s = sections((await r.sh(cmd)).stdout);
-  const listening = listeningPorts(s.ports);
+  const listening = listeningPorts(s.ports ?? '');
   return Object.keys(s)
     .filter((k) => k !== 'ports' && !k.startsWith('runner:'))
     .map((id) => {
-      const meta = parseJson(s[id], {});
-      return { software: id, meta, runner: parseJson(s[`runner:${id}`], null), ports: (meta.ports || []).map((p: any) => ({ ...p, listening: listening.has(p.port) })) };
+      const meta = asRecord(parseJson(s[id] ?? '', {}));
+      return { software: id, meta, runner: parseJson(s[`runner:${id}`] ?? '', null), ports: withListeningPorts(meta, listening) };
     });
 }
 

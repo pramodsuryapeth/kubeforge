@@ -55,7 +55,7 @@ async function validateClusterHealth(project: any, vms = project.vms) {
     const support = cniSupport(project.provisioningMethod, project.cni);
 
     const kubeconfigPaths = [...new Set([
-      ...(KUBECONFIG_CANDIDATES[project.provisioningMethod] || KUBECONFIG_CANDIDATES.kubeadm),
+      ...(KUBECONFIG_CANDIDATES[project.provisioningMethod] || KUBECONFIG_CANDIDATES.kubeadm || []),
       '/etc/rancher/rke2/rke2.yaml', '/root/.kube/config', '/etc/kubernetes/admin.conf',
     ])];
     const kubeconfig = await shell(`${preamble}\necho "\${KUBECONFIG}"`);

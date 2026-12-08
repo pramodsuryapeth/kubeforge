@@ -4,6 +4,15 @@ import mod_kms from './kmsProvider.ts';
 const { activeKeyId, getKey } = mod_kms;
 const ALGORITHM = 'aes-256-gcm';
 
+interface EncryptedBlob {
+  ciphertext: string;
+  iv: string;
+  authTag: string;
+  version?: number | null;
+  keyId?: string | null;
+  algorithm?: string | null;
+}
+
 /** Encrypts a vault value with the active key and records its key id for rotation. */
 function encrypt(plaintext: any) {
   const iv = crypto.randomBytes(12);
@@ -78,10 +87,10 @@ async function updateCredential(ref: any, patch: any, ownerId = null) {
     authType,
     domain: authType === 'windows-password' ? String(patch.domain || '').trim() : '',
     secret: patch.secret ? encrypt(patch.secret) : doc.secret,
-    passphrase: null,
+    passphrase: null as EncryptedBlob | null,
   };
   if (authType === 'ssh-key') {
-    if (!patch.clearPassphrase) next.passphrase = patch.passphrase ? encrypt(patch.passphrase) : doc.passphrase;
+    if (!patch.clearPassphrase) next.passphrase = patch.passphrase ? encrypt(patch.passphrase) : (doc.passphrase ?? null);
   }
   await Credential.findOneAndUpdate({ ref: stored }, next);
   return true;
