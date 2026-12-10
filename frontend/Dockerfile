@@ -1,5 +1,5 @@
 # KubeForge frontend: build with Node, serve with nginx, which also proxies /api to the backend. Build context: ./frontend
-FROM node:24.23.0-alpine3.24 AS build
+FROM node:26.14.0-alpine3.24 AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci

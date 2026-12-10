@@ -1,7 +1,7 @@
 # KubeForge frontend on Vercel services.
 # Vercel rewrites /api/(.*) to the backend service in vercel.json, so nginx does
 # NOT proxy /api and does NOT require a "backend" hostname at startup.
-FROM node:24.23.0-alpine3.24 AS build
+FROM node:26.14.0-alpine3.24 AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
