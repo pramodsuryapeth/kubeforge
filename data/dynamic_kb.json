@@ -1,0 +1,79 @@
+[
+  {
+    "id": "dyn-4d7b30631bd962b8",
+    "title": "Verified fix: Apache Tomcat installation fix",
+    "root_cause": "The file /etc/apt/sources.list contains an active repository entry: deb [check-date=no] file:///cdrom jammy main restricted. The installation media is unavailable, causing apt-get update to fail.",
+    "keywords": [
+      "apache tomcat installation fix"
+    ],
+    "remediation": [
+      {
+        "action": "verified_command",
+        "description": "Reuse a command that was verified by a successful repair",
+        "command": "set -e; mkdir -p /var/backups/kubeforge/apt; cp -a /etc/apt/sources.list /var/backups/kubeforge/apt/sources.list.$(date +%Y%m%d%H%M%S)",
+        "rollback": null
+      },
+      {
+        "action": "verified_command",
+        "description": "Reuse a command that was verified by a successful repair",
+        "command": "sed -i '\\|file:///cdrom|s|^|# disabled by KubeForge: |' /etc/apt/sources.list",
+        "rollback": null
+      },
+      {
+        "action": "verified_command",
+        "description": "Reuse a command that was verified by a successful repair",
+        "command": "if grep -nE '^[[:space:]]*deb[[:space:]].*file:///cdrom' /etc/apt/sources.list; then echo 'ERROR: CD-ROM repository is still active'; exit 1; else echo 'SUCCESS: CD-ROM repository disabled'; fi",
+        "rollback": null
+      },
+      {
+        "action": "verified_command",
+        "description": "Reuse a command that was verified by a successful repair",
+        "command": "DEBIAN_FRONTEND=noninteractive apt-get update",
+        "rollback": null
+      }
+    ],
+    "risk_level": "low",
+    "os": "linux",
+    "distro": [
+      "linux"
+    ],
+    "cni": [],
+    "method": [],
+    "stage": [
+      "install:tomcat"
+    ],
+    "software": [
+      "tomcat"
+    ],
+    "evidence_commands": [],
+    "symptoms": [
+      "apache tomcat installation fix"
+    ],
+    "priority": 1.0,
+    "os_list": [
+      "linux"
+    ],
+    "status": "candidate",
+    "signature": "Apache Tomcat installation fix",
+    "failure": "Apache Tomcat installation fix",
+    "context": {
+      "os": "linux",
+      "distro": "linux",
+      "cni": "",
+      "method": "",
+      "stage": "install:tomcat",
+      "software": "tomcat"
+    },
+    "source_case_id": "4d7b30631bd962b8",
+    "kb_id": "inst-apt-cdrom-source",
+    "verified": true,
+    "observed": 1,
+    "success": 0,
+    "failures": 0,
+    "created_at": "2026-12-08T15:45:50Z",
+    "approved_at": null,
+    "approved_by": null,
+    "rejection_reason": null,
+    "dynamic_entry": true
+  }
+]

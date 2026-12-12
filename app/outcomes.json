@@ -1,0 +1,14 @@
+{
+  "install-script-download-transient-failure": {
+    "successes": 0,
+    "failures": 5
+  },
+  "inst-apt-cdrom-source": {
+    "successes": 1,
+    "failures": 3
+  },
+  "inst-insufficient-disk": {
+    "successes": 0,
+    "failures": 9
+  }
+}
