@@ -9,7 +9,7 @@ import { TYPE_META } from '../components/ui.jsx';
 function Shell({ title, subtitle, children, footer }: any) {
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-mocha-700 via-mocha-800 to-lavender-900 p-12 text-platinum-100 lg:flex">
+      <aside className="relative hidden flex-col justify-between overflow-hidden kf-surface-dark p-12 text-platinum-100 lg:flex">
         <div className="kf-grid-overlay absolute inset-0 opacity-40" aria-hidden />
         <Link to="/" className="relative flex items-center gap-3 transition hover:opacity-80">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-inset ring-white/20"><Boxes size={22} /></span>

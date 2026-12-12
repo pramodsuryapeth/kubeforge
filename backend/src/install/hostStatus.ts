@@ -32,9 +32,33 @@ async function mapLimit(items: any, limit: any, fn: any) {
   }));
 }
 
+/**
+ * Adds browser verification links (Tomcat /manager/html, WildFly, NGINX, ...)
+ * to every installation of a host row. Computed on read from the stored ports
+ * and the VM address, so snapshots saved before links existed, and records
+ * created by update(), show them too without a new Check Connection.
+ */
+function withLinks(hostRow: any, vm: any) {
+  if (!hostRow || !Array.isArray(hostRow.installations)) return hostRow;
+  hostRow.installations = hostRow.installations.map((inst: any) => {
+    const meta = inst?.meta || {};
+    const ports = Array.isArray(meta.ports) && meta.ports.length ? meta.ports : (inst?.ports || []);
+    return {
+      ...inst,
+      links: catalog.webLinks(inst?.software, {
+        ...meta,
+        ports,
+        os: meta.os || vm?.os,
+        vm: { ...(meta.vm || {}), ip: (meta.vm && meta.vm.ip) || vm?.ip },
+      }),
+    };
+  });
+  return hostRow;
+}
+
 function rows(project: any) {
   const cache = project.hostStatus || {};
-  return (project.vms || []).map((vm: any) => clone(cache[vm.name]) || emptyRow(vm));
+  return (project.vms || []).map((vm: any) => withLinks(clone(cache[vm.name]), vm) || emptyRow(vm));
 }
 
 /** A cached host row is only reusable while it is younger than the snapshot TTL. */
@@ -47,7 +71,7 @@ function row(project: any, vmName: any) {
   const vm = (project.vms || []).find((v: any) => v.name === vmName);
   if (!vm) return null;
   const cached = (project.hostStatus || {})[vmName];
-  return clone(cached) || emptyRow(vm);
+  return withLinks(clone(cached), vm) || emptyRow(vm);
 }
 
 /**

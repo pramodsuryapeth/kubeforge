@@ -133,16 +133,29 @@ try {
   Write-Audit run_started "config=$ConfigPath"
   Write-Log "Starting native Windows NGINX installation."
 
+  # Check every requested port BEFORE downloading anything. A port failure after
+  # the download left nginx.exe behind, so the retry with a new port stopped as
+  # "already installed" and the new port was never configured.
+  foreach ($i in $cfg.instances) { Test-PortAvailable ([int]$i.listen_port) ([string]$i.name) }
+
+  # NGINX downloaded by an earlier KubeForge run (marker, or the audit event of
+  # an older script version) is ours: reuse it and (re)configure the sites.
+  $ownedMarker=Join-Path $script:Root 'kubeforge-installed'
+  $ownedByKubeForge=(Test-Path -LiteralPath $ownedMarker) -or [bool](Get-ChildItem -LiteralPath $logDir -Filter 'audit-*.jsonl' -ErrorAction SilentlyContinue | Select-String -SimpleMatch '"event":"nginx_downloaded"' -List -ErrorAction SilentlyContinue)
+  $rootPrefix=$script:Root.TrimEnd('\')+'\'
+
   # Stop on a host that already has NGINX instead of adding another instance on
   # top of it. Earlier versions only skipped a repeat download and then failed
   # later on a port bind, so KubeForge AI mistook an existing install for a
   # port conflict and proposed changing the port or taking over the host.
   $installedNginx=@()
   $nginxCommand=Get-Command -Name 'nginx.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($nginxCommand) { $installedNginx += $nginxCommand.Source }
+  if ($nginxCommand -and -not $nginxCommand.Source.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)) { $installedNginx += $nginxCommand.Source }
   $nginxServices=@(Get-Service -Name 'nginx*' -ErrorAction SilentlyContinue)
   if ($nginxServices.Count -gt 0) { $installedNginx += @($nginxServices | ForEach-Object { "service:$($_.Name)" }) }
   $nginxProcesses=@(Get-Process -Name 'nginx' -ErrorAction SilentlyContinue)
+  # Instances started by KubeForge run from under $script:Root; they are not a foreign install.
+  $nginxProcesses=@($nginxProcesses | Where-Object { -not ($_.Path -and $_.Path.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)) })
   if ($nginxProcesses.Count -gt 0) { $installedNginx += @($nginxProcesses | ForEach-Object { "process:$($_.Id)" }) }
   $commonNginx=Join-Path $env:SystemDrive 'nginx\nginx.exe'
   if (Test-Path -LiteralPath $commonNginx) { $installedNginx += $commonNginx }
@@ -165,12 +178,19 @@ try {
   $exe=Join-Path $install 'nginx.exe'
   if (-not (Test-Path $exe)) {
     $url="https://nginx.org/download/nginx-$version.zip"
+    # Older Windows Server builds default .NET to TLS 1.0; nginx.org requires TLS 1.2.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     Write-Log "Downloading official NGINX archive: $url"
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
     Expand-Archive -LiteralPath $archive -DestinationPath $script:Root -Force
     Remove-Item -LiteralPath $archive -Force
     if (-not (Test-Path $exe)) { throw "Expected nginx.exe was not found after extracting $archive." }
     Write-Audit nginx_downloaded $version
+    Set-Content -LiteralPath $ownedMarker -Value $version -Encoding ASCII
+  } elseif ($ownedByKubeForge) {
+    Write-Log "NGINX $version at $exe was downloaded by an earlier KubeForge run; reusing it."
+    Write-Audit nginx_reused $exe
+    Set-Content -LiteralPath $ownedMarker -Value $version -Encoding ASCII
   } else {
     $message="KF_ALREADY_INSTALLED: NGINX $version is already installed/present on this VM at $exe. KubeForge stopped before changing ports, sites, services or firewall rules. Use the existing NGINX installation, or uninstall it first and re-run."
     Write-Log $message
@@ -246,9 +266,10 @@ http {
     Write-Log "Instance $name is serving the website at http://localhost:$port"
     Write-Audit instance_ready "name=$name;port=$port"
   }
-  $summary=[ordered]@{software='nginx';status='completed';platform='Windows';instance_count=$cfg.instances.Count;completed_at=(Get-Date).ToUniversalTime().ToString('o')}
+  # Optional callback: runs only when a URL is given; sends a summary, never logs or credentials.
   $callback=[string]$env:NGINX_BACKEND_CALLBACK_URL
   if ($callback) {
+    $summary=[ordered]@{software='nginx';status='completed';platform='Windows';instance_count=$cfg.instances.Count;completed_at=(Get-Date).ToUniversalTime().ToString('o')}
     $headers=@{'Content-Type'='application/json'}
     if ($env:NGINX_BACKEND_CALLBACK_TOKEN) { $headers.Authorization="Bearer $env:NGINX_BACKEND_CALLBACK_TOKEN" }
     try { Invoke-RestMethod -Method Post -Uri $callback -Headers $headers -Body ($summary|ConvertTo-Json -Compress) -TimeoutSec 15 | Out-Null; Write-Audit backend_callback_completed 'summary sent' }

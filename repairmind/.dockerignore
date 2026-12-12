@@ -1,0 +1,11 @@
+__pycache__
+*.pyc
+.venv
+.baseline
+.git
+data
+repairmind/outcomes.json
+tests
+eval
+scripts
+tools

@@ -1,0 +1,328 @@
+{
+  "version": "1",
+  "description": "Prometheus, Grafana and Redis failures, keyed on the exact messages printed by PrometheusInstallation, GrafanaInstallation and RedisInstallation (Linux .sh and Windows .ps1) and by the services themselves. Keywords may use <n>, <port>, <ip>, <path> and <word> placeholders for values that change between runs.",
+  "entries": [
+    {
+      "id": "prometheus-tsdb-permission-denied",
+      "title": "Prometheus cannot open its data directory (wrong owner)",
+      "keywords": [
+        "queries.active: permission denied",
+        "create mmap-ed active query log",
+        "opening storage failed",
+        "lock db directory: open <path>: permission denied",
+        "open <path>/wal: permission denied"
+      ],
+      "root_cause": "The Prometheus TSDB directory belongs to another uid, usually data kept by an uninstall without purge and then reused by a newly created prometheus account.",
+      "remediation": [
+        {
+          "action": "reown_tsdb",
+          "description": "Give the data directory named in prometheus.service back to the prometheus account, then restart the service.",
+          "command": "D=$(grep -oE -- '--storage\\.tsdb\\.path=[^ ]+' /etc/systemd/system/prometheus.service | head -1 | cut -d= -f2); D=${D:-/var/lib/prometheus}; chown -R prometheus:prometheus \"$D\" && systemctl reset-failed prometheus.service; systemctl restart prometheus.service",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "journalctl -u prometheus.service -n 40 --no-pager 2>/dev/null || true",
+        "ls -ln /var/lib/prometheus 2>/dev/null | head -8 || true",
+        "id prometheus 2>/dev/null || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "prometheus-tsdb-locked",
+      "title": "Prometheus TSDB lock held by a second Prometheus",
+      "keywords": [
+        "lock db directory: resource temporarily unavailable",
+        "opening storage failed: lock db directory"
+      ],
+      "root_cause": "A second Prometheus holds the TSDB lock in this data directory.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Stop the second Prometheus, or point KubeForge at another data directory, then retry.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "ps -eo pid,user,args | grep -E '[p]rometheus' || true",
+        "systemctl list-units --all '*prometheus*' --no-pager 2>/dev/null || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "prometheus-config-rejected",
+      "title": "promtool rejected the generated Prometheus configuration",
+      "keywords": [
+        "promtool rejected the generated configuration",
+        "error loading config from",
+        "parsing yaml file <path>"
+      ],
+      "root_cause": "A scrape target, job name, retention or interval value produced a configuration Prometheus does not accept.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Read the promtool output in the installer log, correct the scrape targets (host:port) or job names in the install form, then retry. The previous prometheus.yml was left in place.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "tail -n 40 /var/log/prometheus-automation/prometheus-*.log 2>/dev/null | tail -n 40 || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "prometheus-windows-task-stopped",
+      "title": "Prometheus scheduled task is not running on Windows",
+      "keywords": [
+        "prometheus scheduled task kubeforge-prometheus did not start",
+        "prometheus did not become ready on port <port>. check: get-scheduledtask"
+      ],
+      "root_cause": "The KubeForge-Prometheus scheduled task that runs prometheus.exe stopped or never started (task disabled, crashed on start, or the port was taken after the precheck).",
+      "remediation": [
+        {
+          "action": "start_prometheus_task",
+          "description": "Enable and start the KubeForge-Prometheus scheduled task.",
+          "command": "Enable-ScheduledTask -TaskName 'KubeForge-Prometheus' | Out-Null; Start-ScheduledTask -TaskName 'KubeForge-Prometheus'",
+          "rollback": "Stop-ScheduledTask -TaskName 'KubeForge-Prometheus'"
+        }
+      ],
+      "risk_level": "low",
+      "os": "windows",
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "prometheus"
+      ],
+      "evidence_commands": [
+        "Get-ScheduledTask -TaskName 'KubeForge-Prometheus' -ErrorAction SilentlyContinue | Select-Object TaskName,State | Format-Table -AutoSize | Out-String",
+        "Get-ScheduledTaskInfo -TaskName 'KubeForge-Prometheus' -ErrorAction SilentlyContinue | Select-Object LastRunTime,LastTaskResult | Format-List | Out-String",
+        "Get-Content \"$env:ProgramData\\KubeForge\\prometheus\\logs\\prometheus-service.log\" -Tail 30 -ErrorAction SilentlyContinue"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "grafana-admin-password-not-set",
+      "title": "Grafana admin password could not be set",
+      "keywords": [
+        "could not set the grafana admin password",
+        "the new grafana admin password was not accepted"
+      ],
+      "root_cause": "Grafana's database already has an admin password that is neither the default nor the one entered, typically a database kept from an earlier Grafana install.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Reset the admin password on the VM with 'grafana cli admin reset-admin-password' (Windows: grafana-cli.exe in the Grafana bin folder), or uninstall with purge data to start with a fresh database, then retry the install.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "ls -l /var/lib/grafana/grafana.db 2>/dev/null || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "grafana-db-permission-denied",
+      "title": "Grafana cannot write its database (wrong owner)",
+      "keywords": [
+        "attempt to write a readonly database",
+        "grafana.db: permission denied",
+        "failed to connect to database: <word>",
+        "could not create data directory"
+      ],
+      "root_cause": "/var/lib/grafana or /var/log/grafana belongs to another uid, usually data kept by an uninstall and reused by a newly created grafana account.",
+      "remediation": [
+        {
+          "action": "reown_grafana_data",
+          "description": "Give the Grafana data and log directories back to the grafana account, then restart grafana-server.",
+          "command": "chown -R grafana:grafana /var/lib/grafana /var/log/grafana && systemctl reset-failed grafana-server.service; systemctl restart grafana-server.service",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "journalctl -u grafana-server.service -n 40 --no-pager 2>/dev/null || true",
+        "ls -ln /var/lib/grafana 2>/dev/null | head -8 || true",
+        "id grafana 2>/dev/null || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "grafana-apt-key-invalid",
+      "title": "Grafana apt repository signature cannot be verified",
+      "keywords": [
+        "apt.grafana.com stable inrelease",
+        "https://apt.grafana.com stable inrelease: the following signatures couldn't be verified",
+        "apt.grafana.com/gpg.key"
+      ],
+      "root_cause": "The Grafana repository signing key in /etc/apt/keyrings/grafana.gpg is missing, truncated or was rotated by Grafana Labs.",
+      "remediation": [
+        {
+          "action": "refresh_grafana_key",
+          "description": "Download the current Grafana signing key again and refresh the package index.",
+          "command": "curl -fsSL --retry 3 https://apt.grafana.com/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/grafana.gpg && chmod 644 /etc/apt/keyrings/grafana.gpg && apt-get update",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "cat /etc/apt/sources.list.d/grafana.list 2>/dev/null || true",
+        "ls -l /etc/apt/keyrings/grafana.gpg 2>/dev/null || true",
+        "apt-get update 2>&1 | grep -i grafana | tail -5 || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "grafana-rpm-key-invalid",
+      "title": "Grafana rpm repository signature cannot be verified",
+      "keywords": [
+        "rpm.grafana.com",
+        "repomd.xml gpg signature verification error",
+        "public key for grafana-<word>.rpm is not installed"
+      ],
+      "root_cause": "The Grafana rpm signing key is not imported or was rotated by Grafana Labs, so dnf/yum/zypper refuse the repository metadata or package.",
+      "remediation": [
+        {
+          "action": "import_grafana_rpm_key",
+          "description": "Import the current Grafana rpm signing key and rebuild the repository cache.",
+          "command": "rpm --import https://rpm.grafana.com/gpg.key && { dnf -y makecache --repo grafana 2>/dev/null || yum -y makecache 2>/dev/null || zypper --non-interactive --gpg-auto-import-keys refresh grafana; }",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "stage": [
+        "install"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "cat /etc/yum.repos.d/grafana.repo /etc/zypp/repos.d/grafana.repo 2>/dev/null || true",
+        "rpm -qa 'gpg-pubkey*' --qf '%{NAME}-%{VERSION} %{SUMMARY}\\n' 2>/dev/null | grep -i grafana || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "grafana-windows-service-stopped",
+      "title": "Grafana Windows service is not running",
+      "keywords": [
+        "grafana did not become healthy on port <port>. check: get-service grafana",
+        "cannot start service grafana"
+      ],
+      "root_cause": "The Grafana Windows service installed by the MSI is stopped or failed to start (port taken after the precheck, or a bad custom.ini).",
+      "remediation": [
+        {
+          "action": "start_grafana_service",
+          "description": "Set the Grafana service to start automatically and start it.",
+          "command": "Set-Service -Name Grafana -StartupType Automatic; Start-Service -Name Grafana",
+          "rollback": "Stop-Service -Name Grafana"
+        }
+      ],
+      "risk_level": "low",
+      "os": "windows",
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "grafana"
+      ],
+      "evidence_commands": [
+        "Get-Service -Name Grafana -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String",
+        "Get-Content \"$env:ProgramFiles\\GrafanaLabs\\grafana\\data\\log\\grafana.log\" -Tail 30 -ErrorAction SilentlyContinue"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "redis-instance-config-unreadable",
+      "title": "Redis instance cannot read its config file",
+      "keywords": [
+        "fatal error, can't open config file '/etc/redis-instances/<word>/redis.conf': permission denied",
+        "can't open config file '/etc/redis-instances/"
+      ],
+      "root_cause": "The per-instance config directory under /etc/redis-instances is not readable by the account Redis runs as (redis, redis6 or valkey), so every redis-<instance>.service start fails.",
+      "remediation": [
+        {
+          "action": "fix_redis_conf_dir",
+          "description": "Give each instance config directory to root and the group that owns its redis.conf, then restart the instance units.",
+          "command": "for c in /etc/redis-instances/*/redis.conf; do [ -f \"$c\" ] || continue; g=$(stat -c %G \"$c\"); chown root:\"$g\" \"$(dirname \"$c\")\"; chmod 750 \"$(dirname \"$c\")\"; done; systemctl reset-failed 'redis-*.service'; systemctl restart 'redis-*.service'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "stage": [
+        "install",
+        "validation"
+      ],
+      "software": [
+        "redis"
+      ],
+      "evidence_commands": [
+        "ls -la /etc/redis-instances /etc/redis-instances/* 2>/dev/null | head -30 || true",
+        "systemctl list-units --all 'redis-*' --no-pager 2>/dev/null || true"
+      ],
+      "priority": 1.0
+    }
+  ]
+}

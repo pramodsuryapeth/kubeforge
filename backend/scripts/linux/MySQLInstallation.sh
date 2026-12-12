@@ -45,10 +45,11 @@ PY
 MYSQL_VERSION="$(cfg mysql.version)"; DB_NAME="$(cfg mysql.database)"; APP_USER="$(cfg mysql.app_user)"
 PORT="$(cfg mysql.port)"; DATA_DIR="$(cfg mysql.data_directory)"; REQUIRED="$(cfg mysql.storage_required_bytes)"
 ROOT_ENV="$(cfg mysql.root_password_env)"; APP_ENV="$(cfg mysql.app_password_env)"
-BACKEND_URL="$(cfg backend.status_endpoint)"; TOKEN_ENV="$(cfg backend.api_token_env)"
+# Optional: report the result to a backend URL (config or environment). Without it the result stays local.
+BACKEND_URL="${BACKEND_STATUS_ENDPOINT:-$(cfg backend.status_endpoint)}"; TOKEN_ENV="$(cfg backend.api_token_env)"
 ALLOW_REMOTE="$(cfg mysql.firewall.allow_remote)"
 SYMLINK_SOURCE="$(cfg mysql.symlink.source_path)"; SYMLINK_LINK="$(cfg mysql.symlink.link_path)"
-ROOT_PASSWORD="${!ROOT_ENV-}"; APP_PASSWORD="${!APP_ENV-}"; API_TOKEN="${!TOKEN_ENV-}"
+ROOT_PASSWORD="${!ROOT_ENV-}"; APP_PASSWORD="${!APP_ENV-}"; API_TOKEN="${API_TOKEN:-${TOKEN_ENV:+${!TOKEN_ENV-}}}"
 DB_NAME="${DB_NAME:-sampledb}"; APP_USER="${APP_USER:-cloudhedge}"; PORT="${PORT:-3306}"; DATA_DIR="${DATA_DIR:-/var/lib/mysql}"
 [[ "$DB_NAME" =~ ^[A-Za-z0-9_]{1,32}$ ]] || fail 'Invalid mysql.database identifier.'
 [[ "$APP_USER" =~ ^[A-Za-z0-9_]{1,32}$ ]] || fail 'Invalid mysql.app_user identifier.'
@@ -72,13 +73,13 @@ PY
   write_status "$1" "$2"
 }
 backend(){ local status="$1" message="$2"; [[ -n "$BACKEND_URL" ]] || return 0
+  command -v curl >/dev/null 2>&1 || return 0
   local body; body="$(python3 - "$RUN_ID" "$status" "$message" <<'PY'
 import json,sys,datetime
 print(json.dumps({'product':'mysql','run_id':sys.argv[1],'status':sys.argv[2],'message':sys.argv[3],'completed_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}))
 PY
 )"
-  if [[ -n "$API_TOKEN" ]]; then curl -fsS --max-time 20 -H "Authorization: Bearer $API_TOKEN" -H 'Content-Type: application/json' -d "$body" "$BACKEND_URL" >/dev/null || log 'WARN: Backend completion callback failed.'
-  else curl -fsS --max-time 20 -H 'Content-Type: application/json' -d "$body" "$BACKEND_URL" >/dev/null || log 'WARN: Backend completion callback failed.'; fi
+  curl -fsS --max-time 20 ${API_TOKEN:+-H "Authorization: Bearer $API_TOKEN"} -H 'Content-Type: application/json' -d "$body" "$BACKEND_URL" >/dev/null || log 'WARN: Backend completion callback failed.'
 }
 on_error(){ local rc=$?; audit failed "MySQL setup failed (exit $rc). See local log."; backend failed 'MySQL setup failed; detailed audit remains on the worker.'; [[ -n "${ADMIN_CNF:-}" ]] && rm -f -- "$ADMIN_CNF"; unset ROOT_PASSWORD APP_PASSWORD API_TOKEN; exit "$rc"; }
 trap on_error ERR
@@ -112,13 +113,13 @@ VERSION_OUT="$("$MYSQLD" --version 2>&1)"
 [[ "$VERSION_OUT" != *MariaDB* ]] || fail 'Installed server is MariaDB, not Oracle MySQL.'
 log "MySQL binary detected: $VERSION_OUT"
 if [[ -n "$MYSQL_VERSION" ]]; then
-  ACTUAL_SERIES="$("$MYSQLD" --version | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)"
+  ACTUAL_SERIES="$("$MYSQLD" --version | grep -oE '[0-9]+\.[0-9]+' | sed -n 1p || true)"
   [[ "$ACTUAL_SERIES" == "$MYSQL_VERSION" ]] || fail "Configured MySQL version series $MYSQL_VERSION does not match installed server series ${ACTUAL_SERIES:-unknown}. This Linux script uses the configured OS package repository and will not silently substitute versions."
 fi
 
 # Use the native service when package-managed. Do not overwrite existing configuration or data.
 SERVICE="mysql"
-if ! systemctl list-unit-files | awk '{print $1}' | grep -qx 'mysql.service'; then
+if ! systemctl list-unit-files | awk '{print $1}' | grep -x 'mysql.service' >/dev/null; then
   SERVICE='mysqld'
 fi
 # Manage only this automation-owned drop-in; do not rewrite vendor configuration files.
@@ -137,8 +138,8 @@ systemctl restart "$SERVICE"
 for _ in $(seq 1 45); do mysqladmin --protocol=socket ping >/dev/null 2>&1 && break; sleep 2; done
 mysqladmin --protocol=socket ping >/dev/null 2>&1 || fail 'MySQL did not become ready on its local socket.'
 if command -v ss >/dev/null 2>&1; then
-  for _ in $(seq 1 20); do ss -lnt "sport = :$PORT" | grep -q LISTEN && break; sleep 1; done
-  ss -lnt "sport = :$PORT" | grep -q LISTEN || fail "MySQL is not listening on configured port $PORT."
+  for _ in $(seq 1 20); do ss -lnt "sport = :$PORT" | grep LISTEN >/dev/null && break; sleep 1; done
+  ss -lnt "sport = :$PORT" | grep LISTEN >/dev/null || fail "MySQL is not listening on configured port $PORT."
 fi
 
 # Prefer socket-authenticated local administration. Password is only applied when explicitly supplied.

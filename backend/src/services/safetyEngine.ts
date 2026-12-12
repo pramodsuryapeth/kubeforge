@@ -23,6 +23,9 @@ function isHardBlocked(diagnosis: any) {
   if (plan.some((step: any) => step && step.dynamic === true && (
     !isAllowlistedDynamicCommand(step.command, os) || containsSecretMaterial(step.command)
   ))) return true;
+  // Learned steps (human-approved, verified on several hosts) skip the dynamic
+  // allow-list but must never carry credential material.
+  if (plan.some((step: any) => step && step.learned === true && containsSecretMaterial(step.command))) return true;
   return plan.some((step: any) => (
     step
     && typeof step.command === 'string'
@@ -66,6 +69,10 @@ function evaluateSafety(diagnosis: any) {
     }
   }
 
+  if (executable.some((step: any) => step.learned === true && containsSecretMaterial(step.command))) {
+    return { classification: 'RISKY', reason: 'Learned command contains credential-like material' };
+  }
+
   const confidence = Number(diagnosis && diagnosis.confidence);
   if (!Number.isFinite(confidence) || confidence < MIN_AUTO_CONFIDENCE) {
     return { classification: 'RISKY', reason: `Diagnosis confidence ${Number.isFinite(confidence) ? confidence.toFixed(2) : 'unknown'} is below the ${MIN_AUTO_CONFIDENCE} auto-apply threshold` };
@@ -82,6 +89,13 @@ function evaluateSafety(diagnosis: any) {
   }
   if (diagnosis.risk_level !== 'low' && diagnosis.risk_level !== 'medium') {
     return { classification: 'RISKY', reason: `AI reported risk_level=${diagnosis && diagnosis.risk_level}` };
+  }
+
+  if (diagnosis.proven === true) {
+    return {
+      classification: 'SAFE',
+      reason: 'Proven fix: verified for this exact error on several hosts with no recent failure',
+    };
   }
 
   return {

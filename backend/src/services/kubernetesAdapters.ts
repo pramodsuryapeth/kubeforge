@@ -14,6 +14,10 @@
  *     local knowledge base already knows about.
  */
 const PROVISIONING_METHODS = ['RKE2', 'kubeadm', 'Kubespray'];
+// Methods offered for new projects. Kubespray was retired on 2026-12-12: the
+// native kubeadm and RKE2 installers cover the same clusters with per-step
+// resume and logs. Existing Kubespray projects still load, run and roll back.
+const SELECTABLE_PROVISIONING_METHODS = ['RKE2', 'kubeadm'];
 const CNI_OPTIONS = ['Calico', 'Cilium', 'Flannel', 'Weave', 'Canal'];
 
 /**
@@ -92,6 +96,8 @@ function cniNamespace(method: any, cni: any) {
   const support = cniSupport(method, cni);
   if (!support) return 'kube-system';
   if (method === 'kubeadm' && (cni === 'Calico' || cni === 'Canal')) return 'calico-system';
+  // RKE2's rke2-calico chart also runs Calico through the Tigera operator.
+  if (method === 'RKE2' && cni === 'Calico') return 'calico-system';
   if (cni === 'Flannel' && method !== 'Kubespray') return 'kube-flannel';
   return 'kube-system';
 }
@@ -131,7 +137,8 @@ function validateDistribution(project: any = {}) {
 function repairTarget({ method, err = {}, vms = [] }: any = {}) {
   const usable = (vms || []).filter(Boolean);
   const fallback = usable.find((v: any) => v.role === 'Control Plane') || usable[0] || null;
-  if (method === 'Kubespray') return fallback;
+  // Kubespray failures name the host Ansible failed on; controller-side
+  // failures (kubespray-runner) fall back to the control plane.
   const named = err.vm && err.vm.name;
   return usable.find((v: any) => v.name === named) || fallback;
 }
@@ -168,6 +175,12 @@ function validationIssueKey({ method, cni, key, detail = '' }: any = {}) {
 function repairIssueKey({ method, cni, output = '', command = '' }: any = {}) {
   const text = `${command || ''}\n${output || ''}`.toLowerCase();
 
+  // Failures every method shares. Checked first: install output often also
+  // mentions "calico"/"cni", which would otherwise route a package or naming
+  // problem to the CNI playbook.
+  if (/unable to locate package (kubelet|kubeadm|kubectl)|package '(kubelet|kubeadm|kubectl)' has no installation candidate/.test(text)) return 'kubernetes-apt-repo-missing';
+  if (/a node with name|found a node with the same name|node password rejected|duplicate hostname|already exists in the cluster/.test(text)) return 'duplicate-node-name';
+
   if (method === 'RKE2') {
     if (/failed to pull image|image pull backoff|registry\.rancher\.com|containerd failed to pull/.test(text)) return 'rke2-image-pull-failed';
     if (/token mismatch|ca cert hash|failed to get ca certs|node-token/.test(text)) return 'rke2-token-mismatch';
@@ -178,7 +191,17 @@ function repairIssueKey({ method, cni, output = '', command = '' }: any = {}) {
   }
 
   if (method === 'Kubespray') {
+    if (/sudo \(become\) failed|missing sudo password|a password is required|privilege escalation prompt|incorrect sudo password|timeout \(\d+s\) waiting for privilege escalation/.test(text)) return 'kubespray-become-password-missing';
+    if (/could not get lock \/var\/lib\/(dpkg|apt)|unable to acquire the dpkg frontend lock|dpkg was interrupted|is another process using it/.test(text)) return 'kubespray-apt-lock-held';
+    if (/minimal_(master|node)_memory_mb|memory_mb.*less than|insufficient (memory|cpu)|ansible_memtotal_mb|ansible_processor_vcpus/.test(text)) return 'kubespray-insufficient-resources';
+    if (/ansible must be between|is not supported by this version of kubespray|ensure minimum ansible version/.test(text)) return 'kubespray-ansible-version-unsupported';
+    if (/download_file|failed to download|urlopen error|could not resolve host|temporary failure in name resolution/.test(text)) return 'kubespray-download-failed';
+    if (/wait for etcd cluster to be healthy|etcd cluster is unavailable/.test(text)) return 'kubespray-etcd-unhealthy';
+    if (/ensure kubelet is started|kubelet\.service: main process exited|unable to start service kubelet/.test(text)) return 'kubespray-kubelet-failed';
     if (/permission denied \(publickey\)|host key verification failed|ansible_ssh_private_key_file/.test(text)) return 'kubespray-ssh-auth-failed';
+    // Generic reachability last: the error tail often carries an unrelated
+    // unreachable line from another host after the real failure.
+    if (/unreachable!|host unreachable over ssh|failed to connect to the host via ssh.*(timed out|no route|refused)|connection timed out during banner exchange|could not read the ssh host key/.test(text)) return 'kubespray-ansible-ssh-timeout';
     if (/python3.*(not found|missing)|python is required|ansible_python_interpreter/.test(text)) return 'kubespray-python-missing';
     if (/no hosts matched|undefined variable|hosts\.ini|ansible inventory|inventory/.test(text)) return 'kubespray-inventory-invalid';
     if (/cni|calico|cilium|flannel|canal|weave|crashloop/.test(text)) return 'kubespray-cni-deploy-failed';
@@ -186,6 +209,15 @@ function repairIssueKey({ method, cni, output = '', command = '' }: any = {}) {
   }
 
   if (method === 'kubeadm') {
+    if (/\[error port-(6443|10250|10257|10259|2379|2380)\]|\[error fileavailable--etc-kubernetes|\[error diravailable--var-lib-etcd\]/.test(text)) return 'kubeadm-already-initialized';
+    if (/\[error cri\]|container runtime is not running/.test(text)) return 'container-runtime-not-running';
+    if (/\[error swap\]|running with swap on is not supported/.test(text)) return 'swap-enabled';
+    if (/fileContent--proc-sys-net-ipv4-ip_forward|ip_forward contents are not set to 1/i.test(text)) return 'sysctl-ip-forward';
+    if (/fileContent--proc-sys-net-bridge-bridge-nf-call-iptables|bridge-nf-call-iptables does not exist/i.test(text)) return 'sysctl-bridge-nf-call-iptables';
+    if (/\[error numcpu\]/.test(text)) return 'insufficient-cpu';
+    if (/\[error mem\]/.test(text)) return 'insufficient-memory';
+    if (/\[error imagepull\]|failed to pull image/.test(text)) return 'kubeadm-image-pull-failed';
+    if (/kubelet isn't running or healthy|the kubelet is not running|wait-control-plane|cgroup driver/.test(text)) return 'kubeadm-kubelet-not-healthy';
     if (/kubeadm join/.test(text) && /unexpected output|parse/.test(text)) return 'kubeadm-join-parse-failure';
     if (/pod ?cidr|ipam|cluster-cidr|network is already allocated/.test(text)) return 'cni-cidr-mismatch';
     if (/cni|calico|cilium|flannel|weave|canal|tigera|kube-flannel/.test(text)) return 'kubeadm-cni-install-failed';
@@ -207,6 +239,7 @@ function describeProvisioning(project: any = {}) {
 
 export default {
   PROVISIONING_METHODS,
+  SELECTABLE_PROVISIONING_METHODS,
   CNI_OPTIONS,
   CNI_MATRIX,
   CNI_SELECTORS,
@@ -222,6 +255,7 @@ export default {
 };
 
 export { PROVISIONING_METHODS };
+export { SELECTABLE_PROVISIONING_METHODS };
 export { CNI_OPTIONS };
 export { CNI_MATRIX };
 export { CNI_SELECTORS };

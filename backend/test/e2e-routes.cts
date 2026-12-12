@@ -160,6 +160,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert(preparedDetail.config && preparedDetail.config.docker.install === true, JSON.stringify(preparedDetail));
   console.log('ok: prepare saves the host detail record immediately');
 
+  // After a KubeForge update the VM may still hold an older installer. sync-script
+  // re-uploads the current backend copy without touching values, ports or state.
+  const syncRes = await fetch(`${base}/projects/p1/vms/w1/installations/docker/sync-script`, { method: 'POST' });
+  const synced = await syncRes.json();
+  assert.strictEqual(syncRes.status, 200, JSON.stringify(synced));
+  assert.strictEqual(synced.script, 'DockerInstallation.sh');
+  assert(/^[0-9a-f]{64}$/.test(synced.scriptSha256), JSON.stringify(synced));
+  assert.strictEqual(synced.updated, false, 'prepare had just uploaded the same script');
+  const afterSync = await (await fetch(`${base}/projects/p1/vms/w1/installations/docker`)).json();
+  assert.strictEqual(afterSync.meta.scriptOutdated, false, JSON.stringify(afterSync.meta));
+  assert.strictEqual(afterSync.meta.scriptSha256, synced.scriptSha256);
+  console.log('ok: sync-script re-uploads the current installer and clears the stale flag');
+
+  // An older uploaded hash is reported as outdated so the card offers the button.
+  const metaFile = '/opt/kubeforge/docker/meta.json';
+  const metaJson = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+  metaJson.scriptSha256 = '0'.repeat(64);
+  fs.writeFileSync(metaFile, JSON.stringify(metaJson));
+  const stale = await (await fetch(`${base}/projects/p1/vms/w1/installations/docker?reveal=1`)).json();
+  assert.strictEqual(stale.meta.scriptOutdated, true, JSON.stringify(stale.meta));
+  fs.writeFileSync(metaFile, JSON.stringify(metaJson, null, 2));
+  console.log('ok: an older script hash on the VM is flagged as outdated');
+
   // Projects saved by an older code version can have the card but no detail record.
   delete project.hostStatus.w1.details.docker;
   const healed = await (await fetch(`${base}/projects/p1/vms/w1/installations/docker`)).json();

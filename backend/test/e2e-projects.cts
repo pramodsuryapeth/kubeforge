@@ -170,13 +170,16 @@ const kerberosSetup = {
 
   // Editing the distribution/CNI rebuilds desired state instead of keeping a
   // stale repair plan from the old method.
+  // Kubespray is retired: a project cannot be switched to it.
   r = await call(`/${k8sId}`, 'PATCH', { provisioningMethod: 'Kubespray', cni: 'Weave' });
+  assert.strictEqual(r.status, 400);
+  assert(r.data.details.some((d) => /no longer offered/.test(d)));
+  r = await call(`/${k8sId}`, 'PATCH', { provisioningMethod: 'kubeadm', cni: 'Weave' });
   assert.strictEqual(r.status, 200, JSON.stringify(r.data));
-  assert.strictEqual(r.data.provisioningMethod, 'Kubespray');
+  assert.strictEqual(r.data.provisioningMethod, 'kubeadm');
   assert.strictEqual(r.data.cni, 'Weave');
   assert.strictEqual(r.data.status, 'Draft');
-  assert.match(r.data.desiredState.signature, /Kubespray/);
-  assert.ok(r.data.desiredState.checks.includes('kubespray-python-missing'));
+  assert.match(r.data.desiredState.signature, /kubeadm/);
   r = await call(`/${k8sId}`, 'PATCH', { cni: 'NotACNI' });
   assert.strictEqual(r.status, 400);
   assert(r.data.details.some((d) => /CNI must be/.test(d)));

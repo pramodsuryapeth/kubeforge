@@ -180,7 +180,47 @@ _ALLOWED_LINUX_PACKAGES = {
     "ethtool", "ca-certificates", "apt-transport-https", "gnupg", "python3",
     "containerd.io", "docker-ce", "kubelet", "kubeadm", "kubectl",
 }
-_ALLOWED_WINDOWS_FEATURES = {"ad-domain-services", "dns", "rsat-ad-tools", "iis-webserver"}
+_ALLOWED_WINDOWS_FEATURES = {
+    "ad-domain-services", "dns", "rsat-ad-tools", "iis-webserver",
+    "web-server", "web-mgmt-console", "containers", "iis-webserverrole", "iis-managementconsole",
+}
+# Services that KubeForge itself installs on Windows (see backend/scripts/windows).
+_KUBEFORGE_WINDOWS_SERVICE = re.compile(
+    r"(?:tomcat-[a-z0-9_.-]{1,32}|postgresql-[a-z0-9_.-]{1,40}|mysql[0-9]{0,3}|com\.docker\.service|was)", re.I,
+)
+
+
+def _allowed_windows_service(name: str) -> bool:
+    lower = str(name or "").lower()
+    return lower in {s.lower() for s in _ALLOWED_WINDOWS_SERVICES} or bool(_KUBEFORGE_WINDOWS_SERVICE.fullmatch(lower))
+
+
+def _windows_fix_ok(exe: str, args: list) -> bool:
+    """Mirror of backend dynamicAiGuard.windowsFixOk: additive/reversible only."""
+    cmd = exe.lower()
+    flags = [a.lower() for a in args]
+    named = lambda items: items[1:] if items[:1] and items[0].lower() == "-name" else items  # noqa: E731
+    if cmd in {"start-service", "restart-service"}:
+        rest = named(args)
+        return len(rest) == 1 and _allowed_windows_service(rest[0])
+    if cmd == "set-service":
+        rest = named(args)
+        return (
+            len(rest) == 3 and _allowed_windows_service(rest[0])
+            and rest[1].lower() == "-startuptype" and rest[2].lower() in {"automatic", "manual"}
+        )
+    if cmd == "install-windowsfeature":
+        rest = [a for a in named(args) if a.lower() != "-includemanagementtools"]
+        return len(rest) == 1 and all(f.lower() in _ALLOWED_WINDOWS_FEATURES for f in rest[0].split(","))
+    if cmd == "enable-windowsoptionalfeature":
+        if "-online" not in flags or "-featurename" not in flags:
+            return False
+        at = flags.index("-featurename")
+        if at + 1 >= len(args):
+            return False
+        extra = [f for i, f in enumerate(flags) if i not in (at, at + 1) and f not in {"-online", "-all", "-norestart"}]
+        return not extra and all(f.lower() in _ALLOWED_WINDOWS_FEATURES for f in args[at + 1].split(","))
+    return False
 _ALLOWED_MODULES = {"br_netfilter", "overlay", "ip_vs", "nf_conntrack"}
 _ALLOWED_SYSCTLS = {
     "net.ipv4.ip_forward", "net.bridge.bridge-nf-call-iptables",
@@ -273,6 +313,13 @@ def embeddings_enabled() -> bool:
     return bool(_cfg("localEmbeddingsEnabled", EMBEDDINGS_ENABLED))
 
 
+def _tail(value, limit: int) -> str:
+    """Keeps the END of command output: journalctl, kubectl logs and install
+    scripts print the newest lines, where the actual error is, last."""
+    text = str(value if value is not None else "")
+    return text if len(text) <= limit else "..." + text[-(limit - 3):]
+
+
 def _clip(value, limit: int) -> str:
     return str(value if value is not None else "")[:limit]
 
@@ -335,12 +382,18 @@ def build_prompt(context: dict) -> str:
         f"Failure: {_clip(context.get('failure_info'), 1200)}",
         f"Signatures: {_clip('; '.join(context.get('signatures') or []), 800)}",
     ]
+    failed = [str(item) for item in (context.get("failed_fixes") or []) if item][:8]
+    if failed:
+        lines.append(
+            "ALREADY FAILED for this error (do not propose these again): "
+            + _clip(" || ".join(failed), 800)
+        )
     for item in (context.get("evidence") or [])[:6]:
         lines.append(
             "Evidence: "
             + _clip(item.get("command"), 120)
-            + " | stdout=" + _clip(item.get("stdout"), 500)
-            + " | stderr=" + _clip(item.get("stderr"), 500)
+            + " | stdout=" + _tail(item.get("stdout"), 500)
+            + " | stderr=" + _tail(item.get("stderr"), 500)
             + " | exit=" + _clip(item.get("exit_code"), 20)
         )
     lines.append("")
@@ -385,12 +438,18 @@ def _shared_lines(context: dict) -> list:
         f"Failure: {_clip(context.get('failure_info'), 1200)}",
         f"Signatures: {_clip('; '.join(context.get('signatures') or []), 800)}",
     ]
+    failed = [str(item) for item in (context.get("failed_fixes") or []) if item][:8]
+    if failed:
+        lines.append(
+            "ALREADY FAILED for this error (do not propose these again): "
+            + _clip(" || ".join(failed), 800)
+        )
     for item in (context.get("evidence") or [])[:6]:
         lines.append(
             "Evidence: "
             + _clip(item.get("command"), 120)
-            + " | stdout=" + _clip(item.get("stdout"), 500)
-            + " | stderr=" + _clip(item.get("stderr"), 500)
+            + " | stdout=" + _tail(item.get("stdout"), 500)
+            + " | stderr=" + _tail(item.get("stderr"), 500)
             + " | exit=" + _clip(item.get("exit_code"), 20)
         )
     return lines
@@ -480,11 +539,7 @@ def valid_fix_command(command, os_name: str = "linux") -> bool:
     windows = str(os_name).lower() == "windows"
 
     if windows:
-        if exe.lower() in {"start-service", "restart-service"}:
-            return len(args) == 1 and args[0] in _ALLOWED_WINDOWS_SERVICES
-        if exe.lower() == "install-windowsfeature":
-            return len(args) == 1 and args[0].lower() in _ALLOWED_WINDOWS_FEATURES
-        return False
+        return _windows_fix_ok(exe, args)
 
     if exe == "systemctl":
         return (

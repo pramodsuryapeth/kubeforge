@@ -9,8 +9,10 @@ and Remediation Engine expect.
 Deliberately has no FastAPI/pydantic import so it can be unit tested and
 reused standalone — main.py is the only HTTP adapter.
 """
-from app import local_model, reasoning
-from app.retriever import retrieve
+import re
+
+from app import experience, local_model, reasoning
+from app.retriever import phrase_in, retrieve
 
 MIN_MATCH_SCORE = 0.10
 MIN_AUTO_CONFIDENCE = 0.62
@@ -19,11 +21,49 @@ MAX_EVIDENCE_ITEMS = 12
 MAX_MODEL_STEPS = 8
 MODEL_CONFIDENCE_BONUS = 0.15
 MAX_DYNAMIC_FIX_STEPS = 3
+PROVEN_CONFIDENCE = 0.85
 
 
 def _clip(value, limit: int = 1500) -> str:
     text = str(value if value is not None else "")
     return text[:limit]
+
+
+# Lines that name a failure. Installer scripts and journalctl print the real
+# error LAST ("ERROR: ...", "level=ERROR ... permission denied"), after pages of
+# progress output, so a plain head-clip of a long log loses exactly the line
+# that identifies the fix.
+_ERROR_LINE_RE = re.compile(
+    r"error|fail|fatal|panic|cannot|can't|could not|unable|denied|refused|"
+    r"not found|no such|in use|timed out|timeout|invalid|mismatch|exception|"
+    r"traceback|kf_[a-z_]+|exit(?:ed)? (?:code|status)|already (?:installed|present)",
+    re.IGNORECASE,
+)
+
+
+def _salient(value, limit: int = 1500) -> str:
+    """Error-preserving clip. Short text is returned unchanged. Long text keeps
+    the error-bearing lines (latest first, since a log ends on its cause) and
+    then fills the remaining budget with the tail of the log."""
+    text = str(value if value is not None else "")
+    if len(text) <= limit:
+        return text
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    picked, seen, used = [], set(), 0
+    for line in reversed(lines):
+        if not _ERROR_LINE_RE.search(line):
+            continue
+        line = line[:400]
+        key = line.lower()
+        if key in seen or used + len(line) + 1 > limit * 2 // 3:
+            continue
+        seen.add(key)
+        picked.append(line)
+        used += len(line) + 1
+    picked.reverse()
+    tail_budget = max(0, limit - used)
+    tail = text[-tail_budget:] if tail_budget else ""
+    return "\n".join(picked + ([tail] if tail else []))[:limit]
 
 
 def _flatten(value, depth: int = 0) -> str:
@@ -61,8 +101,8 @@ def build_query(
         evidence_parts.append(
             " ".join([
                 _clip(item.get("command", ""), 300),
-                _clip(item.get("stdout", ""), 1500),
-                _clip(item.get("stderr", ""), 1500),
+                _salient(item.get("stdout", ""), 1500),
+                _salient(item.get("stderr", ""), 1500),
                 f"exit_code={_clip(item.get('exit_code', ''), 20)}",
             ])
         )
@@ -80,7 +120,7 @@ def build_query(
     ]))
     return " ".join(filter(None, [
         high_signal,
-        _clip(failure_info, 2000),
+        _salient(failure_info, 2000),
         high_signal,
         " ".join(evidence_parts),
         _flatten(current_state),
@@ -93,9 +133,10 @@ def _evidence_corpus(evidence) -> str:
     parts = []
     for item in (evidence or [])[:MAX_EVIDENCE_ITEMS]:
         if isinstance(item, dict):
-            parts.extend(_clip(item.get(key), 1500) for key in ("command", "stdout", "stderr"))
+            parts.append(_clip(item.get("command"), 1500))
+            parts.extend(_salient(item.get(key), 1500) for key in ("stdout", "stderr"))
         else:
-            parts.append(_clip(item, 1500))
+            parts.append(_salient(item, 1500))
     return " ".join(parts).lower()
 
 
@@ -122,7 +163,7 @@ def _evidence_corroborates(signals, evidence) -> bool:
     if not phrases:
         return False
     corpus = _evidence_corpus(evidence)
-    return any(phrase in corpus for phrase in phrases)
+    return any(phrase_in(phrase, corpus) for phrase in phrases)
 
 
 def _remediation_plan(entry: dict) -> list:
@@ -204,7 +245,9 @@ def _apply_model_plan(raw: dict, results: list, base: dict, query: str) -> dict 
     """
     if not isinstance(raw, dict) or not set(raw.keys()).issubset({"root_cause", "explanation", "steps", "confidence", "manual_review"}):
         return None
-    allowed = {hit.entry.get("id"): hit.entry for hit in results}
+    # Procedure entries are investigated on the VM before their steps are
+    # rendered; a model may not lift a step out of one without that.
+    allowed = {hit.entry.get("id"): hit.entry for hit in results if not hit.entry.get("investigate")}
     steps = raw.get("steps")
 
     if raw.get("manual_review") is True or not isinstance(steps, list) or not steps:
@@ -366,6 +409,95 @@ def _apply_freeform_plan(raw: dict, results: list, base: dict, query: str, os_na
     return result
 
 
+def _plan_commands(plan) -> list:
+    return [
+        str(step.get("command")).strip() for step in (plan or [])
+        if isinstance(step, dict) and str(step.get("command") or "").strip()
+    ]
+
+
+def _norm_command(command) -> str:
+    return " ".join(str(command or "").split()).lower()
+
+
+def _skip_reason(hit, exp_signature, exp_context, exclude_ids, failed_commands):
+    """Why a retrieved fix must not be offered again for this error, or None.
+
+    Learning from mistakes: a fix that already failed in this repair run, or
+    that failed repeatedly for this exact error on earlier hosts, is skipped
+    so the next hypothesis gets its chance instead of the same retry.
+    """
+    entry = hit.entry
+    ids = {str(entry.get("id") or ""), str(entry.get("kb_id") or "")} - {""}
+    if ids & exclude_ids:
+        return "already tried in this repair run"
+    commands = _plan_commands(entry.get("remediation"))
+    if commands and all(_norm_command(c) in failed_commands for c in commands):
+        return "its commands already failed in this repair run"
+    record = experience.lookup(
+        exp_signature, exp_context, kb_id=entry.get("kb_id") or entry.get("id"), commands=commands,
+    )
+    if record and record["failed_out"]:
+        return f"failed {record['failures']} time(s) for this error before"
+    return None
+
+
+def _failed_fix_commands(failed_commands, exp_signature, exp_context) -> list:
+    """Commands the planner must not propose again for this error."""
+    found = list(sorted(failed_commands))
+    for item in experience.history(exp_signature, exp_context):
+        if item["failed_out"]:
+            found.extend(item.get("commands") or [])
+    unique = []
+    for command in found:
+        if command and command not in unique:
+            unique.append(command)
+    return unique[:8]
+
+
+def _apply_experience(result: dict, exp_signature: str, exp_context: dict) -> dict:
+    """Attaches the fix's track record and trusts proven fixes.
+
+    A fix verified for this exact error on several hosts with no recent
+    failure gets a confidence floor above the auto-apply threshold. When a
+    human also approved it once, its learned commands no longer count as
+    untrusted model output: the backend still blocks destructive commands,
+    secrets and high-risk plans, but it stops asking for the same approval.
+    """
+    result = dict(result)
+    result["experience"] = {
+        "signature": exp_signature,
+        "normalized": experience.normalize_signature(exp_signature),
+        "context": {k: str(exp_context.get(k) or "") for k in experience.CONTEXT_KEYS},
+    }
+    commands = _plan_commands(result.get("remediation_plan"))
+    record = experience.lookup(exp_signature, exp_context, kb_id=result.get("matched_id"), commands=commands)
+    if not record:
+        return result
+    result["experience"]["track_record"] = record
+    signals = list(result.get("signals") or [])
+    signals.append(
+        f"experience: {record['successes']} verified success(es) on {record['hosts']} host(s), "
+        f"{record['failures']} failure(s) for this error"
+    )
+    if record["proven"] and commands:
+        result["proven"] = True
+        result["confidence"] = round(max(float(result.get("confidence") or 0.0), PROVEN_CONFIDENCE), 2)
+        result["abstained"] = False
+        if record["human_approved"]:
+            plan = []
+            for step in result.get("remediation_plan") or []:
+                if isinstance(step, dict) and step.get("command") and step.get("dynamic"):
+                    step = {**step, "dynamic": False, "learned": True}
+                plan.append(step)
+            result["remediation_plan"] = plan
+            signals.append("proven fix: human-approved and verified on multiple hosts; approval is no longer required")
+        else:
+            signals.append("proven fix: verified on multiple hosts with no recent failure")
+    result["signals"] = signals
+    return result
+
+
 def diagnose(
     failure_info: str,
     evidence: list,
@@ -379,6 +511,28 @@ def diagnose(
     suggested_issue_key: str = None,
     context: dict = None,
     dynamic_apply: bool = None,
+    experience_signature: str = None,
+    exclude_ids: list = None,
+    failed_commands: list = None,
+) -> dict:
+    context = context or {}
+    exp_signature = experience.pick_signature(experience_signature, signatures, failure_info)
+    exp_context = {"os": os, **{k: context.get(k) for k in ("method", "cni", "software")}}
+    result = _diagnose(
+        failure_info, evidence, top_k=top_k, os=os, issue_key=issue_key, issue_label=issue_label,
+        current_state=current_state, requirements=requirements, signatures=signatures,
+        suggested_issue_key=suggested_issue_key, context=context, dynamic_apply=dynamic_apply,
+        exp_signature=exp_signature, exp_context=exp_context,
+        exclude_ids={str(i) for i in (exclude_ids or []) if i},
+        failed_commands={_norm_command(c) for c in (failed_commands or []) if c},
+    )
+    return _apply_experience(result, exp_signature, exp_context)
+
+
+def _diagnose(
+    failure_info, evidence, top_k, os, issue_key, issue_label, current_state, requirements,
+    signatures, suggested_issue_key, context, dynamic_apply, exp_signature, exp_context,
+    exclude_ids, failed_commands,
 ) -> dict:
     query = build_query(
         failure_info, evidence, os=os, issue_key=issue_key, issue_label=issue_label,
@@ -389,16 +543,32 @@ def diagnose(
     # The harness's exact-signature playbook wins over a generic caller label;
     # both still prevent free-text guessing from selecting the wrong OS fix.
     preferred_id = suggested_issue_key or issue_key
-    context = context or {}
     results = retrieve(
-        query, top_k=top_k, os=os, preferred_id=preferred_id,
+        query, top_k=top_k + 3, os=os, preferred_id=preferred_id,
         distro=context.get("distro"), cni=context.get("cni"),
         method=context.get("method"), stage=context.get("stage"),
         software=context.get("software"),
     )
 
+    skipped = []
+    kept = []
+    for hit in results:
+        reason = _skip_reason(hit, exp_signature, exp_context, exclude_ids, failed_commands)
+        if reason:
+            skipped.append(f"skipped {hit.entry.get('kb_id') or hit.entry.get('id')}: {reason}")
+        else:
+            kept.append(hit)
+    results = kept[:top_k]
+
     if not results or results[0].score < MIN_MATCH_SCORE:
-        return _manual_diagnosis(results, query)
+        manual = _manual_diagnosis(results, query)
+        if skipped:
+            manual["signals"] = list(manual.get("signals") or []) + skipped
+            manual["explanation"] = (
+                "Every known fix for this error already failed; a human needs to look. "
+                + manual.get("explanation", "")
+            )
+        return manual
 
     best = results[0]
     second_score = results[1].score if len(results) > 1 else 0.0
@@ -419,7 +589,7 @@ def diagnose(
 
     risk_level = reasoning.risk_after_confidence(best.entry.get("risk_level", "medium"), confidence)
 
-    signals = list(best.signals)
+    signals = list(best.signals) + skipped
     if not supported:
         signals.append("no matching evidence signature; unattended auto-apply withheld")
     if signatures:
@@ -455,6 +625,7 @@ def diagnose(
         "planner_note": "",
         "abstained": confidence < MIN_ABSTAIN_CONFIDENCE,
         "case_matches": case_matches,
+        **{key: best.entry[key] for key in ("investigate", "verify", "target_paths") if best.entry.get(key)},
     }
 
     # Bounded high-level reasoning is deterministic by default. It compares the
@@ -489,6 +660,12 @@ def diagnose(
     # manual: acting on them automatically can break a dependent service.
     if not any(step.get("command") for step in result["remediation_plan"] if isinstance(step, dict)):
         return result
+    # An investigated procedure is already adaptive: the backend locates the
+    # problem on the VM and renders the steps for what it finds. A model must
+    # not rewrite it into a blind command.
+    if result.get("investigate"):
+        result["planner_note"] = "investigate -> targeted fix -> verify procedure"
+        return result
 
     model_context = {
         "os": os,
@@ -499,6 +676,7 @@ def diagnose(
         "evidence": (evidence or [])[:MAX_EVIDENCE_ITEMS],
         "entries": [hit.entry for hit in results],
         "context": context,
+        "failed_fixes": _failed_fix_commands(failed_commands, exp_signature, exp_context),
     }
 
     # Dynamic apply: when enabled, the local SLM may write evidence-adaptive

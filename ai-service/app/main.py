@@ -15,10 +15,10 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
-from app import cases, dynamic_kb, local_model, reasoning, runtime_config
+from app import cases, dynamic_kb, experience, local_model, reasoning, runtime_config
 from app.schemas import (
     ApprovalRequest, DiagnoseRequest, DiagnoseResponse, DynamicCandidateRequest,
-    DynamicOutcomeRequest, FeedbackRequest, ProbeRequest, ProbeResponse,
+    DynamicOutcomeRequest, ExperienceRequest, FeedbackRequest, ProbeRequest, ProbeResponse,
     RejectRequest, VerifiedCaseRequest,
 )
 from app.diagnose import diagnose as run_diagnosis
@@ -141,6 +141,7 @@ def health():
         "reasoning": reasoning.status(),
         "cases": cases.status(),
         "dynamic_kb": dynamic_kb.status(),
+        "experience": experience.status(),
         "ai_config": runtime_config.public_status(),
     }
 
@@ -162,6 +163,9 @@ def diagnose_endpoint(req: DiagnoseRequest) -> DiagnoseResponse:
             suggested_issue_key=req.suggested_issue_key,
             context=req.context,
             dynamic_apply=req.dynamic_apply,
+            experience_signature=req.experience_signature,
+            exclude_ids=req.exclude_ids,
+            failed_commands=req.failed_commands,
         )
     return DiagnoseResponse(**result)
 
@@ -203,6 +207,25 @@ def feedback_endpoint(req: FeedbackRequest):
         if req.matched_id in dynamic_kb.known_ids():
             dynamic_kb.report_outcome(req.matched_id, req.success)
     return {"status": "recorded"}
+
+
+@app.post("/experience")
+def experience_endpoint(req: ExperienceRequest):
+    """Records one verified fix attempt, success or failure, keyed by the
+    error it was meant to fix. Failures teach the service what not to retry;
+    repeated verified successes (especially human-approved ones) let the same
+    fix run without approval next time."""
+    with _request_config(req):
+        key = experience.record(
+            req.signature, req.context, kb_id=req.matched_id,
+            commands=req.commands, success=req.success, host=req.host,
+            human_approved=req.human_approved,
+        )
+        record = experience.lookup(
+            req.signature, req.context, kb_id=req.matched_id,
+            commands=req.commands,
+        ) if key else None
+    return {"status": "recorded" if key else "ignored", "record": record}
 
 
 @app.post("/cases")

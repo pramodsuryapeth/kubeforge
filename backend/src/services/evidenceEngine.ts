@@ -23,7 +23,15 @@ const EXTRA_EVIDENCE_COMMANDS: Record<string, string[]> = {
 };
 
 const MAX_OUTPUT = 4000;
-const clip = (value: any) => String(value === undefined || value === null ? '' : value).slice(0, MAX_OUTPUT);
+// Keep the head (command banner, first error) and, above all, the tail:
+// journalctl, kubectl logs and install scripts print the newest lines last.
+const HEAD_OUTPUT = 1000;
+const clip = (value: any) => {
+  const text = String(value === undefined || value === null ? '' : value);
+  if (text.length <= MAX_OUTPUT) return text;
+  const marker = '\n...[output trimmed]...\n';
+  return text.slice(0, HEAD_OUTPUT) + marker + text.slice(-(MAX_OUTPUT - HEAD_OUTPUT - marker.length));
+};
 const makeItem = (command: any, stdout: any, stderr: any, code: any) => ({
   command: String(command || ''),
   stdout: clip(stdout),

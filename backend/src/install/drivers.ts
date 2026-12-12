@@ -70,8 +70,10 @@ const linux = {
   async cleanup(r: any, id: any) {
     assertSafeId(id);
     const root = store.rootOf(id);
-    const logs = `/var/log/kubeforge-uninstall/${id}-uninstall-*.log`;
-    const x = await r.sh(`rm -rf -- ${shellSingleQuote(root)} && rm -f -- ${shellSingleQuote(logs)}`);
+    // The glob must stay outside the quotes, or rm looks for a file literally
+    // named "<id>-uninstall-*.log" and the logs are never removed.
+    const logs = `/var/log/kubeforge-uninstall/${shellSingleQuote(`${id}-uninstall-`)}*.log`;
+    const x = await r.sh(`rm -rf -- ${shellSingleQuote(root)} && rm -f -- ${logs}`);
     if (x.code !== 0) throw new Error(`Could not remove KubeForge state for ${id}: ${x.stderr || x.stdout}`);
   },
 

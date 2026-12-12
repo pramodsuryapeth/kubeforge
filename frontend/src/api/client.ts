@@ -91,6 +91,21 @@ export function streamInstall(path: string, { onLog, onStep, onStatus, onDone, o
   return es;
 }
 
+/**
+ * Follows a durable backend job (GET /jobs/:id/stream). The job keeps running
+ * on the server if the page is closed; reopening the stream replays its events.
+ */
+export function streamJob(jobId: string, { onEvent, onDone, onError }: { onEvent?: (e: any) => void; onDone?: (job: any) => void; onError?: (m: string) => void } = {}) {
+  const es = new EventSource(`${BASE_URL}/jobs/${encodeURIComponent(jobId)}/stream`);
+  es.onmessage = (event) => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch { return; }
+    if (msg.type === 'done' && msg.job) { onDone?.(msg.job); es.close(); } else onEvent?.(msg);
+  };
+  es.onerror = () => { onError?.('Connection to the server was lost; the plan keeps running on the server.'); es.close(); };
+  return es;
+}
+
 // Saved host details rarely change between two clicks. Keep them briefly in the browser so the
 // drawer's terminal and overview panels do not ask the backend for the same snapshot twice.
 const DETAIL_TTL_MS = 10000;
@@ -110,6 +125,9 @@ function cachedDetail(key: string, load: () => Promise<ApiRecord>): Promise<ApiR
 }
 
 export const api = {
+  createJob: (projectId: any, type: string, payload: any) => request('/jobs', { method: 'POST', body: JSON.stringify({ projectId, type, payload }) }),
+  cancelJob: (jobId: any) => request(`/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }),
+  resumeJob: (jobId: any) => request(`/jobs/${encodeURIComponent(jobId)}/resume`, { method: 'POST' }),
   authConfig: () => request('/auth/config'),
   me: () => request('/auth/me'),
   login: (email: any, password: any) => request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
@@ -120,6 +138,7 @@ export const api = {
   logout: () => request('/auth/logout', { method: 'POST' }),
 
   addHosts: (id: any, hosts: any) => request(`/projects/${id}/vms`, { method: 'POST', body: JSON.stringify({ hosts }) }),
+  setHostnames: (id: any, names: Record<string, string>) => request(`/projects/${id}/hostnames`, { method: 'POST', body: JSON.stringify({ names }) }),
   updateHost: (id: any, name: any, patch: any) => request(`/projects/${id}/vms/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(patch) }),
   removeHost: (id: any, name: any) => request(`/projects/${id}/vms/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   hostInstallations: (id: any, vm: any) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations`),
@@ -142,6 +161,8 @@ export const api = {
     for (const key of detailMemo.keys()) if (key.startsWith(prefix)) detailMemo.delete(key);
   },
   prepareInstall: (id: any, vm: any, sw: any, values: any) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}`, { method: 'POST', body: JSON.stringify({ values }) }),
+  // Replace the installer script on the VM with the copy shipped by this backend.
+  syncInstallScript: (id: any, vm: any, sw: any) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}/sync-script`, { method: 'POST' }),
   // Port choices are sent as explicit paths into the saved form values. No passwords are re-sent.
   retryInstallPorts: (id: any, vm: any, sw: any, ports: any) => request(`/projects/${id}/vms/${encodeURIComponent(vm)}/installations/${sw}/retry-port`, { method: 'POST', body: JSON.stringify({ ports }) }),
   // The user chose to keep the port. The backend re-checks the PID and only

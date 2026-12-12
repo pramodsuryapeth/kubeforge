@@ -55,6 +55,7 @@ const cleanHost = (h: any, projectType: unknown = 'software') => {
   return {
     name: String(h.name).trim(),
     ip: String(h.ip).trim(),
+    privateIp: String(h.privateIp || '').trim().match(/^\d{1,3}(\.\d{1,3}){3}$/) ? String(h.privateIp).trim() : '',
     credentialRef: h.credentialRef,
     username: h.username || undefined,
     // Kerberos hosts carry their DC/Worker role; Software hosts are plain hosts.
@@ -261,11 +262,12 @@ router.put('/:id/vms/:name', async (req, res, next) => {
     }
 
     const oldName = host.name;
-    for (const key of ['name', 'ip', 'credentialRef', 'username', 'role', 'os', 'port', 'winrmHttps', 'winrmVerifyTls', 'winrmCaPath', 'winrmCertFingerprint', 'winrmTlsServerName', 'sshHostKeyFingerprint', 'sshHostKeyPolicy']) {
+    for (const key of ['name', 'ip', 'privateIp', 'credentialRef', 'username', 'role', 'os', 'port', 'winrmHttps', 'winrmVerifyTls', 'winrmCaPath', 'winrmCertFingerprint', 'winrmTlsServerName', 'sshHostKeyFingerprint', 'sshHostKeyPolicy']) {
       if (patch[key] !== undefined) host[key] = patch[key];
     }
     host.name = String(host.name).trim();
     host.ip = String(host.ip).trim();
+    host.privateIp = String(host.privateIp || '').trim().match(/^\d{1,3}(\.\d{1,3}){3}$/) ? String(host.privateIp).trim() : '';
     if (patch.port !== undefined) host.port = Number(patch.port);
     if (host.os === 'windows' && host.winrmHttps === undefined) host.winrmHttps = true;
     if (oldName !== host.name) rekeyProjectHost(project, oldName, host.name);
@@ -321,7 +323,7 @@ router.patch('/:id', async (req, res, next) => {
         serviceCidr: patch.serviceCidr !== undefined ? patch.serviceCidr : project.serviceCidr,
         vms: project.vms,
       };
-      errors.push(...projectService.validateProjectConfig(candidate));
+      errors.push(...projectService.validateProjectConfig(candidate, { existingMethod: project.provisioningMethod as string }));
       configChanged = configKeys.some((key) => patch[key] !== undefined && String(patch[key]) !== String((project as unknown as Record<string, unknown>)[key] || ''));
     }
     if (errors.length > 0) return res.status(400).json({ error: 'Project validation failed', details: errors });

@@ -317,7 +317,8 @@ finally {
 
     if ($BackendStatusEndpoint) {
         try {
-            $headers = @{ Authorization = "Bearer $ApiToken" }
+            $headers = @{}
+            if ($ApiToken) { $headers.Authorization = "Bearer $ApiToken" }
             Invoke-RestMethod -Method Post -Uri $BackendStatusEndpoint -Headers $headers `
                 -ContentType 'application/json' -Body ($response | ConvertTo-Json -Depth 10) `
                 -TimeoutSec 30 | Out-Null

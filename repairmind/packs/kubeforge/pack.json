@@ -1,0 +1,148 @@
+{
+  "name": "kubeforge",
+  "title": "KubeForge",
+  "description": "Kubernetes node readiness, cluster install (kubeadm, RKE2, Kubespray), software installation and Kerberos/Active Directory setup on Linux and Windows hosts.",
+  "product_name": "KubeForge AI",
+  "persona": "KubeForge",
+  "probe_example": "kubectl get pods -A",
+  "kb_dir": "kb/v1",
+  "eval_dir": "eval",
+  "platforms": [
+    "linux",
+    "windows"
+  ],
+  "store_prefix": "",
+  "context": {
+    "fields": [
+      "distro",
+      "cni",
+      "method",
+      "stage",
+      "software"
+    ],
+    "learning_fields": [
+      "method",
+      "cni",
+      "software"
+    ],
+    "gap_fields": [
+      "cni",
+      "method",
+      "stage",
+      "software"
+    ],
+    "boundary_field": "software",
+    "boundary_companions": [
+      {
+        "allow": "kerberos",
+        "when_text": "kerberos",
+        "in_fields": [
+          "method",
+          "stage",
+          "software"
+        ],
+        "or_boundary_equals": [
+          "active directory"
+        ]
+      }
+    ]
+  },
+  "safety": {
+    "linux_services": [
+      "kubelet",
+      "containerd",
+      "docker",
+      "crio",
+      "rke2-server",
+      "rke2-agent",
+      "k3s-server",
+      "k3s-agent",
+      "sshd",
+      "ssh",
+      "nginx",
+      "apache2",
+      "httpd",
+      "chronyd",
+      "systemd-timesyncd",
+      "firewalld"
+    ],
+    "windows_services": [
+      "w3svc",
+      "iisadmin",
+      "dns",
+      "netlogon",
+      "w32time",
+      "adws",
+      "rke2-server",
+      "nginx"
+    ],
+    "windows_service_patterns": [
+      "tomcat-[a-z0-9_.-]{1,32}",
+      "postgresql-[a-z0-9_.-]{1,40}",
+      "mysql[0-9]{0,3}",
+      "com\\.docker\\.service",
+      "was"
+    ],
+    "linux_packages": [
+      "curl",
+      "wget",
+      "jq",
+      "git",
+      "socat",
+      "conntrack",
+      "ipset",
+      "ebtables",
+      "ethtool",
+      "ca-certificates",
+      "apt-transport-https",
+      "gnupg",
+      "python3",
+      "containerd.io",
+      "docker-ce",
+      "kubelet",
+      "kubeadm",
+      "kubectl"
+    ],
+    "windows_features": [
+      "ad-domain-services",
+      "dns",
+      "rsat-ad-tools",
+      "iis-webserver",
+      "web-server",
+      "web-mgmt-console",
+      "containers",
+      "iis-webserverrole",
+      "iis-managementconsole"
+    ],
+    "kernel_modules": [
+      "br_netfilter",
+      "overlay",
+      "ip_vs",
+      "nf_conntrack"
+    ],
+    "sysctls": [
+      "net.ipv4.ip_forward",
+      "net.bridge.bridge-nf-call-iptables",
+      "net.bridge.bridge-nf-call-ip6tables",
+      "vm.swappiness"
+    ],
+    "path_prefixes": [
+      "/etc/kubernetes/",
+      "/etc/cni/",
+      "/var/lib/kubelet/",
+      "/opt/kubeforge/",
+      "/tmp/kubeforge/"
+    ],
+    "image_pull_tools": [
+      "crictl",
+      "docker"
+    ],
+    "extra_probes_linux": [
+      "kubectl\\s+get\\s+(?:pods|nodes|services|events)(?:\\s+-A|\\s+-n\\s+<namespace>)?(?:\\s+-o\\s+(?:wide|json|yaml))?",
+      "kubectl\\s+describe\\s+(?:pod|node|service)\\s+<name>(?:\\s+-n\\s+<namespace>)?",
+      "kubectl\\s+logs\\s+<name>(?:\\s+-n\\s+<namespace>)?(?:\\s+--tail=\\d{1,4})?",
+      "(?:crictl|docker)\\s+(?:ps|images|info)"
+    ],
+    "extra_probes_windows": []
+  }
+}

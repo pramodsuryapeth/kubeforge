@@ -146,6 +146,17 @@ test('Kubespray runs a real ansible-playbook with the generated inventory', asyn
   fs.writeFileSync(path.join(dir, 'cluster.yml'), playbook);
   fs.writeFileSync(path.join(dir, 'reset.yml'), playbook);
 
+  // No real VMs here: stub only credential/host-key preparation and the SSH
+  // ping; the playbook itself still runs through the real ansible-playbook.
+  const runner = require('../src/services/kubesprayRunner.ts').default;
+  const secrets = path.join(dir, 'secrets.yml');
+  fs.writeFileSync(secrets, 'all:\n  hosts: {}\n');
+  t.mock.method(runner, 'prepareAnsible', async () => ({ dir, env: {}, secretsInventory: secrets, secrets: [], cleanup: () => {} }));
+  const realRun = runner.runAnsible;
+  t.mock.method(runner, 'runAnsible', (binary, args, ctx, opts) => (binary === 'ansible'
+    ? Promise.resolve({ code: 0, timedOut: false, output: '', failures: [], recap: '' })
+    : realRun(binary, args, ctx, opts)));
+
   const previous = process.env.KUBESPRAY_PATH;
   process.env.KUBESPRAY_PATH = dir;
   try {

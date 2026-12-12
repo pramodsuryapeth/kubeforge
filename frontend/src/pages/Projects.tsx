@@ -103,7 +103,7 @@ export default function Projects() {
 
   return (
     <div className="w-full px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-      <section className="kf-hero relative overflow-hidden rounded-3xl bg-gradient-to-br from-mocha-700 via-mocha-800 to-lavender-900 px-6 py-7 text-white shadow-soft sm:px-8 sm:py-9">
+      <section className="kf-hero relative overflow-hidden rounded-3xl kf-surface-dark px-6 py-7 text-white shadow-soft sm:px-8 sm:py-9">
         <div className="kf-grid-overlay absolute inset-0 opacity-30" aria-hidden />
         <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">

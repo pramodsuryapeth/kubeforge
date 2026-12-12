@@ -108,7 +108,7 @@ find_existing_harbor() {
       return 0
     fi
   done
-  if command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -Eq '^(harbor-|harbor_)'; then
+  if command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -E '^(harbor-|harbor_)' >/dev/null; then
     EXISTING_HARBOR_DIR="<docker-containers-detected>"
     return 0
   fi
@@ -119,14 +119,14 @@ check_firewall() {
   FIREWALL_KIND=none
   FIREWALL_ACTIVE=false
   if command -v ufw >/dev/null 2>&1; then
-    if ufw status 2>/dev/null | grep -q '^Status: active'; then FIREWALL_KIND=ufw; FIREWALL_ACTIVE=true; fi
+    if ufw status 2>/dev/null | grep '^Status: active' >/dev/null; then FIREWALL_KIND=ufw; FIREWALL_ACTIVE=true; fi
   fi
   if [[ "$FIREWALL_ACTIVE" == false ]] && command -v firewall-cmd >/dev/null 2>&1; then
     if firewall-cmd --state >/dev/null 2>&1; then FIREWALL_KIND=firewalld; FIREWALL_ACTIVE=true; fi
   fi
   if [[ "$FIREWALL_ACTIVE" == false ]] && command -v nft >/dev/null 2>&1; then
     # Do not infer that nftables is actively enforcing policy merely because nft exists.
-    if nft list ruleset 2>/dev/null | grep -Eq 'hook input|chain input'; then FIREWALL_KIND=nftables; FIREWALL_ACTIVE=true; fi
+    if nft list ruleset 2>/dev/null | grep -E 'hook input|chain input' >/dev/null; then FIREWALL_KIND=nftables; FIREWALL_ACTIVE=true; fi
   fi
   if [[ "$FIREWALL_ACTIVE" == true ]]; then
     log "Active firewall detected: $FIREWALL_KIND"
@@ -144,7 +144,7 @@ apply_firewall_rules() {
       [[ "${HTTPS_ENABLED:-n}" =~ ^[Yy]$ ]] && ports+=("$HTTPS_PORT")
       for port in "${ports[@]}"; do
         [[ "$port" =~ ^[0-9]+$ ]] || die "Invalid port: $port"
-        if ! ufw status | grep -Eq "^${port}(/tcp)?[[:space:]]+ALLOW"; then
+        if ! ufw status | grep -E "^${port}(/tcp)?[[:space:]]+ALLOW" >/dev/null; then
           ufw allow "${port}/tcp" comment 'Harbor registry' || die "Failed to add UFW rule for $port/tcp"
           log "Added UFW rule: ${port}/tcp"
         else log "UFW rule ${port}/tcp already exists; skipping."; fi
@@ -183,7 +183,7 @@ apply_firewall_rules() {
 }
 
 version_ge() { # true if $1 >= $2, numeric dotted versions
-  [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" == "$2" ]];
+  [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | sed -n 1p)" == "$2" ]];
 }
 
 get_releases() {
@@ -231,7 +231,7 @@ select_version() {
     if [[ "$VERSION_CHOICE" =~ ^[cC]$ ]]; then kf_read HARBOR_VERSION "Enter Harbor version (e.g. 2.14.6): "
     else HARBOR_VERSION="$VERSION_CHOICE"; fi
     HARBOR_VERSION="${HARBOR_VERSION#v}"
-    printf '%s\n' "${RELEASES[@]}" | grep -Fxq "$HARBOR_VERSION" || die "Version $HARBOR_VERSION is not in the stable releases list."
+    printf '%s\n' "${RELEASES[@]}" | grep -Fx "$HARBOR_VERSION" >/dev/null || die "Version $HARBOR_VERSION is not in the stable releases list."
   fi
   log "Selected Harbor version: $HARBOR_VERSION"
 }
@@ -435,9 +435,9 @@ main() {
   log "Waiting for Harbor containers to initialize (up to 5 minutes)."
   local attempt healthy=false
   for attempt in $(seq 1 30); do
-    if docker compose ps --format json 2>/dev/null | grep -q '"State":"running"'; then
+    if docker compose ps --format json 2>/dev/null | grep '"State":"running"' >/dev/null; then
       # Check all compose services report running; health status may be absent for some services.
-      if ! docker compose ps --format json 2>/dev/null | grep -Eiq '"State":"(exited|restarting|dead)"'; then healthy=true; break; fi
+      if ! docker compose ps --format json 2>/dev/null | grep -Ei '"State":"(exited|restarting|dead)"' >/dev/null; then healthy=true; break; fi
     fi
     sleep 10
   done

@@ -64,21 +64,45 @@ def _doc_text(entry: dict) -> str:
     return " ".join(str(part) for part in parts)
 
 
-_DOCS = [_doc_text(entry) for entry in KNOWLEDGE_BASE]
-_DOC_TOKENS = [_tokens(doc) for doc in _DOCS]
-_DOC_COUNT = max(1, len(_DOC_TOKENS))
-_DOC_FREQ = Counter(token for tokens in _DOC_TOKENS for token in tokens)
-_AVG_DOC_LENGTH = max(1.0, sum(len(tokens) for tokens in _DOC_TOKENS) / _DOC_COUNT)
-_PHRASE_DF = Counter()
-for _entry in KNOWLEDGE_BASE:
-    for _phrase in {str(value).strip().lower() for value in (_entry.get("keywords") or [])}:
-        if _phrase:
-            _PHRASE_DF[_phrase] += 1
-_MAX_PHRASE_IDF = math.log(1.0 + _DOC_COUNT)
+class _CorpusStats:
+    """BM25 and phrase statistics for one slice of the knowledge base."""
+
+    def __init__(self, entries: list):
+        tokens = [_tokens(_doc_text(entry)) for entry in entries]
+        self.doc_count = max(1, len(tokens))
+        self.doc_freq = Counter(token for doc in tokens for token in doc)
+        self.avg_doc_length = max(1.0, sum(len(doc) for doc in tokens) / self.doc_count)
+        self.phrase_df = Counter()
+        for entry in entries:
+            for phrase in {str(value).strip().lower() for value in (entry.get("keywords") or [])}:
+                if phrase:
+                    self.phrase_df[phrase] += 1
+        self.max_phrase_idf = math.log(1.0 + self.doc_count)
 
 
-def _bm25(query: str, doc_tokens: set) -> float:
+def _entry_platforms(entry: dict) -> list:
+    value = entry.get("os_list") or entry.get("os") or "linux"
+    return [value] if isinstance(value, str) else [str(item) for item in value]
+
+
+# Statistics are computed per platform, over the entries that platform can
+# actually retrieve: adding Windows knowledge must never shift how a Linux
+# failure scores (and vice versa). _ALL_STATS serves callers without an OS.
+_ALL_STATS = _CorpusStats(KNOWLEDGE_BASE)
+_PLATFORM_STATS = {
+    platform: _CorpusStats([entry for entry in KNOWLEDGE_BASE if platform in _entry_platforms(entry)])
+    for platform in {p for entry in KNOWLEDGE_BASE for p in _entry_platforms(entry)}
+}
+_DOC_COUNT = _ALL_STATS.doc_count  # kept for external tooling
+
+
+def _stats_for(platform: str = None) -> _CorpusStats:
+    return _PLATFORM_STATS.get(str(platform or "").lower(), _ALL_STATS)
+
+
+def _bm25(query: str, doc_tokens: set, stats: _CorpusStats = None) -> float:
     """Okapi BM25 with idf computed over the bundled knowledge base."""
+    stats = stats or _ALL_STATS
     if not doc_tokens:
         return 0.0
     counts = Counter(_tokens(query))
@@ -87,11 +111,11 @@ def _bm25(query: str, doc_tokens: set) -> float:
     score = 0.0
     doc_length = len(doc_tokens)
     for token, frequency in counts.items():
-        document_frequency = _DOC_FREQ.get(token, 0)
+        document_frequency = stats.doc_freq.get(token, 0)
         if not document_frequency:
             continue
-        idf = math.log(1.0 + (_DOC_COUNT - document_frequency + 0.5) / (document_frequency + 0.5))
-        denominator = frequency + 1.5 * (1 - 0.75 + 0.75 * doc_length / _AVG_DOC_LENGTH)
+        idf = math.log(1.0 + (stats.doc_count - document_frequency + 0.5) / (document_frequency + 0.5))
+        denominator = frequency + 1.5 * (1 - 0.75 + 0.75 * doc_length / stats.avg_doc_length)
         score += idf * (frequency * 2.5) / denominator
     # BM25 is unbounded; squash it so confidence calibration stays stable.
     # 30 is calibrated against the bundled 225-entry knowledge base.
@@ -108,16 +132,59 @@ def _coverage(query: str, doc_tokens: set) -> float:
     return len(query_tokens & doc_tokens) / len(doc_tokens)
 
 
-def _text_score(query: str, entry: dict = None, doc_tokens: set = None) -> float:
+def _text_score(query: str, entry: dict = None, doc_tokens: set = None, stats: _CorpusStats = None) -> float:
     """Backwards-compatible text similarity used by tests and tooling."""
     tokens = doc_tokens if doc_tokens is not None else _tokens(_doc_text(entry or {}))
-    return (0.4 * _bm25(query, tokens)) + (0.6 * _coverage(query, tokens))
+    return (0.4 * _bm25(query, tokens, stats)) + (0.6 * _coverage(query, tokens))
+
+
+# Placeholders a keyword may use for the parts of an error line that change
+# from run to run (ports, PIDs, addresses, paths, versions). Without them a
+# signature like "listen tcp :9090: bind: address already in use" only matches
+# the one port it was written for. Only keywords that contain a placeholder
+# are matched as patterns; every other keyword keeps exact substring matching.
+_PLACEHOLDERS = {
+    "<n>": r"\d+",
+    "<port>": r"\d{1,5}",
+    "<ip>": r"(?:\d{1,3}(?:\.\d{1,3}){3}|\[?[0-9a-f:]{2,39}\]?)",
+    "<path>": r"(?:[a-z]:)?[\\/][^\s\"'<>|]*",
+    "<word>": r"[a-z0-9_.@-]+",
+}
+_PLACEHOLDER_RE = re.compile("|".join(re.escape(token) for token in _PLACEHOLDERS))
+_PATTERN_CACHE: dict = {}
+
+
+def _keyword_pattern(phrase: str):
+    """Compiled pattern for a keyword with placeholders, else None."""
+    if "<" not in phrase:
+        return None
+    if phrase not in _PATTERN_CACHE:
+        parts, last = [], 0
+        for match in _PLACEHOLDER_RE.finditer(phrase):
+            parts.append(re.escape(phrase[last:match.start()]))
+            parts.append(_PLACEHOLDERS[match.group(0)])
+            last = match.end()
+        parts.append(re.escape(phrase[last:]))
+        _PATTERN_CACHE[phrase] = re.compile("".join(parts)) if last else None
+    return _PATTERN_CACHE[phrase]
+
+
+def phrase_in(phrase: str, text_lower: str) -> bool:
+    """True when a (lower-cased) keyword occurs in lower-cased text, honouring
+    placeholders. Shared with diagnose's evidence corroboration so a pattern
+    keyword is judged the same way in both places."""
+    pattern = _keyword_pattern(phrase)
+    if pattern is not None:
+        return pattern.search(text_lower) is not None
+    return phrase in text_lower
 
 
 def _phrase_matches(phrase: str, query_lower: str) -> bool:
     """Substring match for real error phrases, word-boundary match for short
     single words. Without the boundary, a keyword like "dead" matches inside
     "0xDEAD" and a keyword like "apt" matches inside "adapt"."""
+    if _keyword_pattern(phrase) is not None:
+        return phrase_in(phrase, query_lower)
     if len(phrase) <= 5 and phrase.isalpha():
         return re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", query_lower) is not None
     return phrase in query_lower
@@ -154,7 +221,7 @@ def _is_generic_phrase(phrase: str) -> bool:
     return not tokens or tokens.issubset(_GENERIC_PHRASE_TOKENS)
 
 
-def _phrase_score(entry: dict, query_lower: str) -> tuple:
+def _phrase_score(entry: dict, query_lower: str, stats: _CorpusStats = None) -> tuple:
     """Exact keyword/substring hits. A single distinctive log signature is
     stronger evidence than many generic overlapping words."""
     matched = []
@@ -167,12 +234,13 @@ def _phrase_score(entry: dict, query_lower: str) -> tuple:
         matched.append(phrase)
     if not matched:
         return 0.0, []
+    stats = stats or _ALL_STATS
     weights = []
     for phrase in matched:
         # Rare error phrases are stronger than generic ones like
         # "connection timed out", which appears in several playbooks.
-        idf = math.log(1.0 + _DOC_COUNT / (1 + _PHRASE_DF.get(phrase, 0)))
-        specificity = max(0.25, idf / _MAX_PHRASE_IDF)
+        idf = math.log(1.0 + stats.doc_count / (1 + stats.phrase_df.get(phrase, 0)))
+        specificity = max(0.25, idf / stats.max_phrase_idf)
         weight = min(1.0, len(phrase) / 18.0) * specificity
         # Generic failure vocabulary is not diagnostic on its own. Keep it as
         # supporting evidence, but never let it dominate the ranking.
@@ -244,16 +312,34 @@ def retrieve(
         entry for entry in dynamic_kb.approved_entries()
         if not platform or platform in _platforms(entry)
     )
+    # Software is a hard boundary, not a preference: a Kerberos DC or Tomcat
+    # fix must never be offered while installing IIS or NGINX. Generic entries
+    # (no software tag) stay available everywhere.
+    # The investigator's exact key is already task-gated on the backend, so it
+    # always stays eligible. Kerberos flows count as "kerberos" software.
+    wanted_software = str(software or "").strip().lower()
+    kerberos_flow = "kerberos" in " ".join(
+        str(value or "").lower() for value in (method, stage, software)
+    ) or wanted_software == "active directory"
+    if wanted_software:
+        allowed = {wanted_software} | ({"kerberos"} if kerberos_flow else set())
+        candidates = [
+            entry for entry in candidates
+            if not entry.get("software")
+            or entry.get("id") == preferred_id
+            or allowed & {str(item).lower() for item in entry.get("software") or []}
+        ]
     if not candidates:
         return []
 
     query_lower = str(query or "").lower()
+    stats = _stats_for(platform)
     hits = []
     for entry in candidates:
         is_case = bool(entry.get("verified_case"))
         doc_tokens = _tokens(_doc_text(entry))
-        text_score = _text_score(query, doc_tokens=doc_tokens)
-        phrase_score, phrases = _phrase_score(entry, query_lower)
+        text_score = _text_score(query, doc_tokens=doc_tokens, stats=stats)
+        phrase_score, phrases = _phrase_score(entry, query_lower, stats)
         context_bonus, context_notes = _context_score(entry, wanted)
         combined = (0.4 * text_score) + (0.6 * phrase_score) + context_bonus
 
@@ -309,4 +395,33 @@ def retrieve(
             item["hit"].signals.append("local semantic rerank")
 
     ranked = sorted(lexical_order, key=lambda item: item["hit"].score, reverse=True)
+    ranked = _prefer_software_specific(ranked, wanted_software)
     return [item["hit"] for item in ranked[:top_k] if item["hit"].score > 0]
+
+
+# A fix written for the software being installed beats a generic fix when the
+# evidence supports both about equally. Without this, a near-tie is settled by
+# corpus statistics, so adding unrelated knowledge (another product's entries)
+# could flip "WildFly download failed" from the WildFly playbook to the generic
+# download playbook.
+SPECIFIC_TIE_MARGIN = 0.02
+
+
+def _prefer_software_specific(ranked: list, wanted_software: str) -> list:
+    if not wanted_software or len(ranked) < 2:
+        return ranked
+    top = ranked[0]["hit"]
+    if top.exact_key or top.entry.get("software"):
+        return ranked
+    for index, item in enumerate(ranked[1:], start=1):
+        hit = item["hit"]
+        if top.score - hit.score > SPECIFIC_TIE_MARGIN:
+            break
+        tags = {str(tag).lower() for tag in hit.entry.get("software") or []}
+        if wanted_software in tags and hit.score > 0:
+            promoted = dict(item)
+            promoted["hit"] = hit._replace(
+                score=top.score, signals=list(hit.signals) + ["software-specific fix preferred over a generic tie"],
+            )
+            return [promoted] + ranked[:index] + ranked[index + 1:]
+    return ranked

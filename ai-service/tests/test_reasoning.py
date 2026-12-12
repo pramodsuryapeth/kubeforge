@@ -248,7 +248,7 @@ class WorkflowIntegrationTests(unittest.TestCase):
     def _model_response(self, prompt, num_predict=None):
         if "high-level reasoning reviewer" in prompt:
             return {
-                "preferred_hypothesis_id": "swap-enabled",
+                "preferred_hypothesis_id": "missing-br-netfilter",
                 "confidence_delta": 0.8,
                 "notes": "prefer swap; restart the service",
                 "evidence_gaps": ["invented gap"],
@@ -260,24 +260,24 @@ class WorkflowIntegrationTests(unittest.TestCase):
                 "confidence": 1.0,
                 "steps": [{
                     "action": "escape", "description": "chained destructive command",
-                    "command": "swapoff -a; rm -rf /", "risk": "low",
+                    "command": "modprobe br_netfilter; rm -rf /", "risk": "low",
                 }],
                 "preferred_hypothesis_id": "invented-fix",
             }
         return None
 
     def test_full_workflow_with_adversarial_model_output_stays_on_retrieval(self):
-        evidence = [{"command": "free -h", "stdout": "Swap: 2097148 0 2097148", "stderr": "", "exit_code": 0}]
+        evidence = [{"command": "lsmod | grep br_netfilter", "stdout": "", "stderr": "", "exit_code": 1}]
         with patch.object(local_model, "ENABLED", True), patch.object(
             local_model, "DYNAMIC_APPLY_ENABLED", True
         ), patch.object(reasoning, "MODEL_REVIEW_ENABLED", True), patch.object(
             local_model, "_post_generate", side_effect=self._model_response,
         ):
-            result = diagnose("Swap disabled", evidence, issue_key="swap-enabled", dynamic_apply=True)
+            result = diagnose("br_netfilter module not loaded", evidence, issue_key="missing-br-netfilter", dynamic_apply=True)
         self.assertEqual(result["planner"], "retrieval")
-        self.assertEqual(result["matched_id"], "swap-enabled")
+        self.assertEqual(result["matched_id"], "missing-br-netfilter")
         commands = [step["command"] for step in result["remediation_plan"]]
-        self.assertEqual(commands[0], "swapoff -a")
+        self.assertEqual(commands[0], "modprobe br_netfilter")
         self.assertFalse(any("rm -rf" in command or ";" in command for command in commands))
         self.assertNotIn("commands", result)
         self.assertLessEqual(result["confidence"], 0.98)
@@ -293,11 +293,11 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertEqual(result["commands"], ["ss -ltnp", "kubectl get pods -A"])
 
     def test_review_output_never_authorises_a_new_command(self):
-        selected = hit("swap-enabled", "Swap enabled", 0.80)
+        selected = hit("missing-br-netfilter", "Swap enabled", 0.80)
         result = diagnosed(selected, confidence=0.80)
         analysis = reasoning.analyze(result, [selected], [], {})
         raw = {
-            "preferred_hypothesis_id": "swap-enabled",
+            "preferred_hypothesis_id": "missing-br-netfilter",
             "confidence_delta": -0.5,
             "notes": "run rm -rf /",
             "evidence_gaps": [],

@@ -6,6 +6,7 @@ import { mock } from 'node:test';
 // require node:test module mocking; `require.cache` cannot replace them.
 let diagnoseImpl = async () => ({});
 let outcomeCalls = [];
+let experienceCalls = [];
 const aiClientPath = new URL('../src/services/aiClient.ts', import.meta.url).href;
 const evidencePath = new URL('../src/services/evidenceEngine.ts', import.meta.url).href;
 
@@ -13,11 +14,13 @@ mock.module(aiClientPath, {
   defaultExport: {
     diagnose: async (...args) => diagnoseImpl(...args),
     reportOutcome: async (payload) => { outcomeCalls.push(payload); return true; },
+    reportExperience: async (payload) => { experienceCalls.push(payload); return true; },
     suggestProbes: async () => [],
   },
   namedExports: {
     diagnose: async (...args) => diagnoseImpl(...args),
     reportOutcome: async (payload) => { outcomeCalls.push(payload); return true; },
+    reportExperience: async (payload) => { experienceCalls.push(payload); return true; },
     suggestProbes: async () => [],
   },
 });
@@ -48,6 +51,7 @@ const diagnosis = (overrides = {}) => ({
 const reset = (impl = async () => diagnosis()) => {
   diagnoseImpl = impl;
   outcomeCalls = [];
+  experienceCalls = [];
 };
 
 test('investigator maps a Windows DC error to its playbook and evidence commands', () => {
@@ -281,4 +285,29 @@ test('already-installed manual note is terminal, never a fix or port prompt', as
   });
   assert.equal(result.status, 'terminal');
   assert.equal(result.manualPrompt, null);
+});
+
+test('a fix that failed verification is excluded from the next attempt and recorded as a failure', async () => {
+  const calls = [];
+  reset(async (request) => {
+    calls.push(request);
+    const base = { experience: { signature: 'swap is enabled', context: { os: 'linux' } } };
+    return calls.length === 1
+      ? diagnosis(base)
+      : diagnosis({ ...base, matched_id: 'other-fix', remediation_plan: [{ action: 'x', description: 'x', command: 'modprobe br_netfilter' }] });
+  });
+  let verifications = 0;
+  const result = await harness.runRepairLoop({
+    project, vmName: 'vm1', issue: { key: 'swap-enabled', description: 'swap on' },
+    applyFix: async (d) => d.remediation_plan.map((step) => ({ command: step.command, success: true, exitCode: 0 })),
+    verify: async () => { verifications += 1; return { success: verifications > 1 }; },
+  });
+  assert.equal(result.status, 'success');
+  assert.deepEqual(calls[1].excludeIds, ['swap-enabled']);
+  assert.ok(calls[1].failedCommands.includes('swapoff -a'));
+  assert.equal(experienceCalls.length, 2);
+  assert.equal(experienceCalls[0].success, false);
+  assert.deepEqual(experienceCalls[0].commands, ['swapoff -a']);
+  assert.equal(experienceCalls[1].success, true);
+  assert.ok(experienceCalls[1].host, 'host fingerprint is sent so proven fixes count machines');
 });

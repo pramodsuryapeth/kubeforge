@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plus, Play, Search, Trash2, Pencil, ChevronRight, RefreshCw, Radio, CheckCircle2, XCircle } from 'lucide-react';
-import { api, streamAction, streamInstall } from '../api/client.js';
+import { ArrowLeft, Plus, Play, Search, Trash2, Pencil, ChevronRight, RefreshCw, Radio, CheckCircle2, XCircle, ListPlus, ArrowUp, ArrowDown, X as XIcon, Square } from 'lucide-react';
+import { api, streamAction, streamInstall, streamJob } from '../api/client.js';
 import StatusBadge from '../components/StatusBadge.jsx';
 import DynamicForm from '../components/DynamicForm.jsx';
 import AddHosts from '../components/AddHosts.jsx';
@@ -66,6 +66,10 @@ export default function HostsProject({ project, onProject }: HostsProjectProps) 
   const [software, setSoftware] = useState('');
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [runs, setRuns] = useState<Record<string, RunState>>({});
+  // Install plan: several products, run in order on every selected host by one backend job.
+  const [plan, setPlan] = useState<Array<{ software: string; label: string; values: Record<string, unknown> }>>([]);
+  const [planJob, setPlanJob] = useState<{ id: string; status: string; summary?: string } | null>(null);
+  const [continueOnFailure, setContinueOnFailure] = useState(false);
   const [logHost, setLogHost] = useState<LogHost | null>(null); // { host, software }
   const [error, setError] = useState('');
   const [connectionBusy, setConnectionBusy] = useState('');
@@ -110,6 +114,56 @@ export default function HostsProject({ project, onProject }: HostsProjectProps) 
   const selectWhere = (pred: any) => setSelected(new Set(vms.filter(pred).map((v: any) => v.name)));
   function chooseSoftware(id: any) { setSoftware(id); setValues(id ? defaultsFor(catalogById[id], selOs) : {}); }
   useEffect(() => { if (software && selOs && !available.some((s) => s.id === software)) chooseSoftware(''); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [selOs]);
+  // Settings differ per OS, so a plan belongs to one OS.
+  useEffect(() => { setPlan([]); }, [selOs]);
+
+  function addToPlan() {
+    if (!entry) return;
+    setPlan((p) => [...p.filter((x) => x.software !== software), { software, label: entry.label, values }]);
+    chooseSoftware('');
+  }
+  const movePlan = (i: number, d: number) => setPlan((p) => { const n = [...p]; const j = i + d; if (j < 0 || j >= n.length) return p; [n[i], n[j]] = [n[j]!, n[i]!]; return n; });
+
+  const ACTIVE = new Set(['queued', 'preparing', 'running', 'verifying', 'diagnosing', 'fixing']);
+  async function runPlan() {
+    setError('');
+    const hosts = selectedVms.map((v: any) => v.name);
+    let job: any;
+    try {
+      job = await api.createJob(project.id, 'software-batch', { hosts, items: plan.map(({ software: s, values: v }) => ({ software: s, values: v })), continueOnFailure });
+    } catch (err: any) {
+      setError([err.message, ...(err.details || [])].join(' — '));
+      return;
+    }
+    setPlanJob({ id: String(job._id), status: 'running' });
+    setRuns(Object.fromEntries(hosts.flatMap((h: any) => plan.map((p) => [runKey(h, p.software), { lines: [], steps: [], state: 'queued' }]))));
+    setLogHost({ host: hosts[0], software: plan[0]!.software });
+    followPlan(String(job._id));
+  }
+  function followPlan(jobId: string) {
+    const es = streamJob(jobId, {
+      onEvent: (e: any) => {
+        if (e.type === 'item') patchRun(e.host, e.software, (r: any) => ({ ...r, state: e.state, message: e.message, finished: !ACTIVE.has(e.state) }));
+        else if (e.type === 'log' && e.host) patchRun(e.host, e.software, (r: any) => ({ ...r, lines: [...r.lines.slice(-600), e.line] }));
+        else if (e.type === 'error') setError(e.message);
+      },
+      onDone: (job: any) => {
+        streams.current.delete(es as any);
+        const counts = job.result?.counts || {};
+        const summary = Object.entries(counts).map(([k, n]) => `${n} ${String(k).replace(/_/g, ' ')}`).join(' · ');
+        setPlanJob({ id: jobId, status: job.status, summary });
+        setRuns((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.finished ? v : { ...v, finished: true, state: job.status === 'cancelled' ? 'cancelled' : v.state }])));
+        void loadAll();
+      },
+      onError: (m: string) => { setPlanJob((j) => (j ? { ...j, status: 'disconnected', summary: m } : j)); },
+    });
+    streams.current.add(es as any);
+  }
+  async function cancelPlan() { if (planJob) { try { await api.cancelJob(planJob.id); } catch (err: any) { setError(err.message); } } }
+  async function resumePlan() {
+    if (!planJob) return;
+    try { const next: any = await api.resumeJob(planJob.id); if (next?._id) { setPlanJob({ id: String(next._id), status: 'running' }); followPlan(String(next._id)); } } catch (err: any) { setError(err.message); }
+  }
 
   const patchRun = (name: any, sw: any, fn: any) => setRuns((r) => {
     const key = runKey(name, sw);
@@ -149,6 +203,20 @@ export default function HostsProject({ project, onProject }: HostsProjectProps) 
     setRuns((r) => ({ ...r, [runKey(name, sw)]: { lines: [], steps: [], state: 'running' } }));
     setLogHost({ host: name, software: sw });
     await stream(name, sw, action);
+    await loadHost(name);
+  }
+
+  // Replace the installer script held on the VM with the copy shipped by the
+  // current backend. Does not touch settings, ports or installation state.
+  async function syncScript(name: any, sw: any) {
+    setError('');
+    try {
+      const r = await api.syncInstallScript(project.id, name, sw);
+      patchRun(name, sw, (run: any) => ({ ...run, lines: [...(run.lines || []), `» ${r.updated ? 'Replaced' : 'Already current'}: script/${r.script} on ${name}`] }));
+    } catch (err) {
+      setError(err.message || 'Could not update the installer script on this host');
+      return;
+    }
     await loadHost(name);
   }
 
@@ -501,7 +569,16 @@ export default function HostsProject({ project, onProject }: HostsProjectProps) 
 
             {isSoftware && Object.keys(runs).length > 0 && (
               <section className="kf-card p-4">
-                <h2 className="text-sm font-semibold text-mocha-900">Install progress</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-mocha-900">Install progress</h2>
+                  {planJob && (
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-platinum-600">Plan: {planJob.status}{planJob.summary ? ` · ${planJob.summary}` : ''}</span>
+                      {planJob.status === 'running' && <button onClick={cancelPlan} className="kf-btn-ghost px-2 py-1 text-xs"><Square size={11} /> Stop after current step</button>}
+                      {['cancelled', 'resumable', 'succeeded'].includes(planJob.status) && Object.values(runs).some((r) => r.state !== 'completed') && <button onClick={resumePlan} className="kf-btn-ghost px-2 py-1 text-xs"><RefreshCw size={11} /> Resume plan</button>}
+                    </div>
+                  )}
+                </div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {Object.entries(runs).map(([key, r]) => {
                     const sep = key.indexOf('::');
@@ -542,8 +619,31 @@ export default function HostsProject({ project, onProject }: HostsProjectProps) 
                       <div className="mt-4 border-t border-platinum-100 pt-4">
                         <p className="mb-3 text-xs text-platinum-600">{entry.description}</p>
                         <DynamicForm fields={fieldsFor(entry, selOs)} values={values} onChange={setValues} />
-                        <button onClick={installOnSelected} disabled={busy} className="kf-btn-primary mt-5 w-full py-2.5"><Play size={14} /> Install on {selected.size} host{selected.size === 1 ? '' : 's'}</button>
+                        <div className="mt-5 grid gap-2 sm:grid-cols-2">
+                          <button onClick={installOnSelected} disabled={busy} className="kf-btn-primary py-2.5"><Play size={14} /> Install now</button>
+                          <button onClick={addToPlan} disabled={busy} className="kf-btn-ghost py-2.5" title="Add this product with these settings to a plan, then add more"><ListPlus size={14} /> Add to plan</button>
+                        </div>
                         <p className="mt-2 text-xs text-platinum-500">Passwords are encrypted before they leave the server and only decrypted on each host while the script runs.</p>
+                      </div>
+                    )}
+                    {plan.length > 0 && (
+                      <div className="mt-5 rounded-xl border border-lavender-200 bg-lavender-50 p-3">
+                        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-lavender-700">Install plan · {plan.length} product{plan.length === 1 ? '' : 's'}</p>
+                        <p className="mt-1 text-xs text-platinum-600">Runs in this order on each of the {selected.size} selected host{selected.size === 1 ? '' : 's'}. Hosts run in parallel; KubeForge AI repairs failures as usual. It keeps running if you close this page.</p>
+                        <ol className="mt-2 space-y-1.5">
+                          {plan.map((p, i) => (
+                            <li key={p.software} className="flex items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-sm ring-1 ring-platinum-200">
+                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-mocha-100 text-[11px] font-semibold text-mocha-800">{i + 1}</span>
+                              <span className="flex-1 truncate text-mocha-900">{p.label}</span>
+                              <button type="button" onClick={() => movePlan(i, -1)} disabled={i === 0} aria-label={`Move ${p.label} up`} className="rounded p-0.5 text-platinum-500 hover:bg-platinum-100 disabled:opacity-30"><ArrowUp size={13} /></button>
+                              <button type="button" onClick={() => movePlan(i, 1)} disabled={i === plan.length - 1} aria-label={`Move ${p.label} down`} className="rounded p-0.5 text-platinum-500 hover:bg-platinum-100 disabled:opacity-30"><ArrowDown size={13} /></button>
+                              <button type="button" onClick={() => { setSoftware(p.software); setValues(p.values); }} aria-label={`Edit ${p.label}`} className="rounded p-0.5 text-platinum-500 hover:bg-platinum-100"><Pencil size={13} /></button>
+                              <button type="button" onClick={() => setPlan((x) => x.filter((y) => y.software !== p.software))} aria-label={`Remove ${p.label}`} className="rounded p-0.5 text-platinum-500 hover:bg-platinum-100"><XIcon size={13} /></button>
+                            </li>
+                          ))}
+                        </ol>
+                        <label className="mt-2 flex items-start gap-2 text-xs text-platinum-700"><input type="checkbox" checked={continueOnFailure} onChange={(e) => setContinueOnFailure(e.target.checked)} className="mt-0.5" /> Keep going on a host after a product fails (off: later products on that host wait, because they may depend on it)</label>
+                        <button onClick={runPlan} disabled={busy} className="kf-btn-primary mt-3 w-full py-2.5"><Play size={14} /> Run plan on {selected.size} host{selected.size === 1 ? '' : 's'}</button>
                       </div>
                     )}
                   </>
@@ -563,6 +663,7 @@ export default function HostsProject({ project, onProject }: HostsProjectProps) 
           onRetryPorts={(sw: any, ports: any) => retryPorts(drawerVm.name, sw, ports)}
           onTakeoverPort={(sw: any, holders: any) => takeoverPort(drawerVm.name, sw, holders)}
           onAckManual={(sw: any) => acknowledgeManual(drawerVm.name, sw)}
+          onSyncScript={(sw: any) => syncScript(drawerVm.name, sw)}
           onUninstall={(sw: any, label: any, purgeData: any) => uninstallOne(drawerVm.name, sw, { purgeData, label })}
           onReconfigure={(sw: any, v: any) => { setSelected(new Set([drawerVm.name])); setDrawer(null); const os = drawerVm.os || 'linux'; setSoftware(sw); setValues({ ...defaultsFor(catalogById[sw], os), ...(v || {}) }); }}
           onRemove={() => removeHost(drawerVm.name)} />

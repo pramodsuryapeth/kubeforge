@@ -66,7 +66,7 @@ Choose the workflow that matches your goal.
 
 - [ ] You can sign in to the KubeForge workspace.
 - [ ] Every target host has a reachable IP address or DNS name.
-- [ ] Linux hosts allow SSH on port `22` (or your custom port) and the user can run sudo.
+- [ ] Linux hosts allow SSH on port `22` (or your custom port) and the user has **passwordless sudo** (`NOPASSWD`); `sudo -n true` must succeed without a prompt.
 - [ ] Windows hosts allow WinRM HTTPS on port `5986` with a local administrator account.
 - [ ] You have a Vault credential for each OS and account type.
 - [ ] Firewall rules allow the **backend** to reach host SSH/WinRM ports. KubeForge never changes firewall rules.
@@ -289,7 +289,7 @@ A Software project groups hosts that receive installers. Hosts are plain `Host` 
 Workflow:
 
 1. Create the project and add hosts with a Vault credential.
-2. Check Connection. Linux needs sudo to read KubeForge state; Windows needs local admin.
+2. Check Connection. Linux needs passwordless sudo to read KubeForge state; Windows needs local admin.
 3. Tick hosts, choose a product and fill the generated form.
 4. Select **Install on N host(s)** and watch the streamed output.
 5. Open the host drawer's Overview or Details to see ports, accounts and the AI solution when a repair occurred.
@@ -534,7 +534,7 @@ Every image below is supplied from the real KubeForge interface and copied byte-
 | Symptom | Fix |
 | --- | --- |
 | Host unreachable | Check IP, port, credential and network reachability from the backend. |
-| Connected but install data unavailable | Grant sudo or local admin read rights, then re-check. |
+| Connected but install data unavailable | Grant passwordless sudo (Linux) or local admin rights (Windows), then re-check. |
 | Discover disabled | Re-check failed hosts; Kubernetes discovery must succeed. |
 | Start Setup disabled | Run Discover and resolve failed hosts. |
 | Kubernetes setup pauses | Read the exact high-risk command, then approve if you accept it. |

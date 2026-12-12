@@ -87,7 +87,7 @@ The browser only sends decisions. All commands are executed by the backend using
 ### Requirements
 
 - Node.js 18+, Python 3.10+, MongoDB (local or Atlas).
-- Linux hosts: SSH reachable from the backend, with sudo for key-based users.
+- Linux hosts: SSH reachable from the backend, and the user must have passwordless sudo (`NOPASSWD`).
 - Windows hosts: WinRM HTTPS on 5986 and a local administrator account.
 - Network access from the backend to host SSH/WinRM ports. KubeForge does not change firewall rules.
 - Kubespray is downloaded automatically by the Compose `kubespray-init` service; no local checkout is needed. For a local (non-Compose) backend, clone Kubespray yourself and point `KUBESPRAY_PATH` at it.
@@ -257,10 +257,26 @@ Rejected ideas stay rejected even if the same failure is seen again. No model-ge
 frontend/    React UI, API client, in-app docs and screenshots
 backend/     Express APIs, SSH/WinRM engines, installers, repair harness, tests
 ai-service/  FastAPI engine, knowledge base, Python tests
+repairmind/  The same AI engine split out as a pluggable product (packs per app)
 docs/        Hosted documentation and screenshots
 scripts/     Deployment and documentation helpers
 docker-compose.yml
 ```
+
+### Running with RepairMind
+
+`repairmind/` is the AI service separated from KubeForge: one engine with
+knowledge packs (`packs/kubeforge` is KubeForge's). It answers the same API as
+`ai-service/`, so KubeForge needs no code change. To use it instead of
+`ai-service/`:
+
+```bash
+docker compose -f docker-compose.yml -f repairmind/deploy/kubeforge.override.yml up -d --build
+# MongoDB Atlas setup:
+docker compose -f docker-compose.atlas.yml -f repairmind/deploy/kubeforge.override.yml up -d --build
+```
+
+See [repairmind/README.md](repairmind/README.md) for packs, evaluation and tests.
 
 ---
 

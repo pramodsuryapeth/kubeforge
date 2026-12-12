@@ -102,3 +102,19 @@ test('explicitly destructive playbook steps cannot auto-apply', () => {
   }).classification, 'RISKY');
   assert.equal(safety.isHardBlocked({ remediation_plan: plan }), true);
 });
+
+test('verified cases are never keyed by a generic "<Label> installation fix" label', () => {
+  const entries = [{ command: 'apt-get update', success: true, exitCode: 0 }];
+  const generic = harness.buildVerifiedCase(project, 'vm1', {
+    issue: { key: 'install-tomcat', description: 'Apache Tomcat installation fix' },
+    diagnosis: { matched_id: 'inst-apt-cdrom-source', root_cause: 'stale cdrom', risk_level: 'low' },
+    entries,
+  });
+  assert.equal(generic, null);
+  const real = harness.buildVerifiedCase(project, 'vm1', {
+    issue: { key: 'install-tomcat', description: 'Apache Tomcat installation fix', output: 'E: Failed to fetch cdrom://Ubuntu/dists/jammy/Release' },
+    diagnosis: { matched_id: 'inst-apt-cdrom-source', root_cause: 'stale cdrom', risk_level: 'low' },
+    entries,
+  });
+  assert.match(real.signature, /cdrom/);
+});

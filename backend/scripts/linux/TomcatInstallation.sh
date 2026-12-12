@@ -53,6 +53,11 @@ DATA_REQUIRED="$(get tomcat.data_storage_required_bytes)"
 [[ "$DATA_REQUIRED" =~ ^[0-9]+$ ]] || DATA_REQUIRED=0
 ALLOW_REMOTE="$(get tomcat.firewall.allow_remote)"; ALLOW_REMOTE="${ALLOW_REMOTE,,}"
 MANAGER_USER="$(get tomcat.manager.username)"
+# Tomcat ships the Manager app reachable from localhost only. KubeForge users
+# open it from their own machine, so allow other hosts unless explicitly off;
+# the app stays protected by the manager username/password.
+MANAGER_REMOTE="$(get tomcat.manager.allow_remote)"; MANAGER_REMOTE="${MANAGER_REMOTE,,}"
+[[ "$MANAGER_REMOTE" == false ]] || MANAGER_REMOTE=true
 MANAGER_PASSWORD_ENV="$(get tomcat.manager.password_env)"
 MANAGER_PASSWORD="${!MANAGER_PASSWORD_ENV:-}"
 BACKEND_ENDPOINT_ENV="$(get backend.endpoint_env)"
@@ -184,18 +189,64 @@ PYXML
     # Build the XML with an XML library: sed interpolation breaks on passwords
     # containing &, \, # or quotes, and does not XML-escape special characters.
     python3 - "$base_dir/conf/tomcat-users.xml" "$MANAGER_USER" "$MANAGER_PASSWORD" <<'PYXML'
-import sys, xml.etree.ElementTree as ET
+import re, sys, xml.etree.ElementTree as ET
 path, user, password = sys.argv[1], sys.argv[2], sys.argv[3]
+# Tomcat ships tomcat-users.xml in the http://tomcat.apache.org/xml default
+# namespace. ElementTree rewrites that as <ns0:tomcat-users>, a name Tomcat's
+# user database does not recognise: it then loads NO users and every Manager
+# login fails with 401. Keep the default namespace and put users in it.
+ns_match = re.match(r"\{([^}]*)\}", ET.parse(path).getroot().tag)
+ns = ns_match.group(1) if ns_match else ""
+ET.register_namespace("", ns or "http://tomcat.apache.org/xml")
+ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
 tree = ET.parse(path)
 root = tree.getroot()
-if not any(node.get("username") == user for node in root.findall("user")):
-    ET.SubElement(root, "user", {
-        "username": user,
-        "password": password,
-        "roles": "manager-gui,manager-script,manager-status",
-    })
+q = (lambda name: "{%s}%s" % (ns, name)) if ns else (lambda name: name)
+# Repair files written by earlier KubeForge versions (un-namespaced children).
+for node in list(root):
+    if isinstance(node.tag, str) and node.tag in ("user", "role", "group") and ns:
+        node.tag = q(node.tag)
+# Tomcat's guidance: a manager-gui user must not also hold manager-script
+# (CSRF protection only covers the HTML interface).
+roles = "manager-gui,manager-status"
+existing = [node for node in root.findall(q("user")) if node.get("username") == user]
+if existing:
+    # The form is the source of truth: a re-run with a new password must work.
+    for node in existing:
+        node.set("password", password)
+        node.set("roles", roles)
+else:
+    ET.SubElement(root, q("user"), {"username": user, "password": password, "roles": roles})
 tree.write(path, encoding="UTF-8", xml_declaration=True)
 PYXML
+  fi
+
+  # Each instance has its own CATALINA_BASE whose webapps/ starts empty, so
+  # nothing (not even the welcome page or /manager/html) was deployed: every
+  # URL returned 404. Deploy the shipped ROOT and Manager apps from the shared
+  # Tomcat home through context descriptors, without copying them.
+  ctx_dir="$base_dir/conf/Catalina/localhost"
+  mkdir -p "$ctx_dir"
+  if [[ ! -e "$base_dir/webapps/ROOT" && ! -f "$ctx_dir/ROOT.xml" && -d "$SHARED_HOME/webapps/ROOT" ]]; then
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<Context docBase="%s/webapps/ROOT" />\n' "$SHARED_HOME" > "$ctx_dir/ROOT.xml"
+    audit "root_app_$name" success "deployed welcome page"
+  fi
+  if [[ -n "$MANAGER_USER" && -n "$MANAGER_PASSWORD" ]]; then
+    [[ -f "$SHARED_HOME/webapps/manager/META-INF/context.xml" ]] || fail "Tomcat Manager app is missing from $SHARED_HOME/webapps/manager."
+    # Start from the context.xml Tomcat ships for this version, point it at the
+    # shared app and drop the localhost-only valve when remote access is allowed.
+    python3 - "$SHARED_HOME/webapps/manager/META-INF/context.xml" "$ctx_dir/manager.xml" "$SHARED_HOME/webapps/manager" "$MANAGER_REMOTE" <<'PYXML' || fail "Could not configure the Tomcat Manager app for instance $name."
+import sys, xml.etree.ElementTree as ET
+src, dest, doc_base, remote = sys.argv[1:]
+tree = ET.parse(src)
+ctx = tree.getroot()
+ctx.set("docBase", doc_base)
+for valve in list(ctx.findall("Valve")):
+    if valve.get("className", "").endswith("RemoteAddrValve") and remote == "true":
+        ctx.remove(valve)
+tree.write(dest, encoding="UTF-8", xml_declaration=True)
+PYXML
+    audit "manager_app_$name" success "remote=$MANAGER_REMOTE"
   fi
   chown -R tomcat:tomcat "$base_dir" "$SHARED_HOME"
   cat > "/etc/systemd/system/$service" <<EOF
@@ -227,10 +278,37 @@ EOF
     systemctl start "$service"
   fi
   for _ in $(seq 1 45); do
-    if ss -ltn 2>/dev/null | grep -q ":${port}[[:space:]]"; then break; fi
+    if ss -ltn 2>/dev/null | grep ":${port}[[:space:]]" >/dev/null; then break; fi
     sleep 2
   done
-  ss -ltn 2>/dev/null | grep -q ":${port}[[:space:]]" || fail "$service did not listen on port $port."
+  ss -ltn 2>/dev/null | grep ":${port}[[:space:]]" >/dev/null || fail "$service did not listen on port $port."
+  # Listening is not enough: confirm the apps answer, so a broken Manager is
+  # reported here instead of by the user's browser.
+  if command -v curl >/dev/null 2>&1; then
+    code=000
+    for _ in $(seq 1 30); do
+      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:${port}/" || true)"
+      [[ "$code" == 200 ]] && break
+      sleep 2
+    done
+    [[ "$code" == 200 ]] || log WARN "Instance $name welcome page returned HTTP $code on port $port."
+    if [[ -n "$MANAGER_USER" && -n "$MANAGER_PASSWORD" ]]; then
+      # Credentials go through a curl config on stdin, never the command line.
+      esc_user="${MANAGER_USER//\\/\\\\}"; esc_user="${esc_user//\"/\\\"}"
+      esc_pass="${MANAGER_PASSWORD//\\/\\\\}"; esc_pass="${esc_pass//\"/\\\"}"
+      for _ in $(seq 1 30); do
+        code="$(printf 'user = "%s:%s"\n' "$esc_user" "$esc_pass" | curl -s -K - -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:${port}/manager/html" || true)"
+        [[ "$code" == 200 || "$code" == 401 || "$code" == 403 ]] && break
+        sleep 2
+      done
+      case "$code" in
+        200) log PASS "Manager app answers on http://<vm-ip>:${port}/manager/html" ;;
+        401) fail "Tomcat Manager rejected the configured username/password on port $port." ;;
+        403) fail "Tomcat Manager on port $port denied access (HTTP 403): check the RemoteAddrValve in $ctx_dir/manager.xml and the manager-gui role." ;;
+        *) fail "Tomcat Manager is not available on port $port (HTTP $code); it was not deployed." ;;
+      esac
+    fi
+  fi
   audit "instance_$name" success "service=$service port=$port base=$base_dir"
   log PASS "Instance $name is running on port $port."
 done < <(python3 -c 'import json,sys;[print(json.dumps(x)) for x in json.loads(sys.argv[1])]' "$instances")
@@ -259,8 +337,8 @@ if [[ "$ALLOW_REMOTE" == "true" ]]; then
   while IFS= read -r port; do
     if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
       if ! firewall-cmd --query-port="${port}/tcp" >/dev/null 2>&1; then firewall-cmd --permanent --add-port="${port}/tcp" && firewall-cmd --reload; fi
-    elif command -v ufw >/dev/null 2>&1 && ufw status | grep -q 'Status: active'; then
-      if ! ufw status | grep -qE "^${port}/tcp[[:space:]]+ALLOW"; then ufw allow "${port}/tcp"; fi
+    elif command -v ufw >/dev/null 2>&1 && ufw status | grep 'Status: active' >/dev/null; then
+      if ! ufw status | grep -E "^${port}/tcp[[:space:]]+ALLOW" >/dev/null; then ufw allow "${port}/tcp"; fi
     else
       log INFO "No active supported firewall detected; no rule added."
     fi

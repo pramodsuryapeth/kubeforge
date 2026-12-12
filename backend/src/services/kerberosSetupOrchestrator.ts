@@ -252,7 +252,9 @@ async function approveAndResume(project: any, emit: (event: any) => unknown = ()
   };
   await harness.recordOutcome(pending, verified, {
     verifiedCase: verified ? harness.buildVerifiedCase(project, vm.name, approvedFix) : null,
-  });
+    entries,
+    humanApproved: true,
+  }, project && project.tenantId);
   if (verified) {
     harness.rememberVerifiedFix(project, vm.name, approvedFix);
   }

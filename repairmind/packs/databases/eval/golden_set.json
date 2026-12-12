@@ -1,0 +1,215 @@
+{
+ "version": "1",
+ "description": "Golden set for the databases example pack.",
+ "cases": [
+  {
+   "id": "pg-port",
+   "failure": "PostgreSQL 16 failed to start",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "LOG: could not bind IPv4 address \"127.0.0.1\": Address already in use\nHINT: Is another postmaster already running on port 5432?",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "postgresql",
+    "stage": "start"
+   },
+   "expected_id": "pg-port-in-use",
+   "expect_auto_apply": false,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "pg-hba",
+   "failure": "connection refused for app user",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "FATAL: no pg_hba.conf entry for host \"10.0.0.7\", user \"app\", database \"orders\", SSL off",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "postgresql",
+    "stage": "connect"
+   },
+   "expected_id": "pg-hba-no-entry",
+   "expect_auto_apply": false,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "pg-perms",
+   "failure": "cluster will not start after restore",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "FATAL: data directory \"/var/lib/postgresql/16/main\" has invalid permissions\nDETAIL: Permissions should be u=rwx (0700) or u=rwx,g=rx (0750).",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "postgresql",
+    "stage": "start"
+   },
+   "expected_id": "pg-datadir-permissions",
+   "expect_auto_apply": false,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "mysql-sock",
+   "failure": "mysql client error",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "ERROR 2002 (HY000): Can't connect to local MySQL server through socket '/var/run/mysqld/mysqld.sock' (2)",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "mysql",
+    "stage": "connect"
+   },
+   "expected_id": "mysql-socket-missing",
+   "expect_auto_apply": false,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "mysql-disk",
+   "failure": "mysqld crashed",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "[ERROR] InnoDB: Write to file ./ib_logfile0 failed at offset 0. OS error 28: No space left on device",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "mysql",
+    "stage": "runtime"
+   },
+   "expected_id": "mysql-innodb-no-space",
+   "expect_auto_apply": false,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "mariadb-libaio",
+   "failure": "mariadbd will not start",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "/usr/sbin/mariadbd: error while loading shared libraries: libaio.so.1: cannot open shared object file: No such file or directory",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "mysql",
+    "stage": "install"
+   },
+   "expected_id": "mariadb-libaio-missing",
+   "expect_auto_apply": true,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "redis-overcommit",
+   "failure": "redis bgsave failing",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "WARNING overcommit_memory is set to 0! Background save may fail under low memory condition.\nCan't save in background: fork: Cannot allocate memory",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "redis",
+    "stage": "runtime"
+   },
+   "expected_id": "redis-overcommit-warning",
+   "expect_auto_apply": true,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "redis-protected",
+   "failure": "app cannot reach redis",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "-DENIED Redis is running in protected mode because protected mode is enabled and no password is set",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "redis",
+    "stage": "connect"
+   },
+   "expected_id": "redis-protected-mode",
+   "expect_auto_apply": false,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "mongo-lock",
+   "failure": "mongod exits at boot",
+   "evidence": [
+    {
+     "command": "journalctl -n 50",
+     "stdout": "",
+     "stderr": "exception in initAndListen: DBPathInUse: Unable to lock the lock file: /var/lib/mongodb/mongod.lock (Resource temporarily unavailable). Another mongod instance is already running on the /var/lib/mongodb directory",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "mongodb",
+    "stage": "start"
+   },
+   "expected_id": "mongod-lock-file",
+   "expect_auto_apply": false,
+   "expect_manual_fallback": false,
+   "expect_abstain": false
+  },
+  {
+   "id": "unknown-oracle",
+   "failure": "ORA-12541: TNS:no listener",
+   "evidence": [
+    {
+     "command": "lsnrctl status",
+     "stdout": "",
+     "stderr": "TNS-12541: TNS:no listener",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "engine": "oracle"
+   },
+   "expected_id": null,
+   "expect_auto_apply": false,
+   "expect_manual_fallback": true,
+   "expect_abstain": true
+  }
+ ]
+}

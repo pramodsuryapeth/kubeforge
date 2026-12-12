@@ -9,6 +9,7 @@ import hostStatus from '../install/hostStatus.ts';
 import { requireRole } from '../middleware/auth.ts';
 import { acquireProjectLock, releaseProjectLock } from '../services/jobQueue.ts';
 import crypto from 'crypto';
+import hostnames from '../services/hostnameIdentity.ts';
 const { findOwned, verifyProjectTenant } = mod_25;
 const { checkConnectionForProject } = mod_26;
 const { runDiscoveryForProject } = mod_27;
@@ -211,6 +212,42 @@ router.get('/:id/setup/start/stream', streamAction(async (project: any, emit: an
 router.get('/:id/setup/approve/stream', streamAction(async (project: any, emit: any) => {
   if (project.type === 'kerberos') await kerberosOrchestrator.approveAndResume(project, emit);
   else await orchestrator.approveAndResume(project, emit);
+  await project.save();
+}));
+
+// GET /:id/hostnames — duplicate/invalid hostnames found by discovery, with suggested names
+router.get('/:id/hostnames', async (req: any, res: any, next: any) => {
+  try {
+    const project = await findProjectOr404(req, res);
+    if (!project) return undefined;
+    return res.json(hostnames.hostnameReport(project));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// POST /:id/hostnames { names: { vmName: hostname } } — apply the hostnames the user chose
+router.post('/:id/hostnames', async (req: any, res: any, next: any) => {
+  let project: any;
+  let token: string | null = null;
+  try {
+    project = await findProjectOr404(req, res);
+    if (!project) return undefined;
+    token = await acquireProjectLock(String(project.id || project._id), `hostnames:${crypto.randomUUID()}`);
+    if (!token) return res.status(409).json({ error: 'Project already has a queued or running job' });
+    const outcome = await hostnames.applyHostnames(project, (req.body && req.body.names) || {});
+    await project.save();
+    return res.json({ ...outcome, project });
+  } catch (err) {
+    return next(err);
+  } finally {
+    if (project && token) await releaseProjectLock(String(project.id || project._id), token).catch(() => {});
+  }
+});
+
+// GET /:id/health/check/stream — re-check a running cluster; failures that persist go to the AI repair loop
+router.get('/:id/health/check/stream', streamAction(async (project: any, emit: any) => {
+  await orchestrator.checkHealth(project, emit);
   await project.save();
 }));
 

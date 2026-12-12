@@ -138,3 +138,14 @@ forwarded. See `.env.example`.
   tenant scoping, legacy body compatibility and secret rejection.
 - `backend/test/ai-engine.test.cts`, `dynamic-ai.test.cts`,
   `dynamic-knowledge.test.cts` — backend AI integration behaviour.
+
+## 10. Writing knowledge entries
+
+Entries live in `ai-service/kb/v1/*.json` (one file per area, e.g. `monitoring.json` for Prometheus, Grafana and Redis) and are validated at load time by `app/kb_loader.py`.
+
+- **Keywords are error signatures.** Copy the exact text the script or service prints (`promtool rejected the generated configuration`), not a description of it. Matching is case-insensitive substring matching.
+- **Placeholders for values that change.** A keyword may contain `<n>` (digits), `<port>`, `<ip>`, `<path>` and `<word>` (`[a-z0-9_.@-]+`). Example: `lock db directory: open <path>: permission denied`. Keywords without a placeholder stay literal.
+- **Tag the software.** Set `software` to the catalog id (`prometheus`, `grafana`, `redis`, ...). Software-tagged entries are only offered for that product, and win a near-tie (within 0.02) against a generic entry.
+- **Use rare words in titles, causes and descriptions.** Ranking weights every word by how rare it is across the whole knowledge base, and this text counts too, not only keywords. Common words such as "install", "download" or "gateway" shift the ranking of unrelated entries. Run `npm run test:ai` (golden + challenge sets) after every change.
+- **Evidence.** List read-only `evidence_commands` that show the cause (usually the service journal). An auto-apply needs the matched signature to appear in host evidence, not only in the failure text.
+- **Pair with an investigator playbook** in `backend/src/services/failureInvestigator.ts` when the installer's last line does not name the cause, so the right log is collected.

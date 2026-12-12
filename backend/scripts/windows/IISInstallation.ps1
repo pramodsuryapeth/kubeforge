@@ -118,7 +118,7 @@ function Save-Status {
 function Send-BackendSummary {
     param([string]$Status)
     if ([string]::IsNullOrWhiteSpace($BackendStatusEndpoint)) {
-        Write-Log "BackendStatusEndpoint not supplied; summary remains local." "WARN"
+        Write-Log "No backend endpoint given; result kept on this VM only." "INFO"
         return
     }
     try {

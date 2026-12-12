@@ -9,6 +9,10 @@ const VMSchema = new mongoose.Schema({
   role: { type: String, enum: ['Control Plane', 'Worker', 'Host', 'DC'], default: 'Host' },
   port: { type: Number, default: 22 },
   os: { type: String, enum: ['linux', 'windows'], default: 'linux' },
+  // Optional private/internal address for cloud VMs (AWS, Azure) reached over a
+  // public IP. Node-to-node traffic uses it; KubeForge still connects to `ip`.
+  // Left empty, discovery fills the private address in automatically.
+  privateIp: { type: String, default: '' },
   // Windows VMs are driven over WinRM (port = WinRM port, 5986 for HTTPS / 5985 for HTTP)
   winrmHttps: { type: Boolean, default: true },
   // Secure default. Set false explicitly only for self-signed labs; prefer
@@ -71,6 +75,14 @@ const ProjectSchema = new mongoose.Schema(
     hostStatus: { type: mongoose.Schema.Types.Mixed, default: {} },
     discovery: { type: mongoose.Schema.Types.Mixed, default: {} },
     desiredState: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Provisioning resume point: steps already completed for this exact cluster plan (see provisioningAdapters).
+    provisionCheckpoint: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Plan fingerprint of the provisioned cluster; a re-run with the same plan resumes at validation.
+    provisionedSignature: { type: String, default: null },
+    // Last cluster health check (setup validation, "Re-check now" or the background monitor).
+    healthCheckedAt: { type: String, default: null },
+    // Background health monitor for this cluster (on by default once Ready).
+    healthMonitor: { type: Boolean, default: true },
     issues: { type: [mongoose.Schema.Types.Mixed], default: [] },
 
     // Every command actually executed against a VM (remediation or provisioning),

@@ -64,6 +64,9 @@ export default function EditProject({ project, onSave, onClose }: any) {
               <label><span className="kf-label">Provisioning method</span>
                 <select value={form.provisioningMethod} onChange={(e) => setForm({ ...form, provisioningMethod: e.target.value })} className="kf-input">
                   {PROVISIONING_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                  {project.provisioningMethod && !PROVISIONING_METHODS.includes(project.provisioningMethod) && (
+                    <option value={project.provisioningMethod}>{project.provisioningMethod} (retired)</option>
+                  )}
                 </select></label>
               <label><span className="kf-label">CNI plugin</span>
                 <select value={form.cni} onChange={(e) => setForm({ ...form, cni: e.target.value })} className="kf-input">

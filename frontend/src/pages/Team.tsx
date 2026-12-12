@@ -178,7 +178,7 @@ export default function Team() {
   if (!user) return null;
 
   return (
-    <div className="space-y-6">
+    <div className="w-full space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-platinum-900">Team</h1>

@@ -8,6 +8,21 @@
  */
 const CATALOG = [
   {
+    // Repository configuration is the root cause of many apt failures that
+    // look like a stale index. Read the configured sources before suggesting a
+    // refresh, so a dead cdrom/mirror entry is fixed instead of retried.
+    // Scoped to apt hosts: dnf/yum failures fall through to package-health.
+    // First because the 'apt' tag is specific and must outrank generic
+    // install/service probes.
+    id: 'package-sources',
+    tags: ['apt'],
+    commands: [
+      'grep -RInE "^[[:space:]]*(deb|deb-src)[[:space:]]|URIs:|cdrom:|file:/*/cdrom" /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | head -40 || true',
+      'cat /etc/apt/sources.list 2>/dev/null || true',
+      'cat /etc/apt/sources.list.d/*.sources 2>/dev/null | head -80 || true',
+    ],
+  },
+  {
     id: 'cluster-pods',
     tags: ['kubernetes', 'cni', 'validation'],
     commands: [
@@ -32,6 +47,31 @@ const CATALOG = [
       'systemctl --failed --no-pager 2>/dev/null || true',
       'systemctl is-active kubelet containerd rke2-server rke2-agent 2>/dev/null || true',
       'journalctl -u kubelet -u rke2-server -u rke2-agent -n 80 --no-pager 2>/dev/null || true',
+    ],
+  },
+  {
+    // kubeadm hosts: package source, runtime config and kubelet state, read before any fix.
+    id: 'kubeadm-node',
+    tags: ['kubeadm'],
+    commands: [
+      'apt-cache policy kubelet kubeadm kubectl 2>&1 | head -20 || true',
+      'cat /etc/apt/sources.list.d/kubernetes.list 2>/dev/null || echo "no kubernetes apt repository configured"',
+      'containerd config dump 2>/dev/null | grep -n SystemdCgroup || echo "containerd config: SystemdCgroup not set"',
+      'ls -la /etc/kubernetes /etc/kubernetes/manifests 2>&1 | head -30 || true',
+      'journalctl -u kubelet -n 60 --no-pager 2>/dev/null || true',
+    ],
+  },
+  {
+    // Kubespray targets: what Ansible needs on every node.
+    id: 'kubespray-node',
+    tags: ['kubespray'],
+    commands: [
+      'command -v python3 && python3 --version 2>&1 || echo "python3 missing"',
+      'sudo -n true 2>&1 && echo "passwordless sudo: yes" || echo "passwordless sudo: no"',
+      'hostnamectl --static 2>&1; timedatectl 2>&1 | head -6',
+      'getent hosts dl.k8s.io github.com registry.k8s.io 2>&1 || true',
+      'ufw status 2>&1 || firewall-cmd --state 2>&1 || true',
+      'df -h / /var 2>&1 | head -5',
     ],
   },
   {
@@ -107,11 +147,14 @@ interface EvidenceLike {
 const TAGS: Array<[string, RegExp]> = [
   ['cni', /cni|calico|cilium|flannel|weave|canal|pod ?cidr|ipam|kube-proxy/i],
   ['kubernetes', /kube|rke2|kubeadm|kubespray|cluster|node|pod|etcd/i],
+  ['kubeadm', /kubeadm|kubelet|pkgs\.k8s\.io|unable to locate package kube/i],
+  ['kubespray', /kubespray|ansible|playbook|fatal: \[/i],
   ['validation', /validation|not ready|crashloop|unhealthy/i],
   ['network', /port|connection|refused|timed out|firewall|unreachable|bind/i],
   ['dns', /dns|resolve|nslookup|could not resolve/i],
   ['service', /service|systemd|systemctl|inactive|daemon/i],
   ['package', /apt|dpkg|dnf|yum|rpm|package|repository/i],
+  ['apt', /\bapt\b|\bdpkg\b|cdrom|deb cdrom|file:\/{1,3}cdrom/i],
   ['download', /download|artifact|checksum|archive|curl|invoke-webrequest/i],
   ['disk', /disk|space|storage|headroom/i],
   ['time', /clock|time|tls|certificate|x509/i],

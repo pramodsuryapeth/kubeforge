@@ -1,4 +1,8 @@
 import os
+import shlex
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -38,7 +42,9 @@ class DiagnoseTests(unittest.TestCase):
         self.assertGreaterEqual(result["confidence"], MIN_AUTO_CONFIDENCE)
         self.assertEqual(result["risk_level"], "low")
         self.assertTrue(any("exact issue-key" in s for s in result["signals"]))
-        self.assertTrue(any(s["action"] == "disable_swap" for s in result["remediation_plan"]))
+        self.assertTrue(any(s["action"] == "swapoff_device" for s in result["remediation_plan"]))
+        # swap is fixed by investigate -> targeted fix: the probe finds the real device first
+        self.assertTrue(any(p["id"] == "active_swap" for p in result["investigate"]))
 
     def test_os_filter_never_suggests_a_linux_fix_on_windows(self):
         result = diagnose(
@@ -166,6 +172,236 @@ class DiagnoseTests(unittest.TestCase):
             0.25,
         )
 
+    def test_stale_cdrom_source_is_fixed_at_the_repository_not_the_index(self):
+        """Regression: an apt `deb cdrom:` entry used to be diagnosed as clock
+        skew because both failures mention a Release file. The fix must disable
+        the dead repository (after a backup) instead of refreshing the index or
+        touching the clock, neither of which can make it mount."""
+        failure = (
+            "apt-get update failed: File not found - /cdrom/dists/jammy/Release "
+            "(2: No such file or directory)"
+        )
+        evidence = [
+            {"command": "apt-get update", "stdout": "", "stderr": failure, "exit_code": 100},
+            {
+                "command": "grep -RInE '^[[:space:]]*deb[[:space:]]+cdrom:' /etc/apt/sources.list",
+                "stdout": "/etc/apt/sources.list:1:deb cdrom:[Ubuntu 22.04.4 LTS _Jammy Jellyfish_ - Release amd64]/ jammy main restricted",
+                "stderr": "",
+                "exit_code": 0,
+            },
+        ]
+        result = diagnose(
+            failure,
+            evidence,
+            os="linux",
+            context={"stage": "install", "software": "containerd"},
+            suggested_issue_key="inst-apt-cdrom-source",
+        )
+        self.assertEqual(result["matched_id"], "inst-apt-cdrom-source")
+        self.assertNotEqual(result["matched_id"], "inst-release-not-valid-yet")
+        self.assertIn("deb cdrom:", result["root_cause"])
+        self.assertGreaterEqual(result["confidence"], MIN_AUTO_CONFIDENCE)
+
+        # Investigate -> targeted fix -> verify: the plan is a procedure that
+        # first locates the dead source on THIS VM, in either format.
+        self.assertEqual(
+            {probe["id"] for probe in result["investigate"]}, {"cdrom_list_entries", "cdrom_deb822_uris"})
+        plan = result["remediation_plan"]
+        actions = [step["action"] for step in plan]
+        self.assertIn("backup_source_file", actions)
+        self.assertLess(actions.index("backup_source_file"), actions.index("disable_cdrom_line"))
+        self.assertIn("disable_cdrom_stanza", actions)
+        self.assertEqual(actions[-1], "refresh_package_index")
+        self.assertTrue(any("/var/backups/kubeforge/apt" in (step["command"] or "") for step in plan))
+        self.assertTrue(result["verify"])
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("sed") and shutil.which("awk"),
+                         "requires a POSIX shell toolchain")
+    def test_cdrom_patch_command_rewrites_list_and_deb822_sources(self):
+        """Regression for the second failure on the same VM: `deb cdrom:` was
+        commented, then apt still fetched `file:/cdrom` from a deb822
+        `.sources` stanza. The patch must rewrite both formats and restore
+        them from backup."""
+        with tempfile.TemporaryDirectory(prefix="kubeforge-apt-") as root:
+            apt = os.path.join(root, "etc", "apt")
+            os.makedirs(os.path.join(apt, "sources.list.d"))
+            backups = os.path.join(root, "backups")
+            sources_list = os.path.join(apt, "sources.list")
+            deb822 = os.path.join(apt, "sources.list.d", "ubuntu.sources")
+            with open(sources_list, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "deb cdrom:[Ubuntu 22.04 _Jammy_]/ jammy main restricted\n"
+                    "deb http://archive.ubuntu.com/ubuntu/ jammy main restricted\n"
+                )
+            with open(deb822, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\n"
+                    "Suites: jammy\nComponents: main\n\n"
+                    "Types: deb\nURIs: file:/cdrom\n"
+                    "Suites: jammy\nComponents: main\n"
+                )
+
+            failure = (
+                "E: The repository 'file:/cdrom jammy Release' no longer has a "
+                "Release file.\nFile not found - /cdrom/dists/jammy/Release "
+                "(2: No such file or directory)"
+            )
+            result = diagnose(
+                failure,
+                [{"command": "apt-get update", "stdout": "", "stderr": failure, "exit_code": 100}],
+                os="linux",
+                context={"stage": "install"},
+                suggested_issue_key="inst-apt-cdrom-source",
+            )
+            sim = lambda cmd: (cmd or "").replace("/var/backups/kubeforge/apt", backups) \
+                .replace("/etc/apt", apt).replace("DEBIAN_FRONTEND=noninteractive apt-get update", "true")  # noqa: E731
+            sh = lambda cmd: subprocess.run(["bash", "-c", sim(cmd)], capture_output=True, text=True)  # noqa: E731
+
+            # 1. investigate: locate the dead source in each format
+            facts = {}
+            for probe in result["investigate"]:
+                out = sh(probe["command"]).stdout.replace(apt, "/etc/apt")
+                facts[probe["id"]] = [
+                    (m.group(1), int(m.group(2)))
+                    for m in (re.match(r"^([^:]+):(\d+):", line) for line in out.splitlines()) if m
+                ]
+            self.assertEqual(facts["cdrom_list_entries"], [("/etc/apt/sources.list", 1)])
+            self.assertEqual(facts["cdrom_deb822_uris"], [("/etc/apt/sources.list.d/ubuntu.sources", 7)])
+
+            # 2. targeted fix: render each step for what was found (as targetedFix.ts does)
+            stamp = "20261210120000"
+            for step in result["remediation_plan"]:
+                source = step.get("for_each") or step.get("for_each_file")
+                targets = sorted(facts.get(source, []), key=lambda t: -t[1]) if source else [(None, None)]
+                for path, line in targets:
+                    command = step["command"].replace("{{stamp}}", stamp)
+                    if path:
+                        command = command.replace("{{file}}", shlex.quote(path)) \
+                            .replace("{{basename}}", shlex.quote(os.path.basename(path))) \
+                            .replace("{{line}}", str(line))
+                    self.assertEqual(sh(command).returncode, 0, command)
+
+            with open(sources_list, encoding="utf-8") as fh:
+                patched_list = fh.read()
+            self.assertIn("# disabled by KubeForge (stale cdrom source): deb cdrom:", patched_list)
+            self.assertIn("\ndeb http://archive.ubuntu.com/ubuntu/", patched_list)
+            with open(deb822, encoding="utf-8") as fh:
+                patched_deb822 = fh.read()
+            # deb822: the stanza is disabled, not left without URIs.
+            self.assertIn("Enabled: no\n# disabled by KubeForge (stale cdrom source): URIs: file:/cdrom", patched_deb822)
+            self.assertIn("URIs: http://archive.ubuntu.com/ubuntu/", patched_deb822)
+            self.assertTrue(any(name.startswith("sources.list.") for name in os.listdir(backups)))
+
+            # 3. verify: the success criteria hold
+            for check in result["verify"]:
+                out = sh(check["command"]).stdout.strip()
+                ok = not out if check["expect"] == "no_output" else bool(out)
+                self.assertTrue(ok, check["description"])
+
+            # rollback restores the original deb822 file from its backup
+            stanza = next(s for s in result["remediation_plan"] if s["action"] == "disable_cdrom_stanza")
+            rollback = stanza["rollback"].replace("{{stamp}}", stamp) \
+                .replace("{{file}}", shlex.quote("/etc/apt/sources.list.d/ubuntu.sources")) \
+                .replace("{{basename}}", "ubuntu.sources")
+            self.assertEqual(sh(rollback).returncode, 0)
+            with open(deb822, encoding="utf-8") as fh:
+                self.assertNotIn("Enabled: no", fh.read())
+
+    def test_sigpipe_exit_141_is_not_diagnosed_as_a_download_blip(self):
+        """Regression: PostgreSQL's `apt-cache policy | awk '{print $2;exit}'`
+        died with exit 141 under pipefail and the AI chose the curl/get.rke2.io
+        transient-download playbook (only because the description said
+        "install script"), proposing `sleep 3`."""
+        error = (
+            "2026-12-09T04:00:35Z [ERROR] Command failed: candidate=\"$(apt-cache policy "
+            "\"$package\" | awk '/Candidate:/ {print $2;exit}')\" (exit 141)"
+        )
+        failure = f"PostgreSQL install script failed with exit code 141: {error}"
+        evidence = [
+            {"command": "bash PostgreSQLInstallation.sh", "stdout": "", "stderr": error, "exit_code": 141},
+            {
+                "command": "bash -c 'set -o pipefail; yes | head -n1 >/dev/null; echo pipefail_sigpipe_rc=$?'",
+                "stdout": "pipefail_sigpipe_rc=141",
+                "stderr": "",
+                "exit_code": 0,
+            },
+        ]
+        for suggested in ("inst-script-sigpipe-exit-141", None):
+            with self.subTest(suggested_issue_key=suggested):
+                result = diagnose(
+                    failure,
+                    evidence,
+                    os="linux",
+                    context={"stage": "install", "software": "postgresql"},
+                    suggested_issue_key=suggested,
+                )
+                self.assertEqual(result["matched_id"], "inst-script-sigpipe-exit-141")
+                self.assertNotEqual(result["matched_id"], "install-script-download-transient-failure")
+                self.assertIn("SIGPIPE", result["root_cause"])
+                self.assertEqual(result["remediation_plan"][0]["action"], "rerun_with_sigpipe_safe_script")
+        self.assertGreaterEqual(result["confidence"], MIN_AUTO_CONFIDENCE)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("awk"), "requires bash and awk")
+    def test_postgresql_candidate_lookup_survives_pipefail(self):
+        """The patched candidate lookup must read the whole pipe, so a producer
+        writing more after the Candidate line is never killed by SIGPIPE."""
+        script_path = os.path.join(
+            os.path.dirname(__file__), "..", "..", "backend", "scripts", "linux", "PostgreSQLInstallation.sh"
+        )
+        with open(script_path, encoding="utf-8") as fh:
+            line = next(l.strip() for l in fh if l.strip().startswith('candidate="$(apt-cache policy'))
+        self.assertNotRegex(line, r"\bexit\b|\bhead\b|grep -m")
+        awk_program = line.split("| awk ", 1)[1].rsplit(")\"", 1)[0]
+        # A producer that keeps writing well past the pipe buffer after the
+        # Candidate line: an early-exit reader gets this killed with SIGPIPE.
+        script = (
+            "set -Eeuo pipefail; "
+            "produce(){ printf '  Installed: (none)\\n  Candidate: 16.6-1.pgdg22.04+1\\n'; "
+            "for i in $(seq 1 20000); do echo \"     500 http://apt.postgresql.org jammy-pgdg/main $i\"; done; }; "
+            f"candidate=\"$(produce | awk {awk_program})\"; echo \"$candidate\""
+        )
+        out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.strip(), "16.6-1.pgdg22.04+1")
+        old = script.replace(f"awk {awk_program}", "awk '/Candidate:/ {print $2;exit}'")
+        self.assertEqual(subprocess.run(["bash", "-c", old], capture_output=True).returncode, 141)
+
+    def test_tomcat_manager_401_is_not_an_apt_cdrom_problem(self):
+        error = "[ERROR] Tomcat Manager rejected the configured username/password on port 8081."
+        result = diagnose(
+            f"Apache Tomcat install script failed with exit code 1: {error}",
+            [{"command": "bash TomcatInstallation.sh", "stdout": "", "stderr": error, "exit_code": 1}],
+            os="linux",
+            context={"stage": "install", "software": "tomcat"},
+            suggested_issue_key="inst-tomcat-manager-access",
+        )
+        self.assertEqual(result["matched_id"], "inst-tomcat-manager-access")
+        self.assertNotEqual(result["matched_id"], "inst-apt-cdrom-source")
+        self.assertEqual(result["remediation_plan"][0]["action"], "rerun_tomcat_installer")
+
+    def test_generic_case_signatures_are_neither_learned_nor_retrieved(self):
+        from app import cases
+        original_path, original_enabled = cases._STORE_PATH, cases._ENABLED
+        self.addCleanup(lambda: setattr(cases, "_STORE_PATH", original_path) or setattr(cases, "_ENABLED", original_enabled))
+        with tempfile.TemporaryDirectory() as tmp:
+            cases.reset_for_tests(os.path.join(tmp, "cases.json"))
+            generic = {
+                "signature": "Apache Tomcat installation fix", "failure": "Apache Tomcat installation fix",
+                "root_cause": "stale cdrom", "kb_id": "inst-apt-cdrom-source",
+                "context": {"os": "linux", "software": "tomcat", "stage": "install:tomcat"},
+                "commands": ["apt-get update"],
+            }
+            self.assertIsNone(cases.record_case(generic, success=True))
+            # A generic case already on disk (written by an older version) is ignored.
+            import json as _json
+            with open(os.path.join(tmp, "cases.json"), "w", encoding="utf-8") as fh:
+                _json.dump([{**generic, "id": "old", "success": 3, "failures": 0, "verified": True}], fh)
+            found = cases.retrieve_cases("Apache Tomcat install script failed: Tomcat Manager rejected the configured username/password",
+                                         {"os": "linux", "software": "tomcat", "stage": "install:tomcat"})
+            self.assertEqual(found, [])
+            real = {**generic, "signature": "E: Failed to fetch cdrom://Ubuntu/dists/jammy/Release"}
+            self.assertIsNotNone(cases.record_case(real, success=True))
+
     def test_investigator_signature_selects_a_windows_kerberos_playbook(self):
         result = diagnose(
             "Domain controller script failed",
@@ -257,23 +493,22 @@ class DiagnoseTests(unittest.TestCase):
             "root_cause": "swap and forwarding are both misconfigured",
             "explanation": "both playbooks are needed",
             "steps": [
-                {"source_id": "swap-enabled", "step_index": 0},
-                {"source_id": "sysctl-ip-forward", "step_index": 0},
+                {"source_id": "missing-br-netfilter", "step_index": 0},
+                {"source_id": "missing-overlay-module", "step_index": 0},
             ],
             "confidence": 0.95,
             "manual_review": False,
         }
         with patch("app.diagnose.local_model.plan", return_value=plan):
             result = diagnose(
-                "swap enabled and net.ipv4.ip_forward is 0",
-                [{"command": "sysctl net.ipv4.ip_forward", "stdout": "net.ipv4.ip_forward = 0", "stderr": "", "exit_code": 0}],
-                issue_key="swap-enabled",
+                "br_netfilter and overlay kernel modules are not loaded",
+                [{"command": "lsmod", "stdout": "Module Size Used by", "stderr": "", "exit_code": 0}],
+                issue_key="missing-br-netfilter",
             )
         self.assertEqual(result["planner"], "local-model")
         commands = [step["command"] for step in result["remediation_plan"]]
-        self.assertEqual(commands[0], "swapoff -a")
-        self.assertTrue(commands[1].startswith("bash -c 'echo net.ipv4.ip_forward=1"))
-        self.assertEqual(result["matched_ids"][:2], ["swap-enabled", "sysctl-ip-forward"])
+        self.assertEqual(commands[:2], ["modprobe br_netfilter", "modprobe overlay"])
+        self.assertEqual(result["matched_ids"][:2], ["missing-br-netfilter", "missing-overlay-module"])
 
     def test_local_model_cannot_invent_a_source_or_command(self):
         plan = {
@@ -285,12 +520,12 @@ class DiagnoseTests(unittest.TestCase):
         }
         with patch("app.diagnose.local_model.plan", return_value=plan):
             result = diagnose(
-                "Swap enabled — check failed",
-                [{"command": "free -h", "stdout": "Swap: 1 0 1", "stderr": "", "exit_code": 0}],
-                issue_key="swap-enabled",
+                "br_netfilter module not loaded — check failed",
+                [{"command": "lsmod", "stdout": "Module Size Used by", "stderr": "", "exit_code": 0}],
+                issue_key="missing-br-netfilter",
             )
         self.assertEqual(result["planner"], "retrieval")
-        self.assertEqual(result["remediation_plan"][0]["command"], "swapoff -a")
+        self.assertEqual(result["remediation_plan"][0]["command"], "modprobe br_netfilter")
 
     def test_local_model_never_lowers_risk_or_breaks_confidence_ceiling(self):
         evidence = [{
@@ -317,9 +552,9 @@ class DiagnoseTests(unittest.TestCase):
         plan = {"manual_review": True, "steps": [], "confidence": 0.9}
         with patch("app.diagnose.local_model.plan", return_value=plan):
             result = diagnose(
-                "Swap enabled — check failed",
-                [{"command": "free -h", "stdout": "Swap: 1 0 1", "stderr": "", "exit_code": 0}],
-                issue_key="swap-enabled",
+                "br_netfilter module not loaded — check failed",
+                [{"command": "lsmod", "stdout": "Module Size Used by", "stderr": "", "exit_code": 0}],
+                issue_key="missing-br-netfilter",
             )
         self.assertEqual(result["planner"], "local-model")
         self.assertEqual(result["remediation_plan"][0]["action"], "manual_review")

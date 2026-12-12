@@ -3,7 +3,7 @@ import mod_43 from './kubernetesAdapters.ts';
 import __catalog from '../install/catalog.ts';
 const { normalize: catalogNormalize } = __catalog;
 const { randomUUID } = mod_42;
-const { PROVISIONING_METHODS, CNI_OPTIONS, validateDistribution } = mod_43;
+const { PROVISIONING_METHODS, SELECTABLE_PROVISIONING_METHODS, CNI_OPTIONS, validateDistribution } = mod_43;
 
 const VALID_PROVISIONING_METHODS = PROVISIONING_METHODS;
 const VALID_CNI = CNI_OPTIONS;
@@ -55,8 +55,14 @@ function validateRoles(vms: any) {
   return errors;
 }
 
-function validateProjectConfig(payload: any) {
+function validateProjectConfig(payload: any, { existingMethod = null }: { existingMethod?: string | null } = {}) {
   const errors: string[] = [];
+  // A retired method is kept only by projects that already use it.
+  if (payload.provisioningMethod && PROVISIONING_METHODS.includes(payload.provisioningMethod)
+    && !SELECTABLE_PROVISIONING_METHODS.includes(payload.provisioningMethod)
+    && payload.provisioningMethod !== existingMethod) {
+    errors.push(`${payload.provisioningMethod} is no longer offered; choose ${SELECTABLE_PROVISIONING_METHODS.join(' or ')}`);
+  }
   if (!payload.name || !payload.name.trim()) errors.push('Project name is required');
   if (!payload.kubernetesVersion) errors.push('Kubernetes version is required');
   errors.push(...validateDistribution(payload));
@@ -104,6 +110,8 @@ function buildProject(payload: any) {
     vms: payload.vms.map((vm: any) => ({
       name: vm.name,
       ip: vm.ip,
+      // Optional cloud private address (AWS/Azure); empty = discovered automatically.
+      privateIp: String(vm.privateIp || '').trim().match(/^\d{1,3}(\.\d{1,3}){3}$/) ? String(vm.privateIp).trim() : '',
       credentialRef: vm.credentialRef,
       username: vm.username || 'cloudhedge',
       role: vm.role,

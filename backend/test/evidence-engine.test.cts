@@ -34,6 +34,7 @@ stub('src/services/cryptoVault.ts', {
 });
 
 const evidence = require('../src/services/evidenceEngine.ts');
+const { selectProbes } = require('../src/services/evidenceCatalog.ts');
 
 const project = (overrides = {}) => ({
   vms: [{ name: 'web-01', ip: '10.0.0.10', os: 'linux', credentialRef: 'linux-cred' }],
@@ -90,6 +91,27 @@ test('Windows evidence uses WinRM, normalises stderr, and reports transport fail
   winState.error = new Error('WinRM refused');
   const failed = await evidence.collectDynamicEvidence({ project: winProject, vmName: 'win-01', commands: ['Get-Service rke2'] });
   assert.match(failed[0].stderr, /WinRM refused/); assert.equal(failed[0].exit_code, 1);
+});
+
+test('apt failures probe repository sources before generic install health', () => {
+  const probes = selectProbes({
+    investigation: {
+      key: 'inst-apt-cdrom-source',
+      label: 'Stale apt cdrom repository source',
+      signatures: ['/cdrom/dists/jammy/Release (2: No such file or directory)'],
+    },
+    issue: {},
+    context: { stage: 'install' },
+    evidence: [],
+    limit: 2,
+  });
+  assert(probes[0].includes('/etc/apt/sources.list'), JSON.stringify(probes));
+  assert(!probes.some((command) => command.includes('systemctl --failed')), 'apt source probe must outrank generic systemd health');
+
+  const rpm = selectProbes({
+    investigation: { key: 'inst-rpm-metadata' }, issue: {}, context: { stage: 'install' }, evidence: [], limit: 2,
+  });
+  assert(!rpm.some((command) => command.includes('/etc/apt')), JSON.stringify(rpm));
 });
 
 test('collectEvidence combines check, extra probes, desired-state commands once, and falls back safely', async () => {

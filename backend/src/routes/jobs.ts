@@ -9,6 +9,7 @@ import { checkConnectionForProject } from '../services/connectionEngine.ts';
 import { runDiscoveryForProject } from '../services/discoveryEngine.ts';
 import { runKerberosDiscoveryForProject } from '../services/kerberosDiscoveryEngine.ts';
 import Project from '../models/Project.ts';
+import softwareBatch from '../services/softwareBatch.ts';
 
 const router = express.Router();
 const TERMINAL = ['succeeded', 'cancelled', 'resumable'];
@@ -39,6 +40,7 @@ async function runJobType(job: any, emit: (e: any) => Promise<void>) {
       if (project.type === 'kerberos') await kerberosOrchestrator.approveAndResume(project, async (e: any) => { await emit(e); });
       else await orchestrator.approveAndResume(project, async (e: any) => { await emit(e); });
       await project.save(); return { ok: true };
+    case 'software-batch': return softwareBatch.runPlan(project, job.payload || {}, emit, job.checkpoint || {});
     case 'rollback': await orchestrator.rollback(project, async (e: any) => { await emit(e); }); await project.save(); return { ok: true };
     default: throw new Error(`Unknown job type: ${job.type}`);
   }
@@ -52,7 +54,14 @@ router.post('/', requireRole(['operator', 'approver', 'admin']), async (req, res
     const project = await findOwned(projectId, req.user.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
     if (typeof verifyProjectTenant === 'function' && !(await verifyProjectTenant(req, project))) return res.status(404).json({ error: 'Project not found' });
-    const job = await enqueueJob({ owner: req.user.id, projectId, type, payload: req.body?.payload || {} });
+    if (type === 'software-batch') {
+      // Reject a bad plan now (unknown host, product not available for a host's OS,
+      // invalid settings) instead of failing inside the background job.
+      const { errors } = softwareBatch.validatePlan(project, req.body?.payload || {});
+      if (errors.length) return res.status(400).json({ error: 'Install plan failed validation', details: errors });
+    }
+    const payload = type === 'software-batch' ? softwareBatch.sealPayload(String(project.id || project._id), req.body?.payload || {}) : (req.body?.payload || {});
+    const job = await enqueueJob({ owner: req.user.id, projectId, type, payload });
     if (!job) throw new Error('Could not enqueue the job');
     void runJob(String(job._id), runJobType).catch(() => {});
     return res.status(202).json(job);
@@ -104,6 +113,18 @@ router.post('/:id/resume', requireRole(['operator', 'approver', 'admin']), async
   try {
     const job = await Job.findOne({ _id: req.params.id, owner: req.user.id });
     if (!job) return res.status(404).json({ error: 'Job not found' });
+    if (job.type === 'software-batch') {
+      // An install plan finishes as "succeeded" even when some items failed or wait
+      // for a person. Resuming it re-runs only the unfinished items (the checkpoint
+      // lists the completed ones) as a new background job.
+      const result: any = job.result || {};
+      const resumable = ['cancelled', 'resumable'].includes(String(job.status)) || (job.status === 'succeeded' && result.ok === false);
+      if (!resumable) return res.status(409).json({ error: 'This plan has nothing left to resume' });
+      const next = await enqueueJob({ owner: req.user.id, projectId: String(job.project), type: job.type, payload: job.payload, resumeOf: String(job._id), checkpoint: job.checkpoint || {} });
+      if (!next) throw new Error('Could not enqueue the job');
+      void runJob(String(next._id), runJobType).catch(() => {});
+      return res.status(202).json(next);
+    }
     return res.status(202).json(await resumeJob(req.params.id, req.user.id, runJobType));
   } catch (err: any) { return err?.status ? res.status(err.status).json({ error: err.message }) : next(err); }
 });

@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 CONFIG_PATH="${CONFIG_PATH:-/opt/kubeforge/postgresql/config/worker-config.json}"
+# Optional: report the result to a backend URL. Without it the result stays in the local status file.
 BACKEND_STATUS_ENDPOINT="${BACKEND_STATUS_ENDPOINT:-}"
 API_TOKEN="${API_TOKEN:-}"
 ROOT="/opt/kubeforge/postgresql"
@@ -73,11 +74,15 @@ need_cmd(){ command -v "$1" >/dev/null 2>&1 || { log "Required command missing: 
 is_root(){ [[ "$(id -u)" -eq 0 ]]; }
 sudo_run(){ if is_root; then "$@"; else sudo "$@"; fi; }
 find_pg_bin(){
-  local major="$1" bin=""
+  local major="$1"
+  # The server needs initdb + pg_ctl; a client-only psql (e.g. /usr/bin/psql)
+  # must never be mistaken for a server installation.
   for p in "/usr/lib/postgresql/$major/bin" "/usr/pgsql-$major/bin" "/usr/local/pgsql/bin"; do
-    [[ -x "$p/psql" ]] && { echo "$p"; return; }
+    [[ -x "$p/initdb" && -x "$p/pg_ctl" && -x "$p/psql" ]] && { echo "$p"; return; }
   done
-  command -v psql >/dev/null 2>&1 && { dirname "$(command -v psql)"; return; }
+  if command -v initdb >/dev/null 2>&1 && command -v pg_ctl >/dev/null 2>&1 && command -v psql >/dev/null 2>&1; then
+    dirname "$(command -v initdb)"; return
+  fi
   return 1
 }
 get_free_bytes(){ df -PB1 "$1" | awk 'NR==2 {print $4}'; }
@@ -93,23 +98,35 @@ ensure_symlink(){
 detect_distro(){
   [[ -r /etc/os-release ]] || return 1
   . /etc/os-release
-  printf '%s|%s|%s' "${ID:-}" "${VERSION_CODENAME:-}" "${VERSION_ID:-}"
+  # The trailing newline matters: `read` returns 1 on EOF even after filling the
+  # variables, which aborts the whole script under `set -e`.
+  printf '%s|%s|%s\n' "${ID:-}" "${VERSION_CODENAME:-}" "${VERSION_ID:-}"
 }
 install_postgres(){
   local major="$1" distro codename version package
-  IFS='|' read -r distro codename version < <(detect_distro)
+  IFS='|' read -r distro codename version < <(detect_distro) || { echo "Could not detect the OS from /etc/os-release." >&2; return 1; }
   if command -v apt-get >/dev/null 2>&1; then
-    [[ "$distro" == ubuntu ]] || { echo "APT install branch supports Ubuntu only; detected $distro" >&2; return 1; }
-    case "$codename" in jammy|noble|resolute) ;; *) echo "Unsupported Ubuntu codename for PGDG: $codename" >&2; return 1;; esac
+    [[ "$distro" == ubuntu || "$distro" == debian ]] || { echo "APT install branch supports Ubuntu and Debian only; detected $distro" >&2; return 1; }
+    export DEBIAN_FRONTEND=noninteractive
+    case "$distro:$codename" in
+      ubuntu:jammy|ubuntu:noble|ubuntu:resolute|debian:bullseye|debian:bookworm|debian:trixie) ;;
+      *) echo "Unsupported $distro codename for PGDG: $codename" >&2; return 1;;
+    esac
     sudo_run apt-get update
     sudo_run apt-get install -y postgresql-common ca-certificates
     local setup="/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh"
     [[ -x "$setup" ]] || { echo "PGDG setup script missing: $setup" >&2; return 1; }
-    sudo_run "$setup"
+    # The PGDG helper is interactive ("Press Enter to continue") and runs under
+    # `set -e`. The runner supplies /dev/null on stdin, so its `read` fails and
+    # the helper aborts with exit 1. Feed it the newline it waits for.
+    printf '\n' | sudo_run "$setup" || { ERROR_MESSAGE="PGDG repository setup failed (the helper prompts for confirmation and stdin is not a terminal). Check /etc/apt/sources.list.d/pgdg.list, then re-run."; return 1; }
     sudo_run apt-get update
     package="postgresql-$major"
     local candidate
-    candidate="$(apt-cache policy "$package" | awk '/Candidate:/ {print $2;exit}')"
+    # Read apt-cache's whole output. `awk '... {print; exit}'` closes the pipe
+    # early, apt-cache then dies of SIGPIPE, and under `set -o pipefail` the
+    # assignment fails with exit 141 even though the candidate was found.
+    candidate="$(apt-cache policy "$package" 2>/dev/null | awk '/Candidate:/ && c == "" {c = $2} END {print c}')"
     [[ -n "$candidate" && "$candidate" != "(none)" ]] || { echo "Package $package unavailable for $codename" >&2; return 1; }
     sudo_run apt-get install -y "$package"
   elif command -v dnf >/dev/null 2>&1; then
@@ -117,7 +134,7 @@ install_postgres(){
   elif command -v yum >/dev/null 2>&1; then
     sudo_run yum install -y "postgresql${major}-server" "postgresql${major}"
   else
-    echo "Supported package managers: apt-get (Ubuntu), dnf, yum." >&2; return 1
+    echo "Supported package managers: apt-get (Ubuntu, Debian), dnf, yum." >&2; return 1
   fi
 }
 write_systemd_unit(){
@@ -169,8 +186,8 @@ PY
 }
 callback(){
   local state="$1"
-  [[ -n "$BACKEND_STATUS_ENDPOINT" ]] || { log "Backend endpoint not supplied; summary kept locally." WARN; return; }
-  need_cmd curl || return
+  [[ -n "$BACKEND_STATUS_ENDPOINT" ]] || return 0
+  command -v curl >/dev/null 2>&1 || { log "curl missing; backend summary skipped." WARN; return 0; }
   local payload
   payload="$(python3 - "$state" "$STARTED_AT" "$ERROR_MESSAGE" "${COMPLETED[*]}" "${SKIPPED[*]}" "${FAILED[*]}" <<'PY'
 import json,sys,datetime,socket
@@ -178,8 +195,7 @@ s,start,err,done,skip,failed=sys.argv[1:]
 print(json.dumps({"software":"PostgreSQL","status":s,"host_name":socket.gethostname(),"started_at_utc":start,"completed_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"completed_steps":done.split() if done else [],"skipped_steps":skip.split() if skip else [],"failed_steps":failed.split() if failed else [],"error":err or None}))
 PY
 )"
-  if [[ -n "$API_TOKEN" ]]; then curl -fsS -X POST "$BACKEND_STATUS_ENDPOINT" -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" -d "$payload" >/dev/null
-  else curl -fsS -X POST "$BACKEND_STATUS_ENDPOINT" -H "Content-Type: application/json" -d "$payload" >/dev/null; fi
+  curl -fsS --max-time 20 -X POST "$BACKEND_STATUS_ENDPOINT" ${API_TOKEN:+-H "Authorization: Bearer $API_TOKEN"} -H "Content-Type: application/json" -d "$payload" >/dev/null || return 1
   audit backend_callback "POST completion summary" COMPLETED
 }
 
@@ -241,17 +257,22 @@ PY
   local unique_count; unique_count="$(printf '%s\n' "${ports[@]}"|sort -u|wc -l)"
   [[ "$unique_count" -eq "$count" ]] || { echo "Multiple instances require unique ports. Omitted ports use default $default_port; specify distinct ports to avoid collision." >&2; return 1; }
 
-  local psql_bin=""
-  if command -v psql >/dev/null 2>&1; then psql_bin="$(command -v psql)"; fi
-  if [[ -z "$psql_bin" ]]; then
+  local server_bin=""
+  for p in "/usr/lib/postgresql/$major/bin" "/usr/pgsql-$major/bin" "/usr/local/pgsql/bin"; do
+    if [[ -x "$p/initdb" && -x "$p/pg_ctl" && -x "$p/psql" ]]; then server_bin="$p"; break; fi
+  done
+  if [[ -z "$server_bin" ]]; then
     [[ "$storage" =~ ^[0-9]+$ && "$storage" -gt 0 ]] || { echo "postgresql.storage_required_bytes must be supplied by Backend." >&2; return 1; }
     local system_free required
     system_free="$(get_free_bytes /)"; required=$((storage + storage/5))
     [[ "$system_free" -ge "$required" ]] || { echo "Insufficient free space. Required with 20% headroom=$required bytes; available=$system_free bytes." >&2; return 1; }
-    result storage_precheck COMPLETED "required=$storage; with_headroom=$required; free=$system_free"
+    result storage_precheck COMPLETED "required=$storage; free=$system_free"
     install_postgres "$major"
   else
-    result storage_precheck SKIPPED "PostgreSQL client already installed; package installation space check not required."
+    # Deliberately avoid the phrase "already installed": a client-only psql used
+    # to make this branch fire and the AI then told users to keep a server that
+    # did not exist.
+    result storage_precheck SKIPPED "PostgreSQL $major server binaries present at $server_bin; package installation not required."
   fi
   local bin; bin="$(find_pg_bin "$major")" || { echo "Could not locate PostgreSQL binaries for major $major." >&2; return 1; }
   [[ -x "$bin/initdb" && -x "$bin/pg_ctl" && -x "$bin/psql" ]] || { echo "initdb/pg_ctl/psql missing from $bin." >&2; return 1; }
@@ -272,7 +293,7 @@ PY
         data_free="$(get_free_bytes "$(dirname "$data")")"
         local data_required=$((data_need + data_need/5))
         [[ "$data_free" -ge "$data_required" ]] || { echo "Insufficient space for instance data directory $data. Required with 20% headroom=$data_required; available=$data_free." >&2; return 1; }
-        result "data_storage_precheck_$name" COMPLETED "path=$data; required=$data_need; with_headroom=$data_required; free=$data_free"
+        result "data_storage_precheck_$name" COMPLETED "path=$data; required=$data_need; free=$data_free"
       fi
       run_step "initdb_$name" "initdb -D $data" sudo_run runuser -u postgres -- "$bin/initdb" -D "$data" -U postgres --encoding=UTF8
     else
@@ -319,8 +340,8 @@ PY
       if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
         if firewall-cmd --query-port="$port/tcp" >/dev/null 2>&1; then result "firewall_$name" SKIPPED "Firewalld rule already exists."
         else sudo_run firewall-cmd --permanent --add-port="$port/tcp"; sudo_run firewall-cmd --reload; result "firewall_$name" COMPLETED "Opened TCP $port in active firewalld."; fi
-      elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null|grep -q '^Status: active'; then
-        if ufw status | grep -Eq "^${port}/tcp"; then result "firewall_$name" SKIPPED "UFW rule already exists."
+      elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null|grep '^Status: active' >/dev/null; then
+        if ufw status | grep -E "^${port}/tcp" >/dev/null; then result "firewall_$name" SKIPPED "UFW rule already exists."
         else sudo_run ufw allow "$port/tcp"; result "firewall_$name" COMPLETED "Opened TCP $port in active UFW."; fi
       else
         result "firewall_$name" SKIPPED "No active supported firewall detected; no rule added."
@@ -333,7 +354,7 @@ PY
 }
 
 STATE="FAILED"
-trap 'rc=$?; if [[ $rc -ne 0 ]]; then ERROR_MESSAGE="${ERROR_MESSAGE:-Command failed at line $LINENO (exit $rc)}"; log "$ERROR_MESSAGE" ERROR; audit workflow "PostgreSQL setup workflow" FAILED "" "$ERROR_MESSAGE"; fi; save_status "$STATE"; callback "$STATE" || log "Backend callback failed." WARN; exit $rc' EXIT
+trap 'rc=$?; if [[ $rc -ne 0 ]]; then ERROR_MESSAGE="${ERROR_MESSAGE:-Command failed: ${BASH_COMMAND} (exit $rc)}"; log "$ERROR_MESSAGE" ERROR; audit workflow "PostgreSQL setup workflow" FAILED "" "$ERROR_MESSAGE"; fi; save_status "$STATE"; callback "$STATE" || log "Backend callback failed; local status retained." WARN; exit $rc' EXIT
 # Call main outside a conditional: when a function is used as an `if` test,
 # bash disables errexit for its entire dynamic scope and failing commands
 # inside it would be silently ignored.

@@ -98,7 +98,7 @@ fi
 # Java precheck/install. Existing compatible Java is retained.
 if command -v java >/dev/null 2>&1; then
   java_bin="$(readlink -f "$(command -v java)")"
-  java_ver="$(java -version 2>&1 | awk -F'"' '/version/ {print $2; exit}')"
+  java_ver="$(java -version 2>&1 | awk -F'"' '/version/ && !d {print $2; d=1}')"
   java_found="${java_ver%%.*}"
   [[ "$java_found" == 1 ]] && java_found="$(echo "$java_ver" | cut -d. -f2)"
 else java_found=0; fi
@@ -111,7 +111,7 @@ if ! [[ "$java_found" =~ ^[0-9]+$ ]] || (( java_found < JAVA_MAJOR )); then
   esac
   command -v java >/dev/null || fail "Java install did not provide java in PATH."
   java_bin="$(readlink -f "$(command -v java)")"
-  java_ver="$(java -version 2>&1 | awk -F'"' '/version/ {print $2; exit}')"
+  java_ver="$(java -version 2>&1 | awk -F'"' '/version/ && !d {print $2; d=1}')"
   java_found="${java_ver%%.*}"; [[ "$java_found" == 1 ]] && java_found="$(echo "$java_ver" | cut -d. -f2)"
   [[ "$java_found" =~ ^[0-9]+$ ]] && (( java_found >= JAVA_MAJOR )) || fail "Java version validation failed."
   audit java installed "Java $java_found"
@@ -131,7 +131,7 @@ else
   trap 'rm -rf -- "$work"' EXIT
   curl --fail --location --show-error --retry 3 --connect-timeout 15 -o "$work/$ARCHIVE" "$DOWNLOAD_URL" || fail "WildFly download failed."
   [[ -s "$work/$ARCHIVE" ]] || fail "Downloaded archive is empty."
-  expected="$(curl -fsSL --connect-timeout 10 --max-time 20 "${DOWNLOAD_URL}.sha256" 2>/dev/null | awk '{print $1;exit}' || true)"
+  expected="$(curl -fsSL --connect-timeout 10 --max-time 20 "${DOWNLOAD_URL}.sha256" 2>/dev/null | awk '!d {print $1; d=1}' || true)"
   actual="$(sha256sum "$work/$ARCHIVE" | awk '{print $1}')"
   if [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]]; then
     [[ "${actual,,}" == "${expected,,}" ]] || fail "WildFly SHA256 mismatch."
@@ -183,6 +183,23 @@ if [[ -n "$LINK_SOURCE" || -n "$LINK_DEST" ]]; then
   fi
 fi
 
+# A previous run or a manual start can leave the same WildFly instance listening
+# on its configured port. Confirm the listener belongs to this installation
+# before treating the port as a foreign conflict; otherwise a re-run would fail
+# even though the requested service is already up.
+port_owned_by_this_instance() {
+  local port="$1" base="$2" pid args
+  pid="$(ss -ltnp 2>/dev/null | awk -v p=":${port}" '$4 ~ (p "$") && !d { print; d=1 }' | grep -oE 'pid=[0-9]+' | sed -n 1p | cut -d= -f2)"
+  [[ -n "$pid" ]] || return 1
+  args="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+  # Require the exact server base dir this instance uses. A WildFly installed
+  # under $FINAL_HOME but started on some other base/default is not this
+  # instance and must stay a reported port conflict.
+  grep -qxF -- "-Djboss.server.base.dir=$base" <<<"$args" || return 1
+  grep -qi 'java' <<<"$args" || return 1
+  return 0
+}
+
 # Configure each instance with isolated JBOSS_BASE and port offset; per-instance service.
 while IFS= read -r item; do
   name="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["name"])' "$item")"
@@ -192,8 +209,17 @@ while IFS= read -r item; do
   [[ -n "$base" ]] || base="$INSTALL_BASE/wildfly-instances/$name"
   svc="wildfly-${name}.service"
   [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "Invalid instance name: $name"
-  if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"; then
-    if ! systemctl is-active --quiet "$svc"; then fail "HTTP port $port is already in use by another process."; fi
+  already_running=no
+  if ss -ltn 2>/dev/null | awk '{print $4}' | grep -E "[:.]${port}$" >/dev/null; then
+    if systemctl is-active --quiet "$svc"; then
+      already_running=yes
+    elif port_owned_by_this_instance "$port" "$base"; then
+      log INFO "WildFly instance $name is already listening on $port; reusing the running process."
+      audit "instance_$name" skipped already_running
+      already_running=yes
+    else
+      fail "HTTP port $port is already in use by another process."
+    fi
   fi
   if [[ ! -d "$base/standalone/configuration" ]]; then
     mkdir -p "$base"
@@ -247,10 +273,21 @@ WantedBy=multi-user.target
 UNIT
   systemctl daemon-reload
   systemctl enable "$svc"
-  if systemctl is-active --quiet "$svc"; then systemctl restart "$svc"; else systemctl start "$svc"; fi
+  wait_service=yes
+  if [[ "$already_running" == yes ]]; then
+    if systemctl is-active --quiet "$svc"; then
+      systemctl restart "$svc"
+    else
+      # The listener was started outside this unit (manual start or a previous
+      # unit). Do not kill it: the requested instance is already serving.
+      wait_service=no
+      log INFO "Instance $name will keep its existing process on port $port."
+    fi
+  elif systemctl is-active --quiet "$svc"; then systemctl restart "$svc"; else systemctl start "$svc"; fi
   ready=no
   for _ in $(seq 1 60); do
-    if systemctl is-active --quiet "$svc" && ss -ltn 2>/dev/null | grep -Eq ":${port}[[:space:]]"; then ready=yes; break; fi
+    if [[ "$wait_service" == yes ]] && ! systemctl is-active --quiet "$svc"; then sleep 2; continue; fi
+    if ss -ltn 2>/dev/null | grep -E ":${port}[[:space:]]" >/dev/null; then ready=yes; break; fi
     sleep 2
   done
   [[ "$ready" == yes ]] || { journalctl -u "$svc" -n 60 --no-pager || true; fail "Instance $name failed to become ready on port $port."; }
@@ -263,8 +300,8 @@ if [[ "$REMOTE" == true ]]; then
   while IFS= read -r port; do
     if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld; then
       firewall-cmd --query-port="${port}/tcp" >/dev/null 2>&1 || { firewall-cmd --permanent --add-port="${port}/tcp"; firewall-cmd --reload; }
-    elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
-      ufw status | grep -qE "^${port}/tcp[[:space:]]+ALLOW" || ufw allow "${port}/tcp"
+    elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep '^Status: active' >/dev/null; then
+      ufw status | grep -E "^${port}/tcp[[:space:]]+ALLOW" >/dev/null || ufw allow "${port}/tcp"
     else
       log INFO "No active supported firewall found; skipping firewall rule."
     fi

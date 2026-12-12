@@ -133,6 +133,21 @@ router.post('/projects/:id/vms/:vm/installations/:software', wrap(async (project
   res.status(201).json(meta);
 }));
 
+// Push the backend's current script (and generated runner) to a prepared VM
+// without changing settings, ports or installation state. Used after a
+// KubeForge update so the host stops holding an older installer copy.
+router.post('/projects/:id/vms/:vm/installations/:software/sync-script', wrap(async (project: any, req: any, res: any) => {
+  if (!softwareAllowed(project, req.params.software)) { res.status(400).json({ error: softwareError(project, req.params.software).message }); return undefined; }
+  const result = await installer.syncScript(project, req.params.vm, req.params.software);
+  const details = await freshDetails(project, req.params.vm, req.params.software);
+  await hostStatus.update(project, req.params.vm, req.params.software, {
+    meta: { scriptSha256: result.scriptSha256, scriptOutdated: false },
+    details,
+  });
+  await project.save();
+  return res.json(result);
+}));
+
 // The install failed on a port conflict and KubeForge asked the user for a new
 // port. Patch only those values on the VM; the caller then starts the normal run.
 router.post('/projects/:id/vms/:vm/installations/:software/retry-port', wrap(async (project: any, req: any, res: any) => {

@@ -47,6 +47,26 @@ assert(installed.evidenceCommands.some((c) => /Get-Command/.test(c)), JSON.strin
 assert(!installed.evidenceCommands.some((c) => /Get-NetTCPConnection/.test(c)), 'existing install must not be probed as a port conflict');
 console.log('ok: already-installed stop keeps its own playbook and evidence');
 
+// A benign "already exists; reusing it" line must not mask a real port failure.
+// WildFly logs this when its home directory was reused from a previous run; the
+// script then fails because the port is held. The root cause is the port, not
+// "software already installed".
+const wildfly = investigate({
+  key: 'install-WildFlyInstallation.sh',
+  description: 'WildFly install script failed with exit code 1: [ERROR] HTTP port 8081 is already in use by another process.',
+  output: [
+    '[INFO] WildFly 35.0.1.Final already exists; reusing it.',
+    '[ERROR] HTTP port 8081 is already in use by another process.',
+  ].join('\n'),
+  root: '/opt/kubeforge/wildfly',
+  task: 'KubeForge-wildfly',
+  software: 'wildfly',
+  os: 'linux',
+});
+assert.strictEqual(wildfly.key, 'inst-port-in-use', JSON.stringify(wildfly));
+assert(wildfly.evidenceCommands.some((c) => /ss -ltnp/.test(c)), JSON.stringify(wildfly.evidenceCommands));
+console.log('ok: benign already-exists log does not hide a port conflict');
+
 // Preflight issues carry the canonical key as `key` (not `issueKey`). A trusted
 // check must keep that key and use its playbook evidence instead of falling
 // back to generic probes.
@@ -60,3 +80,69 @@ const preflight = investigate({
 assert.strictEqual(preflight.key, 'swap-enabled', JSON.stringify(preflight));
 assert(preflight.evidenceCommands.some((c) => /swapon --show/.test(c)), JSON.stringify(preflight.evidenceCommands));
 console.log('ok: trusted preflight key works with the key field used by generateDiff');
+
+// A VM installed from an ISO keeps a `deb cdrom:` source after the media is
+// detached. The visible "Release file" text must not be diagnosed as clock
+// skew: the investigator has to read the configured apt sources so the dead
+// repository entry — the root cause — is found before any refresh is tried.
+const cdrom = investigate({
+  description: 'apt-get update failed: File not found - /cdrom/dists/jammy/Release (2: No such file or directory)',
+  output: "E: Failed to fetch cdrom://Ubuntu/dists/jammy/Release File not found - /cdrom/dists/jammy/Release (2: No such file or directory)\nE: The repository 'cdrom://Ubuntu jammy Release' does not have a Release file.",
+  os: 'linux',
+  software: 'containerd',
+});
+assert.strictEqual(cdrom.key, 'inst-apt-cdrom-source', JSON.stringify(cdrom));
+assert(cdrom.evidenceCommands.some((c) => /cdrom:|file:.*cdrom/.test(c)), JSON.stringify(cdrom.evidenceCommands));
+assert(cdrom.evidenceCommands.some((c) => /sources\.list/.test(c)), JSON.stringify(cdrom.evidenceCommands));
+console.log('ok: stale cdrom source is investigated from sources.list, not treated as clock skew');
+
+// Ubuntu also reports the same root cause as "repository 'cdrom://...' does
+// not have a Release file" without printing the /cdrom/dists/ path.
+const cdromRepository = investigate({
+  description: "E: The repository 'cdrom://Ubuntu 22.04.4 LTS _Jammy Jellyfish_ - Release amd64 (20240220) jammy Release' does not have a Release file.",
+  os: 'linux',
+});
+assert.strictEqual(cdromRepository.key, 'inst-apt-cdrom-source', JSON.stringify(cdromRepository));
+console.log('ok: cdrom:// repository errors map to the same root cause');
+
+// apt also prints the mounted ISO as file:/cdrom, and 24.04-style hosts keep
+// the same dead source as a deb822 `URIs: file:/cdrom` stanza.
+const fileCdrom = investigate({
+  description: "E: The repository 'file:/cdrom jammy Release' no longer has a Release file.",
+  os: 'linux',
+});
+assert.strictEqual(fileCdrom.key, 'inst-apt-cdrom-source', JSON.stringify(fileCdrom));
+console.log('ok: file:/cdrom repository errors map to the same root cause');
+
+// Tightening the cdrom match must not steal the genuine clock-skew case.
+const clockSkew = investigate({ description: 'Release file is not valid yet (invalid for another 3h)', os: 'linux' });
+assert.notStrictEqual(clockSkew.key, 'inst-apt-cdrom-source', JSON.stringify(clockSkew));
+console.log('ok: clock-skew release errors still map to the time playbook');
+
+// Exit 141 is SIGPIPE from an early-exit pipeline under `set -o pipefail`.
+// The failing line mentions apt-cache, but the root cause is the script, so it
+// must not be investigated as an apt/download problem.
+const sigpipeLine = `2026-12-09T04:00:35Z [ERROR] Command failed: candidate="$(apt-cache policy "$package" | awk '/Candidate:/ {print $2;exit}')" (exit 141)`;
+const sigpipe = investigate({
+  key: 'install-PostgreSQLInstallation.sh',
+  description: `PostgreSQL install script failed with exit code 141: ${sigpipeLine}`,
+  output: sigpipeLine,
+  software: 'postgresql',
+  os: 'linux',
+});
+assert.strictEqual(sigpipe.key, 'inst-script-sigpipe-exit-141', JSON.stringify(sigpipe));
+assert(sigpipe.evidenceCommands.some((c) => /pipefail/.test(c)), JSON.stringify(sigpipe.evidenceCommands));
+console.log('ok: exit 141 under pipefail is investigated as SIGPIPE, not a download failure');
+
+// A Tomcat Manager login failure is an instance configuration problem, not an
+// apt/cdrom one (a generic learned case used to steer it to the cdrom fix).
+const tomcatManager = investigate({
+  key: 'install-TomcatInstallation.sh',
+  description: 'Apache Tomcat install script failed with exit code 1: [ERROR] Tomcat Manager rejected the configured username/password on port 8081.',
+  output: '[2026-12-09T05:03:58+00:00] [ERROR] Tomcat Manager rejected the configured username/password on port 8081.',
+  software: 'tomcat',
+  os: 'linux',
+});
+assert.strictEqual(tomcatManager.key, 'inst-tomcat-manager-access', JSON.stringify(tomcatManager));
+assert(!tomcatManager.evidenceCommands.some((c) => /sources\.list/.test(c)), 'must not probe apt sources');
+console.log('ok: Tomcat Manager 401 is investigated as a Tomcat configuration problem');
