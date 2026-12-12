@@ -71,6 +71,70 @@ function portErrors(list: any, portKey: any, min: any, label: any) {
   return errs;
 }
 
+// ---- Prometheus / Grafana helpers (shared by the Linux and Windows entries)
+const RETENTION_RE = /^\d{1,5}(h|d|w|y)$/;
+const INTERVAL_RE = /^\d{1,4}(s|m)$/;
+const TARGET_RE = /^([A-Za-z0-9._-]{1,253}|\[[0-9A-Fa-f:]{2,45}\]):(\d{1,5})$/;
+const JOB_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const PROM_URL_RE = /^https?:\/\/[A-Za-z0-9._[\]:-]+(\/[A-Za-z0-9._~/-]*)?$/;
+
+/**
+ * Scrape targets from the textarea: "host:port" lines go to job "nodes";
+ * "job = host:port, host:port" lines name their own job. Lines for the same job merge.
+ */
+function parseTargets(text: any) {
+  const jobs = new Map<string, string[]>();
+  const errors: string[] = [];
+  String(text || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).forEach((line, n) => {
+    const eq = line.indexOf('=');
+    const job = eq >= 0 ? line.slice(0, eq).trim() : 'nodes';
+    const list = (eq >= 0 ? line.slice(eq + 1) : line).split(/[\s,]+/).filter(Boolean);
+    if (!JOB_RE.test(job) || job === 'prometheus') { errors.push(`Scrape targets line ${n + 1}: job name "${job}" must use letters, digits, _ or - (and not be "prometheus")`); return; }
+    if (!list.length) { errors.push(`Scrape targets line ${n + 1}: no host:port given`); return; }
+    for (const target of list) {
+      const m = TARGET_RE.exec(target);
+      if (!m || Number(m[2]) < 1 || Number(m[2]) > 65535) { errors.push(`Scrape target "${target}" must look like host:port`); continue; }
+      const current = jobs.get(job) || [];
+      if (!current.includes(target)) current.push(target);
+      jobs.set(job, current);
+    }
+  });
+  return { targets: [...jobs.entries()].map(([job, targets]) => ({ job, targets })), errors };
+}
+
+function prometheusConfig(v: any) {
+  return {
+    version: v.version,
+    port: num(v.port),
+    remote_access: yes(v.remote_access),
+    storage_required_bytes: bytes(v.storage_mb),
+    data_dir: v.data_dir,
+    retention: v.retention,
+    scrape_interval: v.scrape_interval,
+    targets: parseTargets(v.targets).targets,
+  };
+}
+
+function grafanaErrors(v: any) {
+  const e: string[] = [];
+  const pw = String(v.admin_password || '');
+  if (pw.length < 8) e.push('Grafana admin password must be at least 8 characters');
+  if (/["\\\r\n]/.test(pw)) e.push('Grafana admin password must not contain double quotes, backslashes or line breaks');
+  if (pw === 'admin') e.push('Choose an admin password other than the Grafana default');
+  if (v.prometheus_url && !PROM_URL_RE.test(String(v.prometheus_url))) e.push('Prometheus URL must look like http://10.0.0.5:9090');
+  return e;
+}
+
+function grafanaConfig(v: any) {
+  return {
+    port: num(v.port),
+    remote_access: yes(v.remote_access),
+    storage_required_bytes: bytes(v.storage_mb),
+    admin_password_env: 'KF_GRAFANA_ADMIN_PASSWORD',
+    prometheus_url: String(v.prometheus_url || ''),
+  };
+}
+
 const CATALOG: Record<string, any> = {
   // ------------------------------------------------------------------ Tomcat
   tomcat: {
@@ -85,6 +149,7 @@ const CATALOG: Record<string, any> = {
       storageField(512),
       { key: 'manager_user', label: 'Manager username', type: 'text', default: 'admin', placeholder: 'admin' },
       { key: 'manager_password', label: 'Manager password', type: 'password', secret: true, placeholder: 'Use a strong 16+ character password' },
+      { key: 'manager_remote', label: 'Open the Manager app (/manager/html) from other machines', type: 'boolean', default: true, help: 'Tomcat allows the Manager only from the VM itself by default. Keep this on to open it in your browser; it stays password protected.' },
       remoteField,
       { key: 'instances', label: 'Instances', type: 'instances', portKey: 'port', portMin: 1024, portLabel: 'HTTP port', default: [{ name: 'main', port: 8081 }], help: 'Each instance uses port, port+1 (shutdown) and port+2 (redirect).' },
       ...symlinkFields,
@@ -106,7 +171,7 @@ const CATALOG: Record<string, any> = {
             java_required_major: num(v.java_major),
             storage_required_bytes: bytes(v.storage_mb),
             firewall: { allow_remote: yes(v.allow_remote) },
-            manager: { username: v.manager_user || '', password_env: 'KF_TOMCAT_MANAGER_PASSWORD' },
+            manager: { username: v.manager_user || '', password_env: 'KF_TOMCAT_MANAGER_PASSWORD', allow_remote: v.manager_remote === undefined ? true : yes(v.manager_remote) },
             symlink: symlinkConfig(v),
             instances: v.instances.map((i: any) => ({ name: i.name, port: num(i.port) })),
           },
@@ -117,6 +182,7 @@ const CATALOG: Record<string, any> = {
         env: {},
         ports: v.instances.map((i: any) => ({ port: num(i.port), label: `Tomcat ${i.name}` })),
         accounts: v.manager_user ? [{ label: 'Tomcat manager', username: v.manager_user, secretEnv: 'KF_TOMCAT_MANAGER_PASSWORD' }] : [],
+        web: { manager: Boolean(v.manager_user && v.manager_password), managerRemote: v.manager_remote === undefined ? true : yes(v.manager_remote) },
         files: [],
         args: [],
         version: v.version,
@@ -174,6 +240,7 @@ const CATALOG: Record<string, any> = {
           { port: 9990 + (num(i.http_port) - 8080), label: `WildFly ${i.name} management` },
         ]),
         accounts: [{ label: 'WildFly management', username: v.mgmt_user, secretEnv: 'KF_WILDFLY_MGMT_PASSWORD' }],
+        web: { managementBind: v.management_bind || '127.0.0.1' },
         files: [],
         args: [],
         version: v.version,
@@ -358,6 +425,164 @@ const CATALOG: Record<string, any> = {
         args: [dir],
         version: 'repo default',
         instances: v.instances.map((i: any) => i.name),
+      };
+    },
+  },
+
+  // ------------------------------------------------------------------ Redis
+  redis: {
+    label: 'Redis',
+    description: 'Redis from the OS repository (Ubuntu, Debian, RHEL family, Amazon Linux, SUSE, Azure Linux), one systemd service per instance. Stops if Redis is already present; no existing install is changed.',
+    script: 'RedisInstallation.sh',
+    configArg: 'positional',
+    fields: [
+      storageField(512),
+      { key: 'password', label: 'Redis password (requirepass)', type: 'password', secret: true, placeholder: 'Use a strong 16+ character password', help: 'Required when any instance allows remote access. Stored encrypted; shown only on request.' },
+      { key: 'data_dir', label: 'Data directory', type: 'text', required: true, default: '/var/lib/redis-instances', placeholder: '/var/lib/redis-instances', help: 'Each instance stores its RDB/AOF files in <data directory>/<instance name>.' },
+      { key: 'maxmemory_mb', label: 'Max memory per instance (MB, 0 = no limit)', type: 'number', default: 0, min: 0, placeholder: '512' },
+      { key: 'maxmemory_policy', label: 'Eviction policy', type: 'select', default: 'allkeys-lru', options: ['allkeys-lru', 'allkeys-lfu', 'volatile-lru', 'volatile-lfu', 'volatile-ttl', 'allkeys-random', 'volatile-random', 'noeviction'] },
+      { key: 'appendonly', label: 'Append-only file persistence (AOF)', type: 'boolean', default: true },
+      { key: 'instances', label: 'Instances', type: 'instances', portKey: 'port', portMin: 1024, portLabel: 'Port', extra: [{ key: 'remote_access', label: 'Remote', type: 'boolean' }, { key: 'symlink_source', label: 'Symlink source (optional)' }, { key: 'symlink_link', label: 'Symlink link path (optional)' }], default: [{ name: 'cache', port: 6380, remote_access: false }], help: 'Remote instances listen on all interfaces and need the password. Local ones listen on 127.0.0.1.' },
+    ],
+    validate(v: any) {
+      const e = portErrors(v.instances, 'port', 1024, 'Instance');
+      if (!String(v.data_dir || '').startsWith('/')) e.push('Data directory must be an absolute path');
+      if ((v.instances || []).some((i: any) => yes(i.remote_access)) && !v.password) e.push('A Redis password is required when an instance allows remote access');
+      if (v.password && /["\n\r]/.test(String(v.password))) e.push('Redis password must not contain double quotes or line breaks');
+      (v.instances || []).forEach((i: any, n: any) => { if (Boolean(i.symlink_source) !== Boolean(i.symlink_link)) e.push(`Instance #${n + 1}: both symlink source and link path are required`); });
+      return e;
+    },
+    build(v: any) {
+      const secrets = v.password ? { KF_REDIS_PASSWORD: v.password } : {};
+      return {
+        config: {
+          storage_required_bytes: bytes(v.storage_mb),
+          password_env: v.password ? 'KF_REDIS_PASSWORD' : '',
+          instances: v.instances.map((i: any) => ({
+            name: i.name, port: num(i.port), data_dir: v.data_dir || '/var/lib/redis-instances',
+            maxmemory_mb: num(v.maxmemory_mb || 0), maxmemory_policy: v.maxmemory_policy || 'allkeys-lru',
+            appendonly: v.appendonly === undefined ? true : yes(v.appendonly), remote_access: yes(i.remote_access), symlink: instanceSymlink(i),
+          })),
+        },
+        secrets,
+        env: { REDIS_AUTOMATION_LOG_DIR: `${root('redis')}/logs`, REDIS_AUTOMATION_STATE_DIR: `${root('redis')}/status` },
+        ports: v.instances.map((i: any) => ({ port: num(i.port), label: `Redis ${i.name}` })),
+        accounts: v.password ? [{ label: 'Redis password (default user)', username: 'default', secretEnv: 'KF_REDIS_PASSWORD' }] : [],
+        files: [],
+        args: [],
+        version: 'repo default',
+        instances: v.instances.map((i: any) => i.name),
+      };
+    },
+  },
+
+  // ------------------------------------------------------------------ Prometheus Node Exporter
+  'node-exporter': {
+    label: 'Prometheus Node Exporter',
+    description: 'Host metrics (CPU, memory, disk, network) for Prometheus from the official sha256-verified release. One systemd service; metrics at /metrics.',
+    script: 'NodeExporterInstallation.sh',
+    configArg: 'positional',
+    fields: [
+      storageField(64),
+      { key: 'version', label: 'Node Exporter version', type: 'text', required: true, default: '1.8.2', placeholder: '1.8.2', help: 'A release that exists on github.com/prometheus/node_exporter.' },
+      { key: 'port', label: 'Metrics port', type: 'number', required: true, default: 9100, min: 1, max: 65535, placeholder: '9100' },
+      { key: 'remote_access', label: 'Allow Prometheus on other machines to scrape (open firewall port if a firewall is active)', type: 'boolean', default: true },
+      { key: 'collectors_disable', label: 'Collectors to disable (optional, comma separated)', type: 'text', placeholder: 'wifi,nfs,infiniband' },
+    ],
+    validate(v: any) {
+      const e = [];
+      if (!/^\d+\.\d+\.\d+$/.test(String(v.version || ''))) e.push('Node Exporter version must look like 1.8.2');
+      if (v.collectors_disable && !/^[a-z_]+(\s*,\s*[a-z_]+)*$/.test(String(v.collectors_disable))) e.push('Collectors must be a comma-separated list of names such as wifi,nfs');
+      return e;
+    },
+    build(v: any) {
+      return {
+        config: {
+          version: v.version,
+          port: num(v.port),
+          remote_access: yes(v.remote_access),
+          storage_required_bytes: bytes(v.storage_mb),
+          textfile_dir: '/var/lib/node-exporter/textfile',
+          collectors_disable: String(v.collectors_disable || '').split(',').map((c: string) => c.trim()).filter(Boolean),
+        },
+        secrets: {},
+        env: { NODE_EXPORTER_AUTOMATION_LOG_DIR: `${root('node-exporter')}/logs`, NODE_EXPORTER_AUTOMATION_STATE_DIR: `${root('node-exporter')}/status` },
+        ports: [{ port: num(v.port), label: 'Node Exporter metrics' }],
+        accounts: [],
+        files: [],
+        args: [],
+        version: v.version,
+        instances: [],
+      };
+    },
+  },
+
+  // ------------------------------------------------------------------ Prometheus
+  prometheus: {
+    label: 'Prometheus',
+    description: 'Prometheus server from the official sha256-verified release, one systemd service, scrape targets kept in a file so they can change without a restart. Pairs with Node Exporter / Windows Exporter and Grafana. Stops if another Prometheus is present.',
+    script: 'PrometheusInstallation.sh',
+    configArg: 'positional',
+    fields: [
+      storageField(2048),
+      { key: 'version', label: 'Prometheus version', type: 'text', required: true, default: '3.13.7', placeholder: '3.13.7', help: 'A release that exists on github.com/prometheus/prometheus (3.13 is the LTS line).' },
+      { key: 'port', label: 'Web UI / API port', type: 'number', required: true, default: 9090, min: 1, max: 65535, placeholder: '9090' },
+      { key: 'remote_access', label: 'Allow access from other machines (Grafana, browsers; opens the firewall port)', type: 'boolean', default: false, help: 'Prometheus has no login of its own. Leave off unless the network is trusted; off = 127.0.0.1 only.' },
+      { key: 'data_dir', label: 'Data directory (TSDB)', type: 'text', required: true, default: '/var/lib/prometheus', placeholder: '/var/lib/prometheus' },
+      { key: 'retention', label: 'Keep data for', type: 'text', required: true, default: '15d', placeholder: '15d', help: 'A number with h, d, w or y, e.g. 15d or 4w.' },
+      { key: 'scrape_interval', label: 'Scrape interval', type: 'text', required: true, default: '15s', placeholder: '15s' },
+      { key: 'targets', label: 'Scrape targets (one per line)', type: 'textarea', placeholder: '10.0.0.5:9100\n10.0.0.6:9100\nwindows = 10.0.0.7:9182, 10.0.0.8:9182', help: 'host:port per line goes to job "nodes". Use "job = host:port, host:port" for other jobs. Can be empty: Prometheus then scrapes only itself.' },
+    ],
+    validate(v: any) {
+      const e: string[] = [];
+      if (!/^\d+\.\d+\.\d+$/.test(String(v.version || ''))) e.push('Prometheus version must look like 3.13.7');
+      if (!String(v.data_dir || '').startsWith('/')) e.push('Data directory must be an absolute path');
+      if (!RETENTION_RE.test(String(v.retention || ''))) e.push('Keep data for must look like 15d (h, d, w or y)');
+      if (!INTERVAL_RE.test(String(v.scrape_interval || ''))) e.push('Scrape interval must look like 15s or 1m');
+      e.push(...parseTargets(v.targets).errors);
+      return e;
+    },
+    build(v: any) {
+      return {
+        config: prometheusConfig(v),
+        secrets: {},
+        env: { PROMETHEUS_AUTOMATION_LOG_DIR: `${root('prometheus')}/logs`, PROMETHEUS_AUTOMATION_STATE_DIR: `${root('prometheus')}/status` },
+        ports: [{ port: num(v.port), label: 'Prometheus web UI' }],
+        accounts: [],
+        files: [],
+        args: [],
+        version: v.version,
+        web: { remote: yes(v.remote_access) },
+        instances: [],
+      };
+    },
+  },
+
+  // ------------------------------------------------------------------ Grafana
+  grafana: {
+    label: 'Grafana',
+    description: 'Grafana OSS from the official Grafana repository (Ubuntu, Debian, RHEL family, SUSE), admin password set for you, optional Prometheus data source. Stops if Grafana is already present.',
+    script: 'GrafanaInstallation.sh',
+    configArg: 'positional',
+    fields: [
+      storageField(512),
+      { key: 'admin_password', label: 'Grafana admin password', type: 'password', required: true, secret: true, placeholder: 'Use a strong 12+ character password', help: 'For the "admin" user. Stored encrypted; shown only on request.' },
+      { key: 'port', label: 'Web port', type: 'number', required: true, default: 3000, min: 1, max: 65535, placeholder: '3000' },
+      { key: 'remote_access', label: 'Allow access from other machines (opens the firewall port)', type: 'boolean', default: true },
+      { key: 'prometheus_url', label: 'Prometheus URL (optional)', type: 'text', placeholder: 'http://10.0.0.5:9090', help: 'Added as the default "Prometheus" data source. Use 127.0.0.1 when Prometheus runs on the same VM.' },
+    ],
+    validate: grafanaErrors,
+    build(v: any) {
+      return {
+        config: grafanaConfig(v),
+        secrets: { KF_GRAFANA_ADMIN_PASSWORD: v.admin_password },
+        env: { GRAFANA_AUTOMATION_LOG_DIR: `${root('grafana')}/logs`, GRAFANA_AUTOMATION_STATE_DIR: `${root('grafana')}/status` },
+        ports: [{ port: num(v.port), label: 'Grafana web UI' }],
+        accounts: [{ label: 'Grafana admin', username: 'admin', secretEnv: 'KF_GRAFANA_ADMIN_PASSWORD' }],
+        files: [],
+        args: [],
+        version: 'repo latest',
+        instances: [],
       };
     },
   },
@@ -615,6 +840,90 @@ CATALOG.iis = {
   },
 };
 
+// Prometheus windows_exporter exists only on Windows
+CATALOG['windows-exporter'] = {
+  label: 'Prometheus Windows Exporter',
+  description: 'Windows host metrics for Prometheus (windows_exporter MSI from GitHub, sha256-verified). One Windows service; metrics at /metrics.',
+  windowsOnly: true,
+  fields: [],
+  validate: () => [],
+  build: () => { throw new Error('Windows Exporter is only available on Windows VMs'); },
+  windows: {
+    script: 'WindowsExporterInstallation.ps1',
+    fields: [
+      storageField(64),
+      { key: 'version', label: 'windows_exporter version', type: 'text', required: true, default: '0.31.3', placeholder: '0.31.3', help: 'A release that exists on github.com/prometheus-community/windows_exporter.' },
+      { key: 'port', label: 'Metrics port', type: 'number', required: true, default: 9182, min: 1, max: 65535, placeholder: '9182' },
+      { key: 'collectors', label: 'Collectors (optional, comma separated)', type: 'text', placeholder: 'cpu,memory,logical_disk,net,os,service,system', help: 'Leave empty for the exporter defaults.' },
+      { key: 'remote_access', label: 'Allow Prometheus on other machines to scrape (open the Windows firewall port)', type: 'boolean', default: true },
+    ],
+    validate(v: any) {
+      const e = [];
+      if (!/^\d+\.\d+\.\d+$/.test(String(v.version || ''))) e.push('windows_exporter version must look like 0.31.3');
+      if (v.collectors && !/^[a-z_]+(,[a-z_]+)*$/.test(String(v.collectors).replace(/\s+/g, ''))) e.push('Collectors must be a comma-separated list such as cpu,memory,os');
+      return e;
+    },
+    build(v: any) {
+      return {
+        config: {
+          windows_exporter: {
+            version: v.version,
+            port: num(v.port),
+            collectors: String(v.collectors || '').replace(/\s+/g, ''),
+            remote_access: yes(v.remote_access),
+            storage_required_bytes: bytes(v.storage_mb),
+          },
+        },
+        secrets: {},
+        env: {},
+        ports: [{ port: num(v.port), label: 'Windows Exporter metrics' }],
+        accounts: [],
+        files: [],
+        args: [],
+        winArgs: ['-ConfigPath', '@cfg'],
+        version: v.version,
+        instances: [],
+      };
+    },
+  },
+};
+
+CATALOG.prometheus.windows = {
+  script: 'PrometheusInstallation.ps1',
+  fields: patch(CATALOG.prometheus.fields, {
+    data_dir: { default: `${WROOT('prometheus')}\\data`, placeholder: `${WROOT('prometheus')}\\data` },
+  }),
+  validate(v: any) {
+    const e = CATALOG.prometheus.validate({ ...v, data_dir: '/' });
+    if (!WIN_PATH_RE.test(String(v.data_dir || ''))) e.push('Data directory must be a Windows path such as C:\\ProgramData\\KubeForge\\prometheus\\data');
+    return e;
+  },
+  build(v: any) {
+    const built = CATALOG.prometheus.build(v);
+    return { ...built, config: { prometheus: prometheusConfig(v) }, env: {}, winArgs: ['-ConfigPath', '@cfg'] };
+  },
+  winArgs: ['-ConfigPath', '@cfg'],
+};
+
+CATALOG.grafana.windows = {
+  script: 'GrafanaInstallation.ps1',
+  fields: [
+    CATALOG.grafana.fields[0],
+    { key: 'version', label: 'Grafana version', type: 'text', required: true, default: '13.4.0', placeholder: '13.4.0', help: 'Downloaded from dl.grafana.com as grafana-<version>.windows-amd64.msi.' },
+    ...CATALOG.grafana.fields.slice(1),
+  ],
+  validate(v: any) {
+    const e = grafanaErrors(v);
+    if (!/^\d+\.\d+\.\d+$/.test(String(v.version || ''))) e.push('Grafana version must look like 13.4.0');
+    return e;
+  },
+  build(v: any) {
+    const built = CATALOG.grafana.build(v);
+    return { ...built, config: { grafana: { ...grafanaConfig(v), version: v.version } }, env: {}, version: v.version, winArgs: ['-ConfigPath', '@cfg'] };
+  },
+  winArgs: ['-ConfigPath', '@cfg'],
+};
+
 /** Internal: the Windows domain controller (driven by kerberos.js, never shown in the install form). */
 const KERBEROS_DC = {
   label: 'Kerberos domain controller',
@@ -783,15 +1092,83 @@ const UNINSTALL_SCRIPTS: { linux: Record<string, string>; windows: Record<string
     tomcat: 'TomcatUninstall.sh', wildfly: 'WildFlyUninstall.sh', postgresql: 'PostgreSQLUninstall.sh',
     mysql: 'MySQLUninstall.sh', docker: 'DockerUninstall.sh', nginx: 'NginxUninstall.sh',
     harbor: 'HarborUninstall.sh', kerberos: 'KerberosWorkerUninstall.sh',
+    redis: 'RedisUninstall.sh', 'node-exporter': 'NodeExporterUninstall.sh',
+    prometheus: 'PrometheusUninstall.sh', grafana: 'GrafanaUninstall.sh',
   },
   windows: {
     tomcat: 'TomcatUninstall.ps1', postgresql: 'PostgreSQLUninstall.ps1', mysql: 'MySQLUninstall.ps1',
     docker: 'DockerUninstall.ps1', nginx: 'NginxUninstall.ps1', iis: 'IISUninstall.ps1',
     kerberos: 'KerberosWorkerUninstall.ps1', 'kerberos-dc': 'KerberosDCUninstall.ps1',
+    'windows-exporter': 'WindowsExporterUninstall.ps1',
+    prometheus: 'PrometheusUninstall.ps1', grafana: 'GrafanaUninstall.ps1',
   },
 };
 
 const canUninstall = (id: any, os = 'linux') => Boolean((os === 'windows' ? UNINSTALL_SCRIPTS.windows : UNINSTALL_SCRIPTS.linux)[String(id)]);
+
+/**
+ * Browser links to verify a web-facing installation, derived from the ports
+ * recorded on the VM (so port changes made after a conflict are reflected)
+ * and the VM address. Older records without `web` hints get safe defaults.
+ * Each link: { label, url, note? }. `note` explains when a link only works
+ * from the VM itself.
+ */
+function webLinks(software: any, meta: any = {}) {
+  const host = String(meta?.vm?.ip || '').trim();
+  const ports = Array.isArray(meta?.ports) ? meta.ports : [];
+  if (!host || ports.length === 0) return [];
+  const web = meta.web || {};
+  const hostPart = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  const url = (scheme: string, port: any, p = '/') => `${scheme}://${hostPart}:${port}${p}`;
+  const isLoopback = (bind: string) => /^(127\.|localhost$|::1$)/i.test(String(bind || ''));
+  const links: Array<{ label: string; url: string; note?: string }> = [];
+  for (const entry of ports) {
+    const port = Number(entry?.port);
+    const label = String(entry?.label || '');
+    if (!Number.isInteger(port) || port < 1 || port > 65535) continue;
+    let m;
+    if (software === 'tomcat' && (m = /^Tomcat (.+)$/.exec(label))) {
+      links.push({ label: `Tomcat ${m[1]}`, url: url('http', port) });
+      const hasManager = web.manager ?? (meta.accounts || []).some((a: any) => /tomcat manager/i.test(a?.label || ''));
+      if (hasManager) {
+        links.push({
+          label: `Tomcat ${m[1]} Manager`, url: url('http', port, '/manager/html'),
+          ...(web.managerRemote === false ? { note: 'Manager is limited to the VM itself (remote Manager access was turned off).' } : { note: 'Sign in with the Tomcat manager account.' }),
+        });
+      }
+    } else if (software === 'wildfly' && (m = /^WildFly (.+) HTTP$/.exec(label))) {
+      links.push({ label: `WildFly ${m[1]}`, url: url('http', port) });
+    } else if (software === 'wildfly' && (m = /^WildFly (.+) management$/.exec(label))) {
+      const bind = web.managementBind || '127.0.0.1';
+      links.push({
+        label: `WildFly ${m[1]} console`, url: url('http', port, '/console'),
+        note: isLoopback(bind)
+          ? `The management interface listens on ${bind}, so the console opens only from the VM (or an SSH tunnel). Set the management bind address to 0.0.0.0 to open it here.`
+          : 'Sign in with the WildFly management account.',
+      });
+    } else if (software === 'nginx' && (m = /^NGINX (.+)$/.exec(label))) {
+      links.push({ label: `NGINX ${m[1]}`, url: url('http', port) });
+      if (meta.os !== 'windows') links.push({ label: `NGINX ${m[1]} health`, url: url('http', port, '/health') });
+    } else if ((software === 'node-exporter' || software === 'windows-exporter') && /Exporter metrics$/.test(label)) {
+      links.push({ label: label.replace(/ metrics$/, ''), url: url('http', port, '/metrics'), note: 'Point Prometheus at this address to scrape the host.' });
+    } else if (software === 'prometheus' && label === 'Prometheus web UI') {
+      links.push({
+        label: 'Prometheus', url: url('http', port),
+        ...(web.remote === false ? { note: 'Prometheus listens on 127.0.0.1 only (remote access is off): open it from the VM or an SSH tunnel.' } : { note: 'Prometheus has no login: keep this port on a trusted network.' }),
+      });
+      links.push({ label: 'Prometheus targets', url: url('http', port, '/targets') });
+    } else if (software === 'grafana' && label === 'Grafana web UI') {
+      links.push({ label: 'Grafana', url: url('http', port), note: 'Sign in as admin with the Grafana admin password.' });
+    } else if (software === 'iis' && (m = /^IIS (.+)$/.exec(label))) {
+      links.push({ label: `IIS ${m[1]}`, url: url('http', port) });
+    } else if (software === 'harbor' && label === 'Harbor HTTPS') {
+      links.unshift({ label: 'Harbor', url: url('https', port) });
+    } else if (software === 'harbor' && label === 'Harbor HTTP') {
+      links.push({ label: 'Harbor (HTTP)', url: url('http', port) });
+    }
+  }
+  return links;
+}
 
 /** The matching uninstaller for a completed install, or a 400 when no script exists for that OS. */
 function uninstallScript(id: any, os = 'linux') {
@@ -800,7 +1177,9 @@ function uninstallScript(id: any, os = 'linux') {
   return script;
 }
 
-export default { CATALOG, get, resolve, normalize, publicCatalog, visibleIds, canUninstall, uninstallScript, root, MB, portFields, applyPortValues };
+export default { CATALOG, get, resolve, normalize, publicCatalog, visibleIds, canUninstall, uninstallScript, root, MB, portFields, applyPortValues, webLinks };
+
+export { webLinks };
 
 export { CATALOG };
 export { get };

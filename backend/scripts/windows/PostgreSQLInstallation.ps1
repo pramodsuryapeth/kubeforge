@@ -61,7 +61,7 @@ function SaveStatus([string]$state) {
         ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $StatusFile -Encoding UTF8
 }
 function Callback([string]$state) {
-    if([string]::IsNullOrWhiteSpace($BackendStatusEndpoint)){Log "Backend endpoint not supplied; keeping result locally." "WARN";return}
+    if([string]::IsNullOrWhiteSpace($BackendStatusEndpoint)){Log "No backend endpoint given; result kept on this VM only." "INFO";return}
     try {
         $body=@{software="PostgreSQL";status=$state;host_name=$env:COMPUTERNAME;host_ip=@(GetIPv4);completed_steps=@($script:Completed);skipped_steps=@($script:Skipped);failed_steps=@($script:Failed);error=$script:ErrorMessage;started_at_utc=$script:StartedAt;completed_at_utc=(Get-Date).ToUniversalTime().ToString("o")}|ConvertTo-Json -Depth 10
         $h=@{};if($ApiToken){$h.Authorization="Bearer $ApiToken"}

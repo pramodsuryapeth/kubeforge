@@ -26,9 +26,29 @@ export interface ShResult { code: number; stdout: string; stderr: string; }
 
 function makeRemote(conn: any, credential: any) {
   const password = credential.authType === 'password' ? credential.secret : '';
+  let sudoNeedsPw: boolean | null = null;
+
+  /**
+   * `sudo -S` reads the password from stdin only when it actually has to
+   * authenticate. If the sudo timestamp is still valid (or the account has
+   * NOPASSWD), it consumes nothing, so the password line stays in stdin and
+   * the next reader - typically `base64 -d` in writeFile - receives the
+   * password prepended to the payload and fails with "base64: invalid input".
+   * Probe with `sudo -n` on the same bash wrapper and include the password line only when sudo will
+   * consume it.
+   */
+  async function sudoNeedsPassword(): Promise<boolean> {
+    // Probe once per connection: the answer only changes when the sudo timestamp
+    // expires, and repeating the probe would double every command's round trips.
+    if (sudoNeedsPw === null) sudoNeedsPw = (await raw("sudo -n -p '' bash -c ':'")).code !== 0;
+    return sudoNeedsPw;
+  }
 
   /** Runs `command` as root via `sudo -S bash -c`. `stdin` is written after the sudo password line. */
-  function sh(command: any, { stdin = '', onLine = null } = {}): Promise<ShResult> {
+  async function sh(command: any, { stdin = '', onLine = null } = {}): Promise<ShResult> {
+    // Send the password line whenever sudo will ask for one, even with an empty
+    // payload: `sudo -S` reads a line unconditionally in that case.
+    const prefix = await sudoNeedsPassword() ? `${password}\n` : '';
     return new Promise<ShResult>((resolve, reject) => {
       const finalCommand = `sudo -S -p '' bash -c ${shellSingleQuote(command)}`;
       conn.exec(finalCommand, (err: any, stream: any) => {
@@ -43,14 +63,14 @@ function makeRemote(conn: any, credential: any) {
           out.flush(); errOut.flush();
           resolve({ code: code === null ? 1 : code, stdout, stderr });
         });
-        stream.end(`${password}\n${stdin}`);
+        stream.end(`${prefix}${stdin}`);
       });
     });
   }
 
   /** Runs `command` exactly as given (no sudo): used for the Windows domain controller over OpenSSH. */
-  function raw(command: any, { stdin = '', onLine = null } = {}) {
-    return new Promise((resolve, reject) => {
+  function raw(command: any, { stdin = '', onLine = null } = {}): Promise<ShResult> {
+    return new Promise<ShResult>((resolve, reject) => {
       conn.exec(command, (err: any, stream: any) => {
         if (err) return reject(err);
         let stdout = ''; let stderr = '';

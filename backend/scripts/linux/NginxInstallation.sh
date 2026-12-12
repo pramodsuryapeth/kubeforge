@@ -74,9 +74,45 @@ log "Backend/planning storage estimate: $EST bytes; required with 20% headroom: 
 audit storage_precheck "path=$CHECK_PATH;estimate=$EST;required=$NEED;available=$FREE"
 (( FREE >= NEED )) || fail "Insufficient storage: estimate plus 20% headroom is required."
 
+# Check every requested port BEFORE installing anything. A port failure after
+# the package install left NGINX on the host, so the retry with a new port
+# then stopped as "already installed" and the new port was never configured.
+COUNT="$(jq '.instances|length' "$CONFIG")"
+for ((i=0;i<COUNT;i++)); do
+  P_NAME="$(jq -r ".instances[$i].name" "$CONFIG")"; P_PORT="$(jq -r ".instances[$i].listen_port" "$CONFIG")"
+  if command -v ss >/dev/null && ss -H -ltn "sport = :$P_PORT" 2>/dev/null | grep . >/dev/null; then
+    # The managed unit of this instance may own it (re-run); anything else is a conflict.
+    systemctl cat "nginx-$P_NAME.service" >/dev/null 2>&1 \
+      || fail "Port $P_PORT is already in use by another process. Choose a different port for instance $P_NAME; nothing was installed."
+  fi
+done
+
+# NGINX installed by an earlier KubeForge run (marker, or the audit event from
+# an older script version) is ours: reuse it and (re)configure the instances.
+OWNED_MARKER="$STATE_DIR/kubeforge-installed-package"
+owned_by_kubeforge() {
+  [[ -f "$OWNED_MARKER" ]] && return 0
+  grep -ls '"event":"nginx_installed"' "$LOG_DIR"/*.jsonl >/dev/null 2>&1
+}
+# The distro package starts its own nginx.service on port 80. It is not used by
+# KubeForge (each instance has nginx-<name>.service), and it would hold port 80
+# and make instance startup fail. Only touched when KubeForge installed NGINX.
+quiet_distro_service() {
+  if systemctl list-unit-files nginx.service >/dev/null 2>&1 && systemctl cat nginx.service >/dev/null 2>&1; then
+    systemctl disable --now nginx.service >/dev/null 2>&1 || true
+    log "Stopped and disabled the distro default nginx.service (KubeForge runs nginx-<instance>.service units)."
+    audit distro_service_disabled nginx.service
+  fi
+}
+
 # Install only if NGINX is absent.
 NGINX="$(command -v nginx || true)"
-if [[ -z "$NGINX" ]]; then
+if [[ -n "$NGINX" ]] && owned_by_kubeforge; then
+  log "NGINX at $NGINX was installed by an earlier KubeForge run; reusing it."
+  audit nginx_reused "$NGINX"
+  touch "$OWNED_MARKER"
+  quiet_distro_service
+elif [[ -z "$NGINX" ]]; then
   log "Installing NGINX from the operating-system repository."
   case "$PKG" in
     apt-get) apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y nginx ;;
@@ -88,6 +124,8 @@ if [[ -z "$NGINX" ]]; then
   NGINX="$(command -v nginx || true)"
   [[ -n "$NGINX" ]] || fail "NGINX package installation did not provide nginx binary."
   audit nginx_installed "$("$NGINX" -v 2>&1)"
+  touch "$OWNED_MARKER"
+  quiet_distro_service
 else
   # Do not take over a host that already has NGINX. Earlier versions only
   # skipped the package install and then failed later on a port bind, which
@@ -129,14 +167,14 @@ for ((i=0;i<COUNT;i++)); do
   LOG_PATH="/var/log/nginx-instances/$NAME"; UNIT="/etc/systemd/system/$SERVICE"
   mkdir -p "$ROOT" "$PREFIX" "$CONF_DIR" "$LOG_PATH"; chmod 755 "$ROOT"; chmod 750 "$PREFIX" "$CONF_DIR" "$LOG_PATH"
   # Do not take over an occupied port unless this exact managed unit already owns it.
-  if command -v ss >/dev/null && ss -H -ltn "sport = :$PORT" 2>/dev/null | grep -q .; then
+  if command -v ss >/dev/null && ss -H -ltn "sport = :$PORT" 2>/dev/null | grep . >/dev/null; then
     systemctl cat "$SERVICE" >/dev/null 2>&1 || fail "Port $PORT is already in use by another process."
   fi
   if [[ -f "$ROOT/index.html" && "$OVERWRITE" != true ]]; then
     log "Website already exists at $ROOT; preserving existing files."
     audit website_deploy_skipped "instance=$NAME;root=$ROOT"
   else
-    if [[ "$OVERWRITE" != true ]] && find "$ROOT" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
+    if [[ "$OVERWRITE" != true ]] && find "$ROOT" -mindepth 1 -maxdepth 1 -print -quit | grep . >/dev/null; then
       fail "Web root $ROOT is non-empty but has no index.html. Set overwrite_website=true only after backing up/reviewing its contents."
     fi
     cp -a "$SITE_SOURCE/." "$ROOT/"
@@ -203,8 +241,8 @@ EOF
   if [[ "$REMOTE" == true ]]; then
     if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
       firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1 || { firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; }
-    elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then
-      ufw status | grep -Eq "^$PORT/tcp[[:space:]]" || { ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; }
+    elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep 'Status: active' >/dev/null; then
+      ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null || { ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; }
     else log "No supported active firewall detected; leaving firewall unchanged."; audit firewall_skipped "inactive or unsupported"; fi
   else audit firewall_skipped "remote_access=false"; fi
   # Local HTTP smoke test; do not mistake an unavailable curl binary for a failed install.
@@ -214,12 +252,11 @@ EOF
   log "Instance $NAME active: http://localhost:$PORT"; audit instance_ready "name=$NAME;port=$PORT;service=$SERVICE"
 done
 
-# Optional callback; send only a summary and never expose local logs or credentials.
-CALLBACK="${NGINX_BACKEND_CALLBACK_URL:-}"; TOKEN="${NGINX_BACKEND_CALLBACK_TOKEN:-}"
+# Optional callback: runs only when a URL is given; sends a summary, never logs or credentials.
+CALLBACK="${NGINX_BACKEND_CALLBACK_URL:-${BACKEND_STATUS_ENDPOINT:-}}"; TOKEN="${NGINX_BACKEND_CALLBACK_TOKEN:-${API_TOKEN:-}}"
 if [[ -n "$CALLBACK" ]] && command -v curl >/dev/null; then
   BODY="$(jq -cn --arg status completed --arg os "${PRETTY_NAME:-Linux}" --argjson count "$COUNT" '{software:"nginx",status:$status,platform:$os,instance_count:$count}')"
-  if [[ -n "$TOKEN" ]]; then curl -fsS --max-time 15 -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d "$BODY" "$CALLBACK" >/dev/null || log "Callback failed; local status retained."
-  else curl -fsS --max-time 15 -H 'Content-Type: application/json' -d "$BODY" "$CALLBACK" >/dev/null || log "Callback failed; local status retained."; fi
+  curl -fsS --max-time 15 -H 'Content-Type: application/json' ${TOKEN:+-H "Authorization: Bearer $TOKEN"} -d "$BODY" "$CALLBACK" >/dev/null || log "Callback failed; local status retained."
 fi
 log "Installation completed."
 echo "Website: http://localhost:<configured-port>"

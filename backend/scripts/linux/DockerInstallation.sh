@@ -16,8 +16,9 @@ set -Eeuo pipefail
 
 BASE="${BASE:-/opt/kubeforge/docker}"
 CONFIG_PATH="${CONFIG_PATH:-$BASE/config/worker-config.json}"
+# Optional: report the result to a backend URL. Without it the result stays in the local status file.
 BACKEND_STATUS_ENDPOINT="${BACKEND_STATUS_ENDPOINT:-}"
-API_TOKEN="${KERBEROS_API_TOKEN:-}"
+API_TOKEN="${API_TOKEN:-}"
 LOG="$BASE/logs/docker-install.log"
 AUDIT="$BASE/audit/docker-install-audit.json"
 STATUS="$BASE/status/docker-install-status.json"
@@ -82,10 +83,8 @@ PY
 }
 
 send_backend_response() {
-    [[ -n "$BACKEND_STATUS_ENDPOINT" && -n "$API_TOKEN" ]] || {
-        echo "WARNING: Backend endpoint/token not supplied; local status and audit saved."
-        return 0
-    }
+    [[ -n "$BACKEND_STATUS_ENDPOINT" ]] || return 0
+    command -v curl >/dev/null 2>&1 || { echo "WARNING: curl missing; backend response skipped."; return 0; }
     python3 - "$STATUS" "$AUDIT" "$FINAL_STATUS" "$ERROR_MESSAGE" <<'PY' > "$TMP_DIR/backend-response.json"
 import json,sys,socket,datetime,platform
 status_path,audit_path,state,error=sys.argv[1:]
@@ -108,9 +107,9 @@ payload={
 }
 print(json.dumps(payload))
 PY
-    if ! curl --fail --silent --show-error \
+    if ! curl --fail --silent --show-error --max-time 20 \
         -X POST "$BACKEND_STATUS_ENDPOINT" \
-        -H "Authorization: Bearer $API_TOKEN" \
+        ${API_TOKEN:+-H "Authorization: Bearer $API_TOKEN"} \
         -H "Content-Type: application/json" \
         --data-binary @"$TMP_DIR/backend-response.json" >/dev/null; then
         echo "WARNING: Backend completion response failed. Local JSON status/audit are retained."
@@ -260,7 +259,7 @@ PY
     firewall_state="not-detected"
     if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld; then
         firewall_state="firewalld-active"
-    elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+    elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -i "Status: active" >/dev/null; then
         firewall_state="ufw-active"
     elif systemctl is-active --quiet nftables 2>/dev/null; then
         firewall_state="nftables-active"
@@ -272,20 +271,41 @@ PY
     echo "Firewall inspection: $firewall_state; no inbound Docker rule is required for local Docker socket; no firewall rules changed."
     audit_event "Firewall state inspection (no rules changed)" "COMPLETED" "0" "$firewall_state; Docker local socket only; no inbound rule required" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-    installer="$TMP_DIR/get-docker.sh"
-    run_tracked "Download official Docker convenience installer" curl -fsSL https://get.docker.com -o "$installer"
-    chmod 700 "$installer"
-
-    # The official convenience script detects supported distro/package manager
-    # (apt/dnf/yum and supported derivatives) and installs the Docker Engine.
-    if (( EUID == 0 )); then
-        run_tracked "Execute official Docker installer" sh "$installer"
-    else
+    SUDO=""
+    if (( EUID != 0 )); then
         command -v sudo >/dev/null 2>&1 || {
             ERROR_MESSAGE="Run as root or install sudo to install Docker."; false;
         }
-        run_tracked "Execute official Docker installer via sudo" sudo sh "$installer"
+        SUDO="sudo"
     fi
+    # Cloud images whose distro get.docker.com rejects ("Unsupported distribution")
+    # ship Docker in their own repository: Amazon Linux (AWS) and Azure Linux / CBL-Mariner.
+    case "${ID:-}" in
+        amzn)
+            if command -v dnf >/dev/null 2>&1; then
+                run_tracked "Install Docker from the Amazon Linux repository" $SUDO dnf install -y docker
+            else
+                run_tracked "Install Docker from the Amazon Linux extras repository" $SUDO yum install -y docker
+            fi
+            run_tracked "Enable and start Docker" $SUDO systemctl enable --now docker
+            ;;
+        azurelinux|mariner)
+            run_tracked "Install Docker (moby) from the Azure Linux repository" $SUDO tdnf install -y moby-engine moby-cli
+            run_tracked "Enable and start Docker" $SUDO systemctl enable --now docker
+            ;;
+        *)
+            installer="$TMP_DIR/get-docker.sh"
+            run_tracked "Download official Docker convenience installer" curl -fsSL https://get.docker.com -o "$installer"
+            chmod 700 "$installer"
+            # The official convenience script detects supported distro/package manager
+            # (apt/dnf/yum and supported derivatives) and installs the Docker Engine.
+            if [[ -z "$SUDO" ]]; then
+                run_tracked "Execute official Docker installer" sh "$installer"
+            else
+                run_tracked "Execute official Docker installer via sudo" sudo sh "$installer"
+            fi
+            ;;
+    esac
 
     command -v docker >/dev/null 2>&1 || {
         ERROR_MESSAGE="Docker installation could not be verified: docker command is unavailable."; false;
