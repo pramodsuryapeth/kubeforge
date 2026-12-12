@@ -2,37 +2,75 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+/* KubeForge theme (mocha / platinum / lavender) with the dev-tool layout refresh; Inter + JetBrains Mono bundled. */
+:root {
+  color-scheme: light;
+  --kf-bg: #F4F3F1;
+  --kf-ink: #32231A;
+  --kf-accent: #6F4E37;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11', 'ss01';
+}
 
 body {
-  background: #F4F3F1;
+  background: var(--kf-bg);
   color: #37342F;
+  font-family: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
+
+h1, h2, h3, h4 { letter-spacing: -0.015em; }
 
 ::selection { background: #E6E0F0; color: #32231A; }
 
-.font-mono-log {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.font-mono-log,
+code, kbd, pre, samp {
+  font-family: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* keyboard focus is always visible */
 select { background-color: #fff; }
 
-:focus-visible { outline: 2px solid #6F4E37; outline-offset: 2px; }
+/* keyboard focus is always visible */
+:focus-visible { outline: 2px solid var(--kf-accent); outline-offset: 2px; }
 
 ::-webkit-scrollbar { height: 8px; width: 8px; }
-::-webkit-scrollbar-thumb { background-color: rgba(111, 78, 55, 0.35); border-radius: 9999px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background-color: rgba(111, 78, 55, 0.35); border-radius: 9999px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: rgba(111, 78, 55, 0.55); }
 
+@layer base {
+  table { font-variant-numeric: tabular-nums; }
+  th { @apply text-2xs font-semibold uppercase tracking-wider text-neutral-500; }
+}
+
 @layer components {
-  .kf-card { @apply rounded-xl border border-platinum-200 bg-white shadow-soft; }
-  .kf-input { @apply w-full rounded-lg border border-platinum-300 bg-white px-3 py-2 text-sm text-platinum-900 placeholder:text-platinum-400 focus:border-mocha-500 focus:outline-none focus:ring-2 focus:ring-lavender-300; }
-  .kf-btn { @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
-  .kf-btn-primary { @apply kf-btn bg-mocha-600 text-white hover:bg-mocha-700; }
+  /* surfaces */
+  .kf-card { @apply rounded-xl border border-neutral-200 bg-white shadow-soft; }
+  .kf-panel { @apply rounded-xl border border-neutral-200 bg-neutral-50; }
+  .kf-surface-dark {
+    @apply relative overflow-hidden bg-gradient-to-br from-mocha-700 via-mocha-800 to-lavender-900 text-white;
+  }
+
+  /* form controls */
+  .kf-input { @apply block h-9 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-900 shadow-soft transition placeholder:text-neutral-400 hover:border-neutral-400 focus:border-mocha-500 focus:outline-none focus:ring-[3px] focus:ring-lavender-300/70 disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-500; }
+  textarea.kf-input { @apply h-auto py-2; }
+  select.kf-input { @apply pr-8; }
+  .kf-input-sm { @apply h-8 text-xs; }
+  .kf-label { @apply mb-1.5 block text-[13px] font-medium text-neutral-700; }
+
+  /* buttons */
+  .kf-btn { @apply inline-flex h-9 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-lavender-300 disabled:pointer-events-none disabled:opacity-50; }
+  .kf-btn-primary { @apply kf-btn bg-accent-600 text-white shadow-soft hover:bg-accent-700 active:bg-accent-800; }
+  .kf-btn-dark { @apply kf-btn bg-neutral-900 text-white shadow-soft hover:bg-neutral-800; }
   .kf-btn-soft { @apply kf-btn bg-lavender-200 text-mocha-800 hover:bg-lavender-300; }
-  .kf-btn-ghost { @apply kf-btn border border-platinum-300 bg-white text-platinum-800 hover:bg-platinum-100; }
-  .kf-label { @apply mb-1 block text-sm font-medium text-platinum-800; }
+  .kf-btn-ghost { @apply kf-btn border border-neutral-200 bg-white text-neutral-800 shadow-soft hover:border-neutral-300 hover:bg-neutral-50; }
+  .kf-btn-danger { @apply kf-btn bg-red-600 text-white shadow-soft hover:bg-red-700; }
+
+  /* small pieces */
+  .kf-kbd { @apply inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded border border-neutral-200 bg-neutral-50 px-1 font-mono text-2xs text-neutral-600; }
+  .kf-eyebrow { @apply text-2xs font-semibold uppercase tracking-[0.14em] text-neutral-500; }
+
   .kf-hero { @apply relative overflow-hidden shadow-soft; }
   .kf-hero::after {
     content: '';

@@ -25,7 +25,7 @@ test('host roles are selected by project type', (): void => {
 });
 
 test('provisioning methods and CNI choices keep their documented values', (): void => {
-  assert.deepEqual(PROVISIONING_METHODS, ['RKE2', 'kubeadm', 'Kubespray']);
+  assert.deepEqual(PROVISIONING_METHODS, ['RKE2', 'kubeadm']);
   assert.deepEqual(CNI_OPTIONS, ['Calico', 'Cilium', 'Flannel', 'Weave', 'Canal']);
   for (const method of PROVISIONING_METHODS) {
     for (const cni of CNI_OPTIONS) {

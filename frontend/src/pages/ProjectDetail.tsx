@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Check, ChevronRight, ShieldAlert, CheckCircle2,
-  XCircle, RotateCcw, Sparkles, Radio, Pencil, Trash2,
+  XCircle, RotateCcw, Sparkles, Radio, Pencil, Trash2, RefreshCw, HeartPulse, ServerCog, AlertTriangle,
 } from 'lucide-react';
 import { api, streamAction } from '../api/client.js';
 import StatusBadge from '../components/StatusBadge.jsx';
@@ -40,6 +40,15 @@ export default function ProjectDetail() {
 
   // Close any open stream if the user navigates away mid-action.
   useEffect(() => () => esRef.current?.close(), []);
+
+  // A running cluster keeps being checked by the backend health monitor; keep
+  // this page current instead of showing the one result from setup time.
+  const watchHealth = Boolean(project?.provisioned) && ['Ready', 'Awaiting Approval', 'Failed'].includes(String(project?.status)) && busy === '';
+  useEffect(() => {
+    if (!watchHealth) return undefined;
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [watchHealth, load]);
 
   function runStream(action: string, path: string) {
     esRef.current?.close();
@@ -100,6 +109,7 @@ export default function ProjectDetail() {
   const workers = project.vms.filter((v: any) => v.role === 'Worker').length;
   const anyChanges = (project.executionLog || []).some((e: any) => e.stage === 'remediation' && e.success) || project.provisioned;
   const displayLog = [...(project.executionLog || []), ...liveLog];
+  const identity = hostnameIssues(project);
 
   return (
     <div className="w-full px-4 py-8 sm:px-6 lg:px-8">
@@ -148,10 +158,19 @@ export default function ProjectDetail() {
           label="Start Kubernetes Setup"
           description="Fix issues, install, validate — automatically"
           state={busy === 'setup' ? 'active' : project.status === 'Ready' ? 'done' : project.status === 'Failed' && hasDiscovery ? 'failed' : 'pending'}
-          disabled={!hasDiscovery || busy !== '' || awaitingApproval}
+          disabled={!hasDiscovery || busy !== '' || awaitingApproval || !identity.ok}
           onClick={() => runStream('setup', 'setup/start')}
         />
       </div>
+
+      {hasDiscovery && !identity.ok && busy === '' && (
+        <HostnameCard
+          project={project}
+          identity={identity}
+          onApplied={(updated: Project) => setProject(updated)}
+          onError={setError}
+        />
+      )}
 
       {(busy === 'connection' || busy === 'discovery' || busy === 'setup' || busy === 'approve') && (
         <div className="mt-5 flex items-center gap-2.5 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">
@@ -186,12 +205,18 @@ export default function ProjectDetail() {
 
       {project.validation && project.validation.length > 0 && (
         <div className="mt-6">
-          <ValidationPanel checks={project.validation} />
+          <ValidationPanel
+            checks={project.validation}
+            checkedAt={project.healthCheckedAt}
+            canRecheck={Boolean(project.provisioned) && busy === '' && !awaitingApproval}
+            checking={busy === 'health'}
+            onRecheck={() => runStream('health', 'health/check')}
+          />
         </div>
       )}
 
       <div className="mt-6">
-        <ActivityLog entries={displayLog} live={busy !== ''} />
+        <ActivityLog entries={displayLog} live={busy !== ''} vms={project.vms.map((v: any) => v.name)} />
       </div>
 
       {anyChanges && busy === '' && (
@@ -278,9 +303,14 @@ function NodesPanel({ project, onEdit, onRemove }: any) {
                   <td className={td}>{vm.role}</td>
                   <td className={td}>
                     {!conn ? <span className="text-gray-400">&mdash;</span> : conn.result === 'Connected' ? (
-                      <span className="inline-flex items-center gap-1 text-green-600"><CheckCircle2 size={13} /> Connected</span>
+                      conn.warning
+                        ? <span className="inline-flex items-center gap-1 text-amber-600" title={conn.warning}><CheckCircle2 size={13} /> Connected · no sudo</span>
+                        : <span className="inline-flex items-center gap-1 text-green-600"><CheckCircle2 size={13} /> Connected</span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-red-600" title={conn.reason}><XCircle size={13} /> Failed</span>
+                      <span className="inline-flex flex-col text-red-600" title={conn.hint ? `${conn.reason}\n\n${conn.hint}` : conn.reason}>
+                        <span className="inline-flex items-center gap-1"><XCircle size={13} /> Failed</span>
+                        {conn.hint && <span className="mt-0.5 max-w-xs text-xs font-normal text-gray-600">{conn.hint}</span>}
+                      </span>
                     )}
                   </td>
                   <td className={td}>
@@ -309,26 +339,74 @@ function NodesPanel({ project, onEdit, onRemove }: any) {
   );
 }
 
-function ValidationPanel({ checks }: any) {
+function timeAgo(iso?: string | null) {
+  if (!iso) return 'not checked yet';
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+  return new Date(iso).toLocaleString();
+}
+
+function ValidationPanel({ checks, checkedAt, canRecheck, checking, onRecheck }: any) {
+  const failing = checks.filter((c: any) => c.status !== 'pass').length;
   return (
-    <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
-      <div className="px-4 py-3"><h3 className="text-sm font-semibold text-gray-900">Cluster Validation</h3></div>
-      {checks.map((c: any, i: any) => (
-        <div key={i} className="flex items-center justify-between px-4 py-3 text-sm">
-          <span className="text-gray-700">{c.check}</span>
-          <span className="flex items-center gap-2">
-            <span className="text-xs text-gray-400">{c.detail}</span>
-            {c.status === 'pass' ? <CheckCircle2 size={16} className="text-green-500" /> : <XCircle size={16} className="text-red-500" />}
-          </span>
+    <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <HeartPulse size={16} className={failing ? 'text-red-500' : 'text-green-600'} />
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">Cluster health</h3>
+            <p className="text-xs text-gray-500">
+              {failing ? `${failing} of ${checks.length} checks failing` : `All ${checks.length} checks pass`}
+              {' · '}checked {timeAgo(checkedAt)} · re-checked automatically every few minutes
+            </p>
+          </div>
         </div>
-      ))}
+        {onRecheck && (
+          <button type="button" className="kf-btn-soft h-8 px-3 text-xs" disabled={!canRecheck} onClick={onRecheck}>
+            <RefreshCw size={13} className={checking ? 'animate-spin' : ''} /> {checking ? 'Checking…' : 'Re-check now'}
+          </button>
+        )}
+      </div>
+      <div className="divide-y divide-gray-100">
+        {checks.map((c: any, i: any) => (
+          <div key={c.key || i} className={`grid grid-cols-[1.25rem_12rem_1fr] items-start gap-3 px-4 py-2.5 text-sm ${c.status === 'pass' ? '' : 'bg-red-50/60'}`}>
+            {c.status === 'pass'
+              ? <CheckCircle2 size={16} className="mt-0.5 text-green-600" />
+              : <XCircle size={16} className="mt-0.5 text-red-500" />}
+            <span className="font-medium text-gray-800">{c.check}</span>
+            <span className={`min-w-0 break-words font-mono text-xs leading-5 ${c.status === 'pass' ? 'text-gray-500' : 'text-red-700'}`}>{c.detail}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-function ActivityLog({ entries, live }: any) {
-  const list = entries || [];
+/** "master-01 (192.168.1.59)" (discovery) and "master-01" (provisioning) are the same host. */
+function logHost(entry: any): string {
+  return (String(entry.host || entry.vmName || '').split(' (')[0] ?? '').trim();
+}
+
+const CLUSTER_FILTER = '__cluster__';
+
+function ActivityLog({ entries, live, vms = [] }: any) {
+  const all = entries || [];
+  const [hostFilter, setHostFilter] = useState('');
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const vmNames: string[] = vms;
+  const counts = all.reduce((acc: Record<string, number>, e: any) => {
+    const host = logHost(e);
+    const key = vmNames.includes(host) ? host : CLUSTER_FILTER;
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  const list = hostFilter === ''
+    ? all
+    : all.filter((e: any) => {
+      const host = logHost(e);
+      return hostFilter === CLUSTER_FILTER ? !vmNames.includes(host) : host === hostFilter;
+    });
 
   useEffect(() => {
     if (live) bottomRef.current?.scrollIntoView({ block: 'nearest' });
@@ -341,15 +419,30 @@ function ActivityLog({ entries, live }: any) {
           <h3 className="text-sm font-semibold text-gray-900">Activity Log</h3>
           <p className="text-xs text-gray-400">Every command actually run on your VMs — this backs Rollback.</p>
         </div>
-        {live && (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600">
-            <Radio size={13} className="animate-pulse" /> Live
-          </span>
-        )}
+        <div className="flex items-center gap-3">
+          {live && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600">
+              <Radio size={13} className="animate-pulse" /> Live
+            </span>
+          )}
+          <label className="flex items-center gap-2 text-xs text-gray-500">
+            <span className="hidden sm:inline">Show</span>
+            <select
+              aria-label="Filter activity log by host"
+              className="kf-input kf-input-sm w-auto min-w-[11rem] py-0 pr-8"
+              value={hostFilter}
+              onChange={(event) => setHostFilter(event.target.value)}
+            >
+              <option value="">All hosts ({all.length})</option>
+              {vmNames.map((name) => <option key={name} value={name}>{name} ({counts[name] || 0})</option>)}
+              <option value={CLUSTER_FILTER}>Cluster & AI ({counts[CLUSTER_FILTER] || 0})</option>
+            </select>
+          </label>
+        </div>
       </div>
       <div className="max-h-96 overflow-y-auto bg-gray-900 p-3 font-mono-log text-xs">
         {list.length === 0 ? (
-          <div className="p-2 text-gray-500">Nothing has run yet.</div>
+          <div className="p-2 text-gray-500">{all.length === 0 ? 'Nothing has run yet.' : 'Nothing has run on this host yet.'}</div>
         ) : (
           list.map((e: any, i: any) => {
             const time = e.time || e.appliedAt;
@@ -370,6 +463,107 @@ function ActivityLog({ entries, live }: any) {
           })
         )}
         <div ref={bottomRef} />
+      </div>
+    </div>
+  );
+}
+
+/** Same rules as the backend (hostnameIdentity.ts): unique, lowercase DNS labels. */
+const HOSTNAME_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+function hostnameProblem(name: string): string | null {
+  const value = String(name || '').trim();
+  if (!value) return 'required';
+  if (value !== value.toLowerCase()) return 'lowercase only';
+  if (!HOSTNAME_LABEL.test(value)) return 'a-z, 0-9 and "-" only';
+  if (value === 'localhost') return 'reserved';
+  return null;
+}
+function suggestHostname(text: string) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63);
+}
+
+function hostnameIssues(project: any) {
+  const byHost: Record<string, string[]> = {};
+  const invalid: string[] = [];
+  for (const vm of project.vms || []) {
+    const d = (project.discovery || {})[vm.name];
+    if (!d || d.connection !== 'Connected' || !d.hostname) continue; // eslint-disable-line no-continue
+    const hostname = String(d.hostname).trim().toLowerCase();
+    if (hostnameProblem(hostname)) invalid.push(vm.name);
+    byHost[hostname] = [...(byHost[hostname] || []), vm.name];
+  }
+  const duplicates = Object.entries(byHost).filter(([, vms]) => vms.length > 1).map(([hostname, vms]) => ({ hostname, vms }));
+  const affected = new Set([...invalid, ...duplicates.flatMap((d) => d.vms)]);
+  return { ok: affected.size === 0, duplicates, affected: [...affected] };
+}
+
+function HostnameCard({ project, identity, onApplied, onError }: any) {
+  const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(
+    identity.affected.map((vm: string) => [vm, suggestHostname(vm)]),
+  ));
+  const [saving, setSaving] = useState(false);
+  const current = (vm: string) => String((project.discovery?.[vm] || {}).hostname || '');
+  const finalNames = project.vms.map((vm: any) => (names[vm.name] ?? current(vm.name)).trim().toLowerCase());
+  const problems: Record<string, string | null> = {};
+  for (const vm of identity.affected) {
+    const value = (names[vm] || '').trim();
+    problems[vm] = hostnameProblem(value)
+      || (finalNames.filter((n: string) => n === value.toLowerCase()).length > 1 ? 'already used by another node' : null);
+  }
+  const valid = Object.values(problems).every((p) => !p);
+
+  async function apply() {
+    setSaving(true);
+    onError('');
+    try {
+      const outcome = await api.setHostnames(project.id || project._id, names);
+      const failed = (outcome.results || []).filter((r: any) => !r.ok);
+      if (failed.length) onError(`Could not set hostname on ${failed.map((r: any) => `${r.vm}: ${r.error}`).join('; ')}`);
+      onApplied(outcome.project);
+    } catch (err: any) {
+      onError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-5 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/60">
+      <div className="flex items-start gap-3 px-4 py-3">
+        <AlertTriangle size={17} className="mt-0.5 shrink-0 text-amber-600" />
+        <div className="text-sm">
+          <p className="font-semibold text-amber-900">Every node needs its own hostname</p>
+          <p className="mt-0.5 text-amber-800">
+            {identity.duplicates.length
+              ? identity.duplicates.map((d: any) => `${d.vms.join(' and ')} are all named "${d.hostname}"`).join('; ')
+              : 'Some hosts have a hostname Kubernetes cannot use'}
+            . Kubernetes names nodes after the hostname, so the second node would be rejected when it joins.
+            Choose a name for each host; KubeForge sets it with hostnamectl (and can roll it back).
+          </p>
+        </div>
+      </div>
+      <div className="divide-y divide-amber-100 border-t border-amber-200 bg-white">
+        {identity.affected.map((vm: string) => (
+          <div key={vm} className="grid grid-cols-1 items-center gap-2 px-4 py-2.5 sm:grid-cols-[10rem_9rem_1fr]">
+            <span className="flex items-center gap-2 text-sm font-medium text-gray-800"><ServerCog size={14} className="text-gray-400" />{vm}</span>
+            <span className="font-mono text-xs text-gray-500">now: {current(vm) || '—'}</span>
+            <div>
+              <input
+                aria-label={`New hostname for ${vm}`}
+                className={`kf-input kf-input-sm w-full max-w-xs font-mono ${problems[vm] ? 'border-red-300' : ''}`}
+                value={names[vm] || ''}
+                onChange={(event) => setNames((prev) => ({ ...prev, [vm]: event.target.value }))}
+              />
+              {problems[vm] && <p className="mt-1 text-xs text-red-600">{problems[vm]}</p>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-end gap-2 border-t border-amber-200 bg-amber-50/60 px-4 py-2.5">
+        <span className="mr-auto text-xs text-amber-800">Setup stays disabled until every node has a unique hostname.</span>
+        <button type="button" className="kf-btn-primary h-8 px-3 text-xs" disabled={!valid || saving} onClick={apply}>
+          {saving ? 'Applying…' : 'Apply hostnames'}
+        </button>
       </div>
     </div>
   );

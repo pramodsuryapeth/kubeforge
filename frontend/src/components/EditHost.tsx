@@ -8,6 +8,7 @@ export default function EditHost({ host, type, credentials, onSave, onClose }: a
   const [form, setForm] = useState({
     name: host.name,
     ip: host.ip,
+    privateIp: host.privateIp || '',
     credentialRef: host.credentialRef || '',
     username: host.username || '',
     role: host.role || (roles ? roles[0] : 'Host'),
@@ -73,6 +74,8 @@ export default function EditHost({ host, type, credentials, onSave, onClose }: a
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <label><span className="kf-label">Host name</span><input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="kf-input" /></label>
           <label><span className="kf-label">IPv4 address</span><input required value={form.ip} onChange={(e) => setForm({ ...form, ip: e.target.value })} className="kf-input" /></label>
+          <label className="sm:col-span-2"><span className="kf-label">Private IP (AWS / Azure, optional)</span><input value={form.privateIp} onChange={(e) => setForm({ ...form, privateIp: e.target.value })} placeholder="Leave empty: discovery finds it" className="kf-input" />
+            <span className="mt-1 block text-xs text-platinum-500">Use when the IP above is a cloud public IP. Cluster nodes talk to each other on this address.</span></label>
           <label className="sm:col-span-2"><span className="kf-label">Vault credential</span>
             <select value={form.credentialRef} onChange={chooseCredential} className="kf-input">
               {!credentials.some((c: any) => c.ref === form.credentialRef) && form.credentialRef && <option value={form.credentialRef}>{form.credentialRef} (current)</option>}

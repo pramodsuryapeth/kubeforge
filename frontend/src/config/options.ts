@@ -10,7 +10,8 @@ export const KUBERNETES_HOST_ROLES = ['Control Plane', 'Worker'];
 
 // Keep in sync with backend/src/services/kubernetesAdapters.js. The browser
 // shows the real effective CNI so a compatibility path is never a surprise.
-export const PROVISIONING_METHODS = ['RKE2', 'kubeadm', 'Kubespray'];
+// Kubespray was retired on 2026-12-12; existing Kubespray projects still show it.
+export const PROVISIONING_METHODS = ['RKE2', 'kubeadm'];
 export const CNI_OPTIONS = ['Calico', 'Cilium', 'Flannel', 'Weave', 'Canal'];
 const CNI_SUPPORT: Record<string, Record<string, string>> = {
   RKE2: {

@@ -58,7 +58,7 @@ export default function VMTable({ vms, onChange, credentialOptions, simple = fal
           <thead className="bg-gray-50">
             <tr>
               <th className="px-3 py-2 text-left font-medium text-gray-500">{simple ? 'Host Name' : 'VM Name'}</th>
-              <th className="px-3 py-2 text-left font-medium text-gray-500">IP Address</th>
+              <th className="px-3 py-2 text-left font-medium text-gray-500" title="Cloud VMs: the public IP KubeForge connects to, plus the optional private IP the nodes use between themselves">IP Address <span className="font-normal text-gray-400">/ private IP</span></th>
               <th className="px-3 py-2 text-left font-medium text-gray-500">Vault Credential</th>
               <th className="px-3 py-2 text-left font-medium text-gray-500">Username</th>
               {(roles || !simple) && <th className="px-3 py-2 text-left font-medium text-gray-500">Role</th>}
@@ -84,6 +84,14 @@ export default function VMTable({ vms, onChange, credentialOptions, simple = fal
                     onChange={(e) => updateRow(index, 'ip', e.target.value)}
                     placeholder="10.0.0.11"
                     className="w-36 rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  />
+                  <input
+                    value={vm.privateIp || ''}
+                    onChange={(e) => updateRow(index, 'privateIp', e.target.value)}
+                    placeholder="Private IP (cloud, optional)"
+                    aria-label="Private IP for cloud VMs (optional)"
+                    title="AWS / Azure: leave empty and discovery finds it, or enter the VM's private IP"
+                    className="mt-1 block w-36 rounded-md border border-dashed border-gray-300 px-2 py-1 text-xs focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                   />
                 </td>
                 <td className="px-3 py-2">

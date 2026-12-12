@@ -2,14 +2,24 @@
   <title id="title">KubeForge</title>
   <defs>
     <linearGradient id="kf-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4F46E5"/>
-      <stop offset="1" stop-color="#0891B2"/>
+      <stop offset="0" stop-color="#7F5B43"/>
+      <stop offset=".55" stop-color="#5A3F2D"/>
+      <stop offset="1" stop-color="#32231A"/>
     </linearGradient>
+    <radialGradient id="kf-glow" cx=".22" cy=".12" r=".75">
+      <stop offset="0" stop-color="#E6E0F0" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#E6E0F0" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#kf-bg)"/>
-  <path d="M32 9 53 20.5v23L32 55 11 43.5v-23z" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>
-  <path d="M32 9v23l21 11.5M32 32 11 43.5" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M32 20.5 41.5 30 32 39.5 22.5 30z" fill="#A5F3FC"/>
-  <path d="M32 24.5 37.5 30 32 35.5 26.5 30z" fill="#fff" fill-opacity=".9"/>
-  <circle cx="32" cy="30" r="2.2" fill="#4F46E5"/>
+  <!-- mocha tile, lavender light, hairline highlight -->
+  <rect width="64" height="64" rx="14" fill="url(#kf-bg)"/>
+  <rect width="64" height="64" rx="14" fill="url(#kf-glow)"/>
+  <rect x=".75" y=".75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.5"/>
+  <!-- KubeForge mark (lucide "boxes", as in the app logo) -->
+  <g transform="translate(8 8) scale(2)" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z" fill="#E6E0F0" fill-opacity=".14"/>
+    <path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z" fill="#E6E0F0" fill-opacity=".14"/>
+    <path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z" fill="#E6E0F0" fill-opacity=".32"/>
+    <path d="m7 16.5-4.74-2.85M7 16.5l5-3M7 16.5v5.17M17 16.5l-5-3M17 16.5l4.74-2.85M17 16.5v5.17M12 8 7.26 5.15M12 8l4.74-2.85M12 13.5V8"/>
+  </g>
 </svg>

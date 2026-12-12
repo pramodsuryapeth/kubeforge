@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
-import { X, Server, Play, ShieldAlert, Eye, EyeOff, ChevronDown, ChevronRight, Lock, Unlock, KeyRound, Copy, Check, Trash2, RefreshCw, Terminal, History } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { X, Server, Play, ShieldAlert, Eye, EyeOff, ChevronDown, ChevronUp, ChevronRight, Lock, Unlock, KeyRound, Copy, Check, Trash2, RefreshCw, Terminal, History, ExternalLink } from 'lucide-react';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import StatusBadge from './StatusBadge.jsx';
 import LogViewer from './LogViewer.jsx';
 import { Spinner } from './ui.jsx';
-import type { InstallDetails } from '../types.js';
+import type { InstallDetails, WebLink } from '../types.js';
 
 const Section = ({ title, children }: any) => <div><h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-platinum-500">{title}</h4>{children}</div>;
 const runKey = (name: any, sw: any) => `${name}::${sw}`;
@@ -187,35 +187,56 @@ function aiCommandsFor(details: any) {
     .filter((c: any) => c.command);
 }
 
+const REPAIR_OPEN_KEY = 'kf.drawer.repair-history-open';
+const DRAWER_WIDTH_KEY = 'kf.drawer.width';
+const DRAWER_DEFAULT_WIDTH = 576;
+
 /** Bounded per-VM record written by repairHarness after verification succeeds. */
 function RepairHistory({ entries }: any) {
+  // Collapsed by default: on hosts with many verified repairs this section used
+  // to eat most of the drawer and leave too little room for the overview. The
+  // user's choice is remembered so it stays the way they left it.
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(REPAIR_OPEN_KEY) === '1'; } catch { return false; }
+  });
   if (!entries?.length) return null;
+  const toggle = () => setOpen((v: boolean) => {
+    const next = !v;
+    try { localStorage.setItem(REPAIR_OPEN_KEY, next ? '1' : '0'); } catch { /* storage may be unavailable */ }
+    return next;
+  });
   return (
-    <section className="rounded-lg border border-lavender-200 bg-lavender-50/60 p-3">
-      <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-mocha-700"><History size={13} /> Verified AI repairs</h4>
-      <ol className="space-y-2">
-        {entries.map((r: any, i: any) => (
-          <li key={`${r.at}-${i}`} className="rounded-md border border-platinum-200 bg-white p-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <b className="text-mocha-900">{r.label || r.issueKey || 'AI repair'}</b>
-              <span className="text-platinum-500">{r.at ? new Date(r.at).toLocaleString() : ''}</span>
-            </div>
-            {r.failure && <p className="mt-1"><span className="text-platinum-500">Failure:</span> <code className="font-mono-log text-mocha-800">{r.failure}</code></p>}
-            {r.rootCause && <p className="mt-1 text-platinum-700">{r.rootCause}</p>}
-            <p className="mt-1 text-platinum-500">Pattern: {r.matchedId || 'manual'} · {r.phase || 'repair'}{r.confidence !== null && r.confidence !== undefined ? ` · ${Math.round(r.confidence * 100)}% confidence` : ''}</p>
-            {r.commands?.length > 0 && (
-              <ul className="mt-1.5 space-y-1">
-                {r.commands.map((c: any, j: any) => (
-                  <li key={j} className="rounded bg-mocha-900 px-2 py-1.5">
-                    <code className="block break-all font-mono-log text-platinum-100">{c.command}</code>
-                    <span className="text-[10px] text-platinum-400">exit {c.exitCode ?? 0} · verified</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ol>
+    <section className="rounded-lg border border-lavender-200 bg-lavender-50/60">
+      <button type="button" onClick={toggle} aria-expanded={open} title={open ? 'Collapse verified AI repairs' : 'Expand verified AI repairs'} className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-mocha-700 hover:bg-lavender-100/60">
+        <History size={13} /> Verified AI repairs
+        <span className="rounded-full bg-lavender-200 px-1.5 py-0.5 text-[10px] font-medium normal-case text-mocha-700">{entries.length}</span>
+        <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-normal normal-case text-platinum-500">{open ? 'Hide' : 'Show'}{open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</span>
+      </button>
+      {open && (
+        <ol className="max-h-[35vh] space-y-2 overflow-auto px-3 pb-3">
+          {entries.map((r: any, i: any) => (
+            <li key={`${r.at}-${i}`} className="rounded-md border border-platinum-200 bg-white p-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="text-mocha-900">{r.label || r.issueKey || 'AI repair'}</b>
+                <span className="text-platinum-500">{r.at ? new Date(r.at).toLocaleString() : ''}</span>
+              </div>
+              {r.failure && <p className="mt-1"><span className="text-platinum-500">Failure:</span> <code className="font-mono-log text-mocha-800">{r.failure}</code></p>}
+              {r.rootCause && <p className="mt-1 text-platinum-700">{r.rootCause}</p>}
+              <p className="mt-1 text-platinum-500">Pattern: {r.matchedId || 'manual'} · {r.phase || 'repair'}{r.confidence !== null && r.confidence !== undefined ? ` · ${Math.round(r.confidence * 100)}% confidence` : ''}</p>
+              {r.commands?.length > 0 && (
+                <ul className="mt-1.5 space-y-1">
+                  {r.commands.map((c: any, j: any) => (
+                    <li key={j} className="rounded bg-mocha-900 px-2 py-1.5">
+                      <code className="block break-all font-mono-log text-platinum-100">{c.command}</code>
+                      <span className="text-[10px] text-platinum-400">exit {c.exitCode ?? 0} · verified</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   );
 }
@@ -265,7 +286,33 @@ function ManualPrompt({ prompt, busy, onConfirm }: any) {
   );
 }
 
-function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onReconfigure, onUninstall }: any) {
+/**
+ * "Open in browser" links so the user can verify a completed web install
+ * (Tomcat welcome page and /manager/html, WildFly, NGINX, Harbor...).
+ * Shown only once the install has completed: before that the URLs would 404.
+ */
+function WebLinks({ links, state, className = '' }: { links?: WebLink[]; state?: string; className?: string }) {
+  if (state !== 'completed' || !Array.isArray(links) || links.length === 0) return null;
+  return (
+    <div className={className}>
+      <p className="mb-1.5 text-xs font-medium text-mocha-800">Verify in your browser</p>
+      <ul className="space-y-1">
+        {links.map((l) => (
+          <li key={l.url} className="text-xs">
+            <a href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-medium text-lavender-700 hover:underline">
+              <ExternalLink size={12} /> {l.label}
+            </a>
+            <span className="ml-1.5 break-all font-mono text-platinum-500">{l.url}</span>
+            {l.note && <p className="ml-5 text-platinum-500">{l.note}</p>}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1.5 text-[11px] text-platinum-500">If a link does not open from your machine, make sure the VM firewall allows the port (install with “Allow remote access”) and that your network can reach {links[0] ? new URL(links[0].url).hostname : 'the VM'}.</p>
+    </div>
+  );
+}
+
+function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onReconfigure, onUninstall, onSyncScript }: any) {
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState<InstallDetails | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -315,6 +362,8 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
         </div>
       )}
 
+      <WebLinks links={inst.links} state={state} className="px-4 pb-3" />
+
       {(inst.meta.accounts || []).length > 0 && (
         <div className="space-y-1 px-4 pb-3">
           {inst.meta.accounts.map((a: any, i: any) => {
@@ -334,6 +383,12 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
       )}
 
       {inst.meta.lastError && (state !== 'completed' || uninstallFailed) && <p className="px-4 pb-3 text-xs text-red-700">{uninstallFailed ? 'Last uninstall failed' : 'Last error'}: {inst.meta.lastError}</p>}
+      {inst.meta.scriptOutdated && (
+        <div className="mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <span className="min-w-0 flex-1">This host still holds an older copy of the KubeForge installer script. Replace it with the version bundled in this backend before running again.</span>
+          <button onClick={() => onSyncScript?.(inst.software)} disabled={busy} className="kf-btn border-amber-300 bg-amber-500 py-1.5 text-white hover:bg-amber-600"><RefreshCw size={13} /> Update script on VM</button>
+        </div>
+      )}
       {inst.solution && state !== 'completed' && <div className="px-4 pb-3"><SolutionPanel solution={inst.solution} /></div>}
       {state === 'failed' && portPrompt && <PortPrompt prompt={portPrompt} busy={busy} onSubmit={(ports: any) => onRetryPorts(inst.software, ports)} onTakeover={(holders: any) => onTakeoverPort?.(inst.software, holders)} />}
       {state === 'failed' && !portPrompt && inst.meta.manualPrompt && <ManualPrompt prompt={inst.meta.manualPrompt} busy={busy} onConfirm={() => onAckManual?.(inst.software)} />}
@@ -354,6 +409,9 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
 
       <div className="flex flex-wrap items-center gap-2 border-t border-platinum-100 px-4 py-2.5">
         {state === 'awaiting_approval' && <button onClick={onApprove} disabled={busy} className="kf-btn bg-amber-500 py-1.5 text-white hover:bg-amber-600"><ShieldAlert size={14} /> Apply fix &amp; re-run</button>}
+        {state === 'awaiting_approval' && (
+          <button onClick={() => onRun(inst.software, false)} disabled={busy} className="kf-btn-ghost py-1.5"><Play size={14} /> Re-run without fix</button>
+        )}
         {['failed', 'prepared', 'running'].includes(state) && (
           <button
             onClick={() => {
@@ -365,6 +423,9 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
           ><Play size={14} /> {state === 'prepared' ? 'Run' : 'Re-run'}</button>
         )}
         {canUninstall && <button onClick={() => onUninstall(inst.software, inst.meta.label || inst.software, false)} disabled={busy} className="kf-btn-ghost py-1.5 text-red-700 hover:bg-red-50"><Trash2 size={14} /> {uninstallFailed ? 'Retry uninstall' : 'Uninstall'}</button>}
+        {state !== 'running' && (
+          <button onClick={() => onSyncScript?.(inst.software)} disabled={busy} title="Replace the installer script on this VM with the copy shipped by this KubeForge backend" className="kf-btn-ghost py-1.5"><RefreshCw size={14} /> Update script on VM</button>
+        )}
         {inst.software !== 'kerberos' && <button onClick={() => onReconfigure(details?.values)} className="kf-btn-ghost py-1.5">Reconfigure</button>}
         <button onClick={() => setOpen(!open)} className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-platinum-600 hover:text-mocha-700">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Details</button>
       </div>
@@ -437,11 +498,39 @@ function InstallCard({ projectId, vm, inst, busy, onRun, onApprove, onRetryPorts
 }
 
 /** Slide-over for one host: installation cards plus tabbed, per-script terminal output. */
-export default function HostDrawer({ projectId, projectName, projectType, vm, info, runs = {}, busy, canRemove, onClose, onRefresh, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onUninstall, onReconfigure, onRemove }: any) {
+export default function HostDrawer({ projectId, projectName, projectType, vm, info, runs = {}, busy, canRemove, onClose, onRefresh, onRun, onApprove, onRetryPorts, onTakeoverPort, onAckManual, onUninstall, onReconfigure, onRemove, onSyncScript }: any) {
   const installations = info?.installations || [];
   const [view, setView] = useState<'overview' | 'terminal'>('terminal');
   const [activeSoftware, setActiveSoftware] = useState(installations[0]?.software || null);
   const [terminalDetails, setTerminalDetails] = useState<InstallDetails | null>(null);
+  // The drawer is user-resizable (drag the left edge, double-click to reset) so
+  // the Overview can be made wider or narrower and the choice is remembered.
+  const [width, setWidth] = useState<number>(() => {
+    try { const n = Number(localStorage.getItem(DRAWER_WIDTH_KEY)); if (Number.isFinite(n) && n >= 320) return n; } catch { /* storage may be unavailable */ }
+    return DRAWER_DEFAULT_WIDTH;
+  });
+  const widthRef = useRef(width);
+  useEffect(() => { widthRef.current = width; }, [width]);
+  const clampWidth = (w: number) => Math.round(Math.max(320, Math.min(w, typeof window === 'undefined' ? 1400 : window.innerWidth - 16)));
+  const startResize = (e: any) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = widthRef.current;
+    const onMove = (ev: any) => setWidth(clampWidth(startW + (startX - ev.clientX)));
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.style.userSelect = '';
+      try { localStorage.setItem(DRAWER_WIDTH_KEY, String(widthRef.current)); } catch { /* storage may be unavailable */ }
+    };
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+  const resetWidth = () => {
+    setWidth(DRAWER_DEFAULT_WIDTH);
+    try { localStorage.setItem(DRAWER_WIDTH_KEY, String(DRAWER_DEFAULT_WIDTH)); } catch { /* storage may be unavailable */ }
+  };
 
   useEffect(() => {
     if (!installations.length) { setActiveSoftware(null); return; }
@@ -464,7 +553,23 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
 
   return (
     <div className="fixed inset-0 z-30 flex justify-end bg-mocha-900/40" role="dialog" aria-modal="true" aria-label={`Host ${vm.name}`} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="flex h-full w-full max-w-xl flex-col overflow-hidden bg-platinum-100 shadow-soft">
+      <div className="relative flex h-full w-full flex-col overflow-hidden bg-platinum-100 shadow-soft" style={{ width: `${width}px`, maxWidth: 'calc(100vw - 16px)' }}>
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize host panel"
+          aria-valuenow={width}
+          tabIndex={0}
+          title="Drag to resize · double-click to reset"
+          onPointerDown={startResize}
+          onDoubleClick={resetWidth}
+          onKeyDown={(e: any) => {
+            if (e.key === 'ArrowLeft') { e.preventDefault(); setWidth((w: number) => clampWidth(w + 40)); }
+            if (e.key === 'ArrowRight') { e.preventDefault(); setWidth((w: number) => clampWidth(w - 40)); }
+            if (e.key === 'Home') { e.preventDefault(); resetWidth(); }
+          }}
+          className="absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize touch-none bg-lavender-300/40 transition-colors hover:bg-lavender-400/80 focus:bg-lavender-400/80 focus:outline-none"
+        />
         <div className="flex items-start gap-3 border-b border-platinum-200 bg-white px-5 py-4">
           <span className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-lg bg-lavender-200 text-mocha-700"><Server size={18} /></span>
           <div className="min-w-0 flex-1">
@@ -477,7 +582,7 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
         </div>
 
         {(vm.repairHistory?.length > 0) && (
-          <div className="border-b border-platinum-200 bg-white px-5 py-4"><RepairHistory entries={vm.repairHistory} /></div>
+          <div className="border-b border-platinum-200 bg-white px-4 py-3"><RepairHistory entries={vm.repairHistory} /></div>
         )}
 
         {info?.reachable && installations.length > 0 && (
@@ -500,6 +605,7 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
                         onRun={onRun} onApprove={() => onApprove(inst.software)} onRetryPorts={(ports: any) => onRetryPorts?.(inst.software, ports)}
                         onTakeoverPort={(holders: any) => onTakeoverPort?.(inst.software, holders)}
                         onAckManual={() => onAckManual?.(inst.software)}
+                        onSyncScript={onSyncScript}
                         onReconfigure={(values: any) => onReconfigure(inst.software, values)}
                         onUninstall={(sw: any, label: any, purge: any) => onUninstall?.(sw, label, purge)} />
                     ))}
@@ -521,6 +627,9 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
                             <p className="min-w-0 flex-1 truncate font-medium text-mocha-900">{activeInst.meta.label || activeSoftware}</p>
                             <StatusBadge status={activeState} />
                             {activeState === 'awaiting_approval' && <button onClick={() => onApprove(activeSoftware)} disabled={busy} className="kf-btn bg-amber-500 py-1.5 text-white hover:bg-amber-600"><ShieldAlert size={14} /> Approve fix</button>}
+                            {activeState === 'awaiting_approval' && (
+                              <button onClick={() => onRun(activeSoftware, false)} disabled={busy} className="kf-btn-ghost py-1.5"><Play size={14} /> Re-run without fix</button>
+                            )}
                             {activeState !== 'awaiting_approval' && (
                               <button
                                 onClick={() => {
@@ -534,6 +643,7 @@ export default function HostDrawer({ projectId, projectName, projectType, vm, in
                             {activeState === 'completed' && activeInst?.uninstallable !== false && <button onClick={() => onUninstall?.(activeSoftware, activeInst.meta.label || activeSoftware, false)} disabled={busy} className="kf-btn-ghost py-1.5 text-red-700 hover:bg-red-50"><Trash2 size={14} /> Uninstall</button>}
                           </div>
                           {activeInst.meta.command && <div className="mt-3"><CopyLine text={activeInst.meta.command} /></div>}
+                          <WebLinks links={activeInst.links} state={activeState} className="mt-3" />
                           {activeInst.meta.lastError && activeState !== 'completed' && <p className="mt-2 text-xs text-red-700">Last error: {activeInst.meta.lastError}</p>}
                         </div>
                         <SolutionPanel solution={terminalDetails?.solution} />

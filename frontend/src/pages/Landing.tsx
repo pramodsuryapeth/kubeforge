@@ -333,7 +333,7 @@ function SecurityStrip() {
   return (
     <section id="security" className="scroll-mt-24 bg-white py-14 sm:py-16">
       <div className="w-full px-4 sm:px-6 lg:px-8 xl:px-10">
-        <div className="kf-card flex flex-col gap-6 border-mocha-700 bg-gradient-to-r from-mocha-900 to-mocha-700 p-7 text-white sm:flex-row sm:items-center sm:justify-between sm:p-9">
+        <div className="kf-card flex flex-col gap-6 border-mocha-700 kf-surface-dark p-7 text-white sm:flex-row sm:items-center sm:justify-between sm:p-9">
           <div className="flex items-start gap-4">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-lavender-200 text-mocha-800"><LockKeyhole size={20} /></span>
             <div>

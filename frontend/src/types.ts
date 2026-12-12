@@ -63,6 +63,8 @@ export interface RepairEntry extends ApiRecord {
 export interface Vm extends ApiRecord {
   name: string;
   ip?: string;
+  /** Optional private address for cloud VMs reached over a public IP (AWS, Azure). */
+  privateIp?: string;
   credentialRef?: string;
   username?: string;
   role?: string;
@@ -91,6 +93,8 @@ export interface ValidationCheck extends ApiRecord {
   check?: string;
   detail?: string;
   status?: string;
+  key?: string;
+  unhealthy?: string[];
 }
 
 export interface Project extends ApiRecord {
@@ -118,6 +122,8 @@ export interface Project extends ApiRecord {
   pendingApproval?: ApiRecord;
   provisioned?: boolean;
   provisionedVMs?: string[];
+  healthCheckedAt?: string | null;
+  healthMonitor?: boolean;
 }
 
 export interface ProjectsData {
@@ -169,6 +175,14 @@ export interface Installation extends ApiRecord {
   ports: ApiRecord[];
   uninstallable?: boolean;
   solution?: ApiRecord;
+  /** Browser links to verify web software (Tomcat, WildFly, NGINX, Harbor, IIS). */
+  links?: WebLink[];
+}
+
+export interface WebLink {
+  label: string;
+  url: string;
+  note?: string;
 }
 
 export interface HostStatusInfo extends ApiRecord {

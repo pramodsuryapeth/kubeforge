@@ -87,7 +87,7 @@ The browser only sends decisions. All commands are executed by the backend using
 ### Requirements
 
 - Node.js 18+, Python 3.10+, MongoDB (local or Atlas).
-- Linux hosts: SSH reachable from the backend, with sudo for key-based users.
+- Linux hosts: SSH reachable from the backend, and the user must have passwordless sudo (`NOPASSWD`).
 - Windows hosts: WinRM HTTPS on 5986 and a local administrator account.
 - Network access from the backend to host SSH/WinRM ports. KubeForge does not change firewall rules.
 - Kubespray is downloaded automatically by the Compose `kubespray-init` service; no local checkout is needed. For a local (non-Compose) backend, clone Kubespray yourself and point `KUBESPRAY_PATH` at it.
