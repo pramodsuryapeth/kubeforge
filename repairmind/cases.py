@@ -17,7 +17,7 @@ import re
 import threading
 import time
 
-from app import runtime_config
+from repairmind import packs, runtime_config
 
 _STORE_PATH = os.environ.get("CASES_PATH") or os.path.join(
     os.path.dirname(__file__), "..", "data", "cases.json"
@@ -51,12 +51,13 @@ def _store_file() -> str:
     retrieval of another. Without a tenant (self-hosted/tests) behaviour is
     unchanged.
     """
+    path = packs.current().store_path(_STORE_PATH)
     tenant = runtime_config.tenant_id()
     if not tenant:
-        return _STORE_PATH
+        return path
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", tenant)[:80]
-    base = os.path.dirname(os.path.abspath(_STORE_PATH))
-    return os.path.join(base, f"tenant-{safe}-{os.path.basename(_STORE_PATH)}")
+    base = os.path.dirname(os.path.abspath(path))
+    return os.path.join(base, f"tenant-{safe}-{os.path.basename(path)}")
 
 _lock = threading.Lock()
 _TOKEN_RE = re.compile(r"[a-z0-9_][a-z0-9_.:/-]*")
@@ -82,11 +83,7 @@ def _context(value):
     value = value if isinstance(value, dict) else {}
     return {
         "os": _clip(value.get("os") or "linux", 20).lower(),
-        "distro": _clip(value.get("distro"), 60).lower(),
-        "cni": _clip(value.get("cni"), 60).lower(),
-        "method": _clip(value.get("method"), 60).lower(),
-        "stage": _clip(value.get("stage"), 60).lower(),
-        "software": _clip(value.get("software"), 60).lower(),
+        **{field: _clip(value.get(field), 60).lower() for field in packs.current().context_fields},
     }
 
 
@@ -136,8 +133,7 @@ def _identity(payload):
     commands = _clean_list(payload.get("commands"), MAX_COMMANDS, MAX_COMMAND)
     core = "|".join([
         _clip(payload.get("signature"), MAX_TEXT).lower(),
-        context["os"], context["distro"], context["cni"],
-        context["method"], context["stage"], context["software"],
+        context["os"], *(context[field] for field in packs.current().context_fields),
         "|".join(command.lower() for command in commands),
     ])
     return hashlib.sha1(core.encode("utf-8")).hexdigest()[:16]
@@ -210,7 +206,7 @@ def _tokens(text):
 
 def _context_bonus(context, wanted):
     score = 0.0
-    for key in ("os", "distro", "cni", "method", "stage", "software"):
+    for key in ("os", *packs.current().context_fields):
         value = str((wanted or {}).get(key) or "").lower()
         actual = str((context or {}).get(key) or "").lower()
         if not value or not actual:
@@ -258,11 +254,7 @@ def as_entry(case):
         "risk_level": case.get("risk_level", "medium"),
         "os": context.get("os", "linux"),
         "os_list": [context.get("os", "linux")],
-        "distro": [context["distro"]] if context.get("distro") else [],
-        "cni": [context["cni"]] if context.get("cni") else [],
-        "method": [context["method"]] if context.get("method") else [],
-        "stage": [context["stage"]] if context.get("stage") else [],
-        "software": [context["software"]] if context.get("software") else [],
+        **{field: [context[field]] if context.get(field) else [] for field in packs.current().context_fields},
         "evidence_commands": [],
         "verified_case": True,
         "case_adjustment": score_adjustment(case),

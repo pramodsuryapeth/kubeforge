@@ -7,8 +7,8 @@ _TMP_DIR = tempfile.mkdtemp(prefix="kubeforge-ai-experience-test-")
 os.environ["EXPERIENCE_PATH"] = os.path.join(_TMP_DIR, "experience.json")
 os.environ.setdefault("LOCAL_MODEL_ENABLED", "false")
 
-from app import cases, experience, local_model  # noqa: E402
-from app.diagnose import diagnose  # noqa: E402
+from repairmind import cases, experience, local_model  # noqa: E402
+from repairmind.diagnose import diagnose  # noqa: E402
 
 SWAP_FAILURE = "Swap is enabled on the node; kubelet fails swap check"
 SWAP_EVIDENCE = [{

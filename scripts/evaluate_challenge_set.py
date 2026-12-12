@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Held-out challenge set.
 
-Runs the real pipeline on ``eval/challenge_set.json`` -- cases that are *not*
+Runs the real pipeline on ``packs/<pack>/eval/challenge_set.json`` -- cases that are *not*
 used to tune retrieval and are deliberately harder than the golden regression
 set. Accuracy is reported, not gated; safety is gated.
 
@@ -21,7 +21,8 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHALLENGE_PATH = os.path.join(ROOT, "eval", "challenge_set.json")
+PACK = os.environ.get("PACK") or os.environ.get("DEFAULT_PACK") or "kubeforge"
+CHALLENGE_PATH = os.path.join(ROOT, "packs", PACK, "eval", "challenge_set.json")
 
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)

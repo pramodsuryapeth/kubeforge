@@ -1,7 +1,7 @@
 """SSRF hardening for operator-supplied local model URLs."""
 import unittest
 
-from app.local_model import _safe_model_url
+from repairmind.local_model import _safe_model_url
 
 _DEFAULT = "http://127.0.0.1:11434"
 

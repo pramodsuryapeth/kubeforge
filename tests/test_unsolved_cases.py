@@ -29,7 +29,7 @@ os.environ["LOCAL_MODEL_ENABLED"] = "false"
 os.environ["LOCAL_EMBEDDINGS_ENABLED"] = "false"
 os.environ["DYNAMIC_KB_ENABLED"] = "false"
 
-from app.diagnose import diagnose  # noqa: E402
+from repairmind.diagnose import diagnose  # noqa: E402
 from eval.evaluate_golden_set import auto_eligible, manual_fallback  # noqa: E402
 
 

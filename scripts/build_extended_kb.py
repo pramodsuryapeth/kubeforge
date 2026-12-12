@@ -3,8 +3,8 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PATH = ROOT / "kb" / "v1" / "extended.json"
-BASE = json.loads((ROOT / "kb" / "v1" / "entries.json").read_text(encoding="utf-8"))
+PATH = ROOT / "packs" / "kubeforge" / "kb" / "v1" / "extended.json"
+BASE = json.loads((ROOT / "packs" / "kubeforge" / "kb" / "v1" / "entries.json").read_text(encoding="utf-8"))
 EXISTING = {entry["id"] for entry in BASE["entries"]}
 
 

@@ -11,7 +11,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from app import local_model
+from repairmind import local_model
 
 STATE = {
     "mode": "ok",

@@ -25,9 +25,9 @@ os.environ["LOCAL_MODEL_ENABLED"] = "false"
 os.environ["LOCAL_EMBEDDINGS_ENABLED"] = "false"
 os.environ["DYNAMIC_KB_ENABLED"] = "false"
 
-from app.diagnose import diagnose  # noqa: E402
-from app.knowledge_base import KNOWLEDGE_BASE  # noqa: E402
-from app.retriever import retrieve  # noqa: E402
+from repairmind.diagnose import diagnose  # noqa: E402
+from repairmind.knowledge_base import KNOWLEDGE_BASE  # noqa: E402
+from repairmind.retriever import retrieve  # noqa: E402
 
 
 def ev(command, stdout="", stderr="", code=1):

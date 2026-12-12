@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 class EvidenceItem(BaseModel):
@@ -13,19 +13,23 @@ class EvidenceItem(BaseModel):
 class ScopedRequest(BaseModel):
     """Common fields the backend adds so AI settings are request-scoped.
 
-    ``config`` carries only non-secret AI keys (see ``app.runtime_config``);
+    ``config`` carries only non-secret AI keys (see ``repairmind.runtime_config``);
     ``tenant_id`` is used only to scope local learned stores. Both are optional
     so older clients and direct callers keep working with env fallbacks.
     """
 
     tenant_id: Optional[str] = None
     config: Optional[Dict[str, Any]] = None
+    # Domain pack to use (packs/<name>); empty = the service's default pack.
+    pack: Optional[str] = Field(default=None, max_length=64)
 
 
 class DiagnoseRequest(ScopedRequest):
-    vm_name: str = Field(max_length=120)
+    vm_name: str = Field(default="", max_length=120)  # the host/target being repaired
     current_state: dict = {}
-    kubernetes_requirements: dict = {}
+    # Target requirements (e.g. Kubernetes node requirements for KubeForge).
+    # "kubernetes_requirements" is accepted for older clients.
+    requirements: dict = Field(default_factory=dict, validation_alias=AliasChoices("requirements", "kubernetes_requirements"))
     failure_info: str = Field(max_length=20000)
     issue_key: Optional[str] = Field(default=None, max_length=120)
     issue_label: Optional[str] = Field(default=None, max_length=120)

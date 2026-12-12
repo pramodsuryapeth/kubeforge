@@ -17,7 +17,7 @@ os.environ.setdefault('LOCAL_MODEL_ENABLED', 'false')
 
 try:
     from fastapi.testclient import TestClient
-    from app.main import app
+    from repairmind.main import app
     HTTPX_AVAILABLE = True
 except Exception as exc:  # pragma: no cover - environment dependent
     HTTPX_AVAILABLE = False

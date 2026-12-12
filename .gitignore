@@ -2,3 +2,6 @@
 __pycache__/
 .coverage
 *.pyc
+.baseline/
+data/
+repairmind/outcomes.json

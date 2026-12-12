@@ -7,7 +7,7 @@ os.environ["OUTCOMES_PATH"] = os.path.join(_TMP_DIR, "outcomes.json")
 os.environ["LOCAL_MODEL_ENABLED"] = "false"
 os.environ["CASES_ENABLED"] = "false"
 
-from app import cases, outcomes  # noqa: E402  (isolated stores must be set first)
+from repairmind import cases, outcomes  # noqa: E402  (isolated stores must be set first)
 from eval.evaluate_golden_set import (  # noqa: E402
     THRESHOLDS,
     auto_eligible,

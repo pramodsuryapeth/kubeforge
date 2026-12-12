@@ -1,5 +1,5 @@
 """
-Structured, bounded high-level diagnostic reasoning for KubeForge AI.
+Structured, bounded high-level diagnostic reasoning for RepairMind.
 
 This layer makes the existing retrieval decision explicit. It compares the top
 hypotheses, records evidence gaps, checks that the plan still matches the
@@ -18,7 +18,7 @@ raises risk; it never lowers the safety bar.
 """
 import os
 
-from app import local_model, runtime_config
+from repairmind import local_model, packs, runtime_config
 
 _TRUE = {"1", "true", "yes", "on"}
 _CHECK_CONFIDENCE = 0.62
@@ -128,7 +128,8 @@ def find_gaps(results: list, evidence: list = None, context: dict = None) -> lis
         gaps.append("Host output is thin; confirm service, package and state evidence before applying.")
     if not exact:
         gaps.append("No exact error signature was confirmed, so the leading match remains a hypothesis.")
-    wanted = {key: value for key, value in (context or {}).items() if key in {"cni", "method", "stage", "software"} and value}
+    gap_fields = packs.current().gap_fields
+    wanted = {key: value for key, value in (context or {}).items() if key in gap_fields and value}
     if wanted and not any(
         any(str(key).lower() in str(signal).lower() for key in wanted for signal in (getattr(hit, "signals", None) or []))
         for hit in hits

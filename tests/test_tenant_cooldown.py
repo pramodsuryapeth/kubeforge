@@ -1,7 +1,7 @@
 """Concurrent-tenant safety for shared local-model cooldowns and caches."""
 import unittest
 
-from app import runtime_config, local_model
+from repairmind import runtime_config, local_model
 
 
 def _activate(tenant_id):

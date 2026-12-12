@@ -1,27 +1,35 @@
 """
 Tracks whether each knowledge base entry's suggested fix actually worked.
 
-This is the honest, buildable version of "KubeForge AI improves over time":
+This is the honest, buildable version of "the AI improves over time":
 real verified outcomes feed back into retrieval ranking. A fix that worked
 before ranks slightly higher; a fix that repeatedly failed ranks lower. It is
 a tiebreaker informed by experience, never a replacement for evidence.
 
 Persisted as a small local JSON file so the service stays self-contained.
-OUTCOMES_PATH lets a container keep it on a mounted volume.
+OUTCOMES_PATH lets a container keep it on a mounted volume. Each pack has its
+own file (see Pack.store_path).
 """
 import json
 import os
 import threading
 
+from repairmind import packs
+
 _STORE_PATH = os.environ.get("OUTCOMES_PATH") or os.path.join(os.path.dirname(__file__), "outcomes.json")
 _lock = threading.Lock()
 
 
+def _path() -> str:
+    return packs.current().store_path(_STORE_PATH)
+
+
 def _load() -> dict:
-    if not os.path.exists(_STORE_PATH):
+    path = _path()
+    if not os.path.exists(path):
         return {}
     try:
-        with open(_STORE_PATH, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             raw = json.load(f)
     except (json.JSONDecodeError, OSError, TypeError):
         return {}
@@ -41,13 +49,14 @@ def _load() -> dict:
 
 
 def _save(data: dict) -> None:
-    parent = os.path.dirname(os.path.abspath(_STORE_PATH))
+    path = _path()
+    parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    tmp_path = f"{_STORE_PATH}.tmp"
+    tmp_path = f"{path}.tmp"
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
-    os.replace(tmp_path, _STORE_PATH)  # atomic on POSIX — avoids a torn write
+    os.replace(tmp_path, path)  # atomic on POSIX — avoids a torn write
 
 
 def record_outcome(kb_id: str, success: bool) -> None:
@@ -95,5 +104,5 @@ def reset_for_tests(path=None) -> None:
     global _STORE_PATH
     _STORE_PATH = path or _STORE_PATH
     with _lock:
-        if os.path.exists(_STORE_PATH):
-            os.remove(_STORE_PATH)
+        if os.path.exists(_path()):
+            os.remove(_path())

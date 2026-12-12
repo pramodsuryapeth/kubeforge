@@ -4,7 +4,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
-from app import local_model
+from repairmind import local_model
 
 
 class _Handler(BaseHTTPRequestHandler):

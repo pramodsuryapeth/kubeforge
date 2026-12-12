@@ -5,8 +5,8 @@ import unittest
 
 os.environ.setdefault("EXPERIENCE_PATH", os.path.join(tempfile.mkdtemp(prefix="kf-win-"), "experience.json"))
 
-from app import cases, local_model  # noqa: E402
-from app.diagnose import diagnose  # noqa: E402
+from repairmind import cases, local_model  # noqa: E402
+from repairmind.diagnose import diagnose  # noqa: E402
 
 CASES = [
     ("tomcat", "Java is not installed. Install a compatible JDK and rerun.", "win-tomcat-java-missing"),

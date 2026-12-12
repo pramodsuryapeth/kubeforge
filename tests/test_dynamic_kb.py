@@ -16,9 +16,9 @@ os.environ["AI_ADMIN_TOKEN"] = "test-admin-token"
 
 from fastapi import HTTPException  # noqa: E402
 
-from app import cases, dynamic_kb, retriever  # noqa: E402
-from app import main  # noqa: E402
-from app.schemas import (  # noqa: E402
+from repairmind import cases, dynamic_kb, retriever  # noqa: E402
+from repairmind import main  # noqa: E402
+from repairmind.schemas import (  # noqa: E402
     ApprovalRequest, DynamicCandidateRequest, RejectRequest, VerifiedCaseRequest,
 )
 

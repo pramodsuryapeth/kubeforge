@@ -7,7 +7,7 @@ _TMP_DIR = tempfile.mkdtemp(prefix="kubeforge-ai-case-test-")
 os.environ["CASES_ENABLED"] = "true"
 os.environ["CASES_PATH"] = os.path.join(_TMP_DIR, "cases.json")
 
-from app import cases  # noqa: E402  (isolated store must be set first)
+from repairmind import cases  # noqa: E402  (isolated store must be set first)
 
 
 class CaseStoreTests(unittest.TestCase):

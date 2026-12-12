@@ -41,7 +41,7 @@ _ALLOWED_NUM_KEYS = {"maxCases", "maxDynamicKbEntries"}
 # from a request, even if it also matches an allowed key.
 _SECRET_FRAGMENTS = (
     "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "MONGODB", "JWT",
-    "URL", "KUBESPRAY", "RKE2", "PRIVATE",
+    "URL", "PRIVATE",
 )
 
 _NUM_MIN = 0
@@ -82,7 +82,7 @@ class RequestConfig:
 
 
 _current: ContextVar[Optional[RequestConfig]] = ContextVar(
-    "kubeforge_ai_request_config", default=None
+    "repairmind_request_config", default=None
 )
 
 

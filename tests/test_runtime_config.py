@@ -9,9 +9,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from app import cases, dynamic_kb, local_model, reasoning, runtime_config
-from app.main import diagnose_endpoint
-from app.schemas import DiagnoseRequest
+from repairmind import cases, dynamic_kb, local_model, reasoning, runtime_config
+from repairmind.main import diagnose_endpoint
+from repairmind.schemas import DiagnoseRequest
 
 
 def _activate(overrides=None, tenant=None):

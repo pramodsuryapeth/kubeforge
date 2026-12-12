@@ -2,8 +2,8 @@
 with placeholders match the same error for any port / instance / path."""
 import unittest
 
-from app import diagnose as dg
-from app import retriever
+from repairmind import diagnose as dg
+from repairmind import retriever
 
 NOISE = "\n".join(
     f"[2026-12-11T09:{i:02d}:00] Processing triggers for package-{i} (1.{i}) ... done, nothing to report here"

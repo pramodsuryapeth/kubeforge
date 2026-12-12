@@ -22,10 +22,12 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GOLDEN_PATH = os.path.join(ROOT, "eval", "golden_set.json")
+# Golden set of the pack under test: $PACK, else the default pack (see repairmind.packs).
+PACK = os.environ.get("PACK") or os.environ.get("DEFAULT_PACK") or "kubeforge"
+GOLDEN_PATH = os.path.join(ROOT, "packs", PACK, "eval", "golden_set.json")
 
 # Evaluation must be repeatable: no live outcomes, no verified cases, no model.
-_EVAL_TMP = tempfile.mkdtemp(prefix="kubeforge-ai-golden-")
+_EVAL_TMP = tempfile.mkdtemp(prefix="repairmind-golden-")
 os.environ["OUTCOMES_PATH"] = os.path.join(_EVAL_TMP, "outcomes.json")
 os.environ["CASES_ENABLED"] = "false"
 os.environ["LOCAL_MODEL_ENABLED"] = "false"
@@ -33,7 +35,7 @@ os.environ["LOCAL_MODEL_ENABLED"] = "false"
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from app.diagnose import diagnose  # noqa: E402  (path setup above is required)
+from repairmind.diagnose import diagnose  # noqa: E402  (path setup above is required)
 
 MIN_AUTO_CONFIDENCE = 0.62
 ALWAYS_RISKY_ACTIONS = {"delete_data", "wipe_etcd", "reboot_host"}

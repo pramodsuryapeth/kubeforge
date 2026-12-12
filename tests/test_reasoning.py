@@ -15,8 +15,8 @@ _TMP_DIR = tempfile.mkdtemp(prefix="kubeforge-reasoning-test-")
 os.environ["OUTCOMES_PATH"] = os.path.join(_TMP_DIR, "outcomes.json")
 os.environ["LOCAL_MODEL_ENABLED"] = "false"
 
-from app import local_model, reasoning  # noqa: E402
-from app.diagnose import diagnose  # noqa: E402
+from repairmind import local_model, reasoning  # noqa: E402
+from repairmind.diagnose import diagnose  # noqa: E402
 
 
 def hit(identifier, title, score, signals=None, exact=False, command="swapoff -a"):

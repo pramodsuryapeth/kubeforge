@@ -1,13 +1,14 @@
 """
-Hybrid retrieval half of the KubeForge AI pipeline.
+Hybrid retrieval half of the RepairMind pipeline.
 
 Four independent signals rank a repair playbook:
 
   1. BM25 lexical relevance against the entry's symptoms, cause and plan;
   2. exact error-phrase hits, which outrank generic word overlap when a log
      line contains a known signature;
-  3. context fit (os / distro / CNI / method / stage / software), so a RKE2
-     Flannel fix cannot outrank a kubeadm Canal fix for the same symptom;
+  3. context fit on the active pack's context fields (e.g. for KubeForge:
+     distro / CNI / method / stage / software, so a RKE2 Flannel fix cannot
+     outrank a kubeadm Canal fix for the same symptom);
   4. verified outcome history, including local cases promoted from the repair
      harness, so a fix that keeps failing stops outranking a better one.
 
@@ -20,9 +21,8 @@ import re
 from collections import Counter
 from typing import NamedTuple
 
-from app import cases, dynamic_kb, local_model
-from app.knowledge_base import KNOWLEDGE_BASE
-from app.outcomes import score_adjustment, success_rate
+from repairmind import cases, dynamic_kb, local_model, packs
+from repairmind.outcomes import score_adjustment, success_rate
 
 class RetrieveHit(NamedTuple):
     entry: dict
@@ -39,7 +39,6 @@ _STOP_WORDS = {
     "are", "not", "but", "you", "your", "its", "into", "onto", "does", "did",
     "check", "failed", "failure", "issue", "problem", "host", "node", "vm",
 }
-_CONTEXT_FIELDS = ("distro", "cni", "method", "stage", "software")
 
 
 def _tokens(text: str) -> set:
@@ -59,7 +58,7 @@ def _doc_text(entry: dict) -> str:
         for step in (entry.get("remediation") or [])
         if isinstance(step, dict)
     )
-    for field in _CONTEXT_FIELDS:
+    for field in packs.current().context_fields:
         parts.extend(entry.get(field) or [])
     return " ".join(str(part) for part in parts)
 
@@ -85,24 +84,30 @@ def _entry_platforms(entry: dict) -> list:
     return [value] if isinstance(value, str) else [str(item) for item in value]
 
 
-# Statistics are computed per platform, over the entries that platform can
-# actually retrieve: adding Windows knowledge must never shift how a Linux
-# failure scores (and vice versa). _ALL_STATS serves callers without an OS.
-_ALL_STATS = _CorpusStats(KNOWLEDGE_BASE)
-_PLATFORM_STATS = {
-    platform: _CorpusStats([entry for entry in KNOWLEDGE_BASE if platform in _entry_platforms(entry)])
-    for platform in {p for entry in KNOWLEDGE_BASE for p in _entry_platforms(entry)}
-}
-_DOC_COUNT = _ALL_STATS.doc_count  # kept for external tooling
+# Statistics are computed per pack and per platform, over the entries that
+# platform can actually retrieve: adding Windows knowledge must never shift how
+# a Linux failure scores (and vice versa), and one pack's knowledge never shifts
+# another's. The "" slice serves callers without an OS.
+def _pack_stats() -> dict:
+    pack = packs.current()
+    stats = pack.cache.get("retrieval_stats")
+    if stats is None:
+        kb = pack.kb
+        stats = {"": _CorpusStats(kb)}
+        for platform in {p for entry in kb for p in _entry_platforms(entry)}:
+            stats[platform] = _CorpusStats([entry for entry in kb if platform in _entry_platforms(entry)])
+        pack.cache["retrieval_stats"] = stats
+    return stats
 
 
 def _stats_for(platform: str = None) -> _CorpusStats:
-    return _PLATFORM_STATS.get(str(platform or "").lower(), _ALL_STATS)
+    stats = _pack_stats()
+    return stats.get(str(platform or "").lower(), stats[""])
 
 
 def _bm25(query: str, doc_tokens: set, stats: _CorpusStats = None) -> float:
-    """Okapi BM25 with idf computed over the bundled knowledge base."""
-    stats = stats or _ALL_STATS
+    """Okapi BM25 with idf computed over the pack's knowledge base."""
+    stats = stats or _stats_for()
     if not doc_tokens:
         return 0.0
     counts = Counter(_tokens(query))
@@ -234,7 +239,7 @@ def _phrase_score(entry: dict, query_lower: str, stats: _CorpusStats = None) -> 
         matched.append(phrase)
     if not matched:
         return 0.0, []
-    stats = stats or _ALL_STATS
+    stats = stats or _stats_for()
     weights = []
     for phrase in matched:
         # Rare error phrases are stronger than generic ones like
@@ -258,7 +263,7 @@ def _context_score(entry: dict, wanted: dict) -> tuple:
     wanted = wanted or {}
     bonus = 0.0
     notes = []
-    for field in _CONTEXT_FIELDS:
+    for field in packs.current().context_fields:
         value = str(wanted.get(field) or "").strip().lower()
         actual = {str(item).lower() for item in (entry.get(field) or [])}
         if not value or not actual:
@@ -284,23 +289,24 @@ def retrieve(
     top_k: int = 3,
     os: str = None,
     preferred_id: str = None,
-    distro: str = None,
-    cni: str = None,
-    method: str = None,
-    stage: str = None,
-    software: str = None,
+    context: dict = None,
     include_cases: bool = True,
+    **fields,
 ) -> list:
     """Returns up to top_k hits, highest score first.
 
-    OS is a hard filter. Other context is a ranked preference: a generic entry
-    remains available when no method-specific playbook exists, but a direct
-    context match wins ties and a conflicting context is penalised.
+    OS is a hard filter. Context (the pack's context fields, given as
+    ``context={...}`` or as keyword arguments such as ``software="tomcat"``) is a
+    ranked preference: a generic entry remains available when no specific
+    playbook exists, but a direct context match wins ties and a conflicting
+    context is penalised. The pack's boundary field is a hard filter.
     """
-    wanted = {"distro": distro, "cni": cni, "method": method, "stage": stage, "software": software}
+    pack = packs.current()
+    given = {**(context or {}), **{k: v for k, v in fields.items() if v is not None}}
+    wanted = {field: given.get(field) for field in pack.context_fields}
     platform = str(os or "").lower()
 
-    candidates = [entry for entry in KNOWLEDGE_BASE if not platform or platform in _platforms(entry)]
+    candidates = [entry for entry in pack.kb if not platform or platform in _platforms(entry)]
     case_entries = cases.retrieve_cases(query, wanted, top_k=max(3, top_k)) if include_cases else []
     candidates.extend(
         entry for entry in case_entries if not platform or platform in _platforms(entry)
@@ -312,22 +318,21 @@ def retrieve(
         entry for entry in dynamic_kb.approved_entries()
         if not platform or platform in _platforms(entry)
     )
-    # Software is a hard boundary, not a preference: a Kerberos DC or Tomcat
-    # fix must never be offered while installing IIS or NGINX. Generic entries
-    # (no software tag) stay available everywhere.
-    # The investigator's exact key is already task-gated on the backend, so it
-    # always stays eligible. Kerberos flows count as "kerberos" software.
-    wanted_software = str(software or "").strip().lower()
-    kerberos_flow = "kerberos" in " ".join(
-        str(value or "").lower() for value in (method, stage, software)
-    ) or wanted_software == "active directory"
-    if wanted_software:
-        allowed = {wanted_software} | ({"kerberos"} if kerberos_flow else set())
+    # The pack's boundary field (KubeForge: software) is a hard boundary, not a
+    # preference: a Kerberos DC or Tomcat fix must never be offered while
+    # installing IIS or NGINX. Generic entries (no tag) stay available
+    # everywhere. The investigator's exact key is already task-gated by the
+    # caller, so it always stays eligible. Companion rules in pack.json add
+    # values (KubeForge: Kerberos flows also allow "kerberos" entries).
+    boundary = pack.boundary_field
+    wanted_boundary = str(wanted.get(boundary) or "").strip().lower() if boundary else ""
+    allowed = pack.allowed_with_boundary(wanted)
+    if allowed:
         candidates = [
             entry for entry in candidates
-            if not entry.get("software")
+            if not entry.get(boundary)
             or entry.get("id") == preferred_id
-            or allowed & {str(item).lower() for item in entry.get("software") or []}
+            or allowed & {str(item).lower() for item in entry.get(boundary) or []}
         ]
     if not candidates:
         return []
@@ -395,7 +400,7 @@ def retrieve(
             item["hit"].signals.append("local semantic rerank")
 
     ranked = sorted(lexical_order, key=lambda item: item["hit"].score, reverse=True)
-    ranked = _prefer_software_specific(ranked, wanted_software)
+    ranked = _prefer_software_specific(ranked, wanted_boundary)
     return [item["hit"] for item in ranked[:top_k] if item["hit"].score > 0]
 
 
@@ -408,20 +413,22 @@ SPECIFIC_TIE_MARGIN = 0.02
 
 
 def _prefer_software_specific(ranked: list, wanted_software: str) -> list:
-    if not wanted_software or len(ranked) < 2:
+    """Applies to the pack's boundary field (KubeForge: software)."""
+    field = packs.current().boundary_field
+    if not field or not wanted_software or len(ranked) < 2:
         return ranked
     top = ranked[0]["hit"]
-    if top.exact_key or top.entry.get("software"):
+    if top.exact_key or top.entry.get(field):
         return ranked
     for index, item in enumerate(ranked[1:], start=1):
         hit = item["hit"]
         if top.score - hit.score > SPECIFIC_TIE_MARGIN:
             break
-        tags = {str(tag).lower() for tag in hit.entry.get("software") or []}
+        tags = {str(tag).lower() for tag in hit.entry.get(field) or []}
         if wanted_software in tags and hit.score > 0:
             promoted = dict(item)
             promoted["hit"] = hit._replace(
-                score=top.score, signals=list(hit.signals) + ["software-specific fix preferred over a generic tie"],
+                score=top.score, signals=list(hit.signals) + [f"{field}-specific fix preferred over a generic tie"],
             )
             return [promoted] + ranked[:index] + ranked[index + 1:]
     return ranked

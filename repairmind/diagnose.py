@@ -1,5 +1,5 @@
 """
-Synthesis half of the KubeForge AI RAG pipeline.
+Synthesis half of the RepairMind RAG pipeline.
 
 retrieve() ranks knowledge base entries using failure text, fresh host
 evidence, exact error signatures and verified outcome history. This module
@@ -11,8 +11,8 @@ reused standalone — main.py is the only HTTP adapter.
 """
 import re
 
-from app import experience, local_model, reasoning
-from app.retriever import phrase_in, retrieve
+from repairmind import experience, local_model, packs, reasoning
+from repairmind.retriever import phrase_in, retrieve
 
 MIN_MATCH_SCORE = 0.10
 MIN_AUTO_CONFIDENCE = 0.62
@@ -113,7 +113,7 @@ def build_query(
     context_text = " ".join(
         f"{key} {_flatten(value, 1)}"
         for key, value in (context or {}).items()
-        if key in {"distro", "cni", "method", "stage", "software"} and value
+        if key in packs.current().context_fields and value
     )
     high_signal = " ".join(filter(None, [
         os, suggested_issue_key, issue_key, issue_label, signature_text, context_text,
@@ -189,7 +189,7 @@ def _manual_diagnosis(results: list, query: str) -> dict:
     if results:
         closest = f' The closest knowledge entry was "{results[0].entry.get("title", "unknown")}", but it was too weak to act on safely.'
     result = {
-        "root_cause": "Unable to confidently match this failure to a known KubeForge AI pattern.",
+        "root_cause": f"Unable to confidently match this failure to a known {packs.current().product_name} pattern.",
         "explanation": (
             "No knowledge base entry scored above the safe-action threshold for the "
             f"supplied evidence.{closest} Inspect the host output and resolve it manually."
@@ -468,7 +468,7 @@ def _apply_experience(result: dict, exp_signature: str, exp_context: dict) -> di
     result["experience"] = {
         "signature": exp_signature,
         "normalized": experience.normalize_signature(exp_signature),
-        "context": {k: str(exp_context.get(k) or "") for k in experience.CONTEXT_KEYS},
+        "context": {k: str(exp_context.get(k) or "") for k in experience.context_keys()},
     }
     commands = _plan_commands(result.get("remediation_plan"))
     record = experience.lookup(exp_signature, exp_context, kb_id=result.get("matched_id"), commands=commands)
@@ -517,7 +517,7 @@ def diagnose(
 ) -> dict:
     context = context or {}
     exp_signature = experience.pick_signature(experience_signature, signatures, failure_info)
-    exp_context = {"os": os, **{k: context.get(k) for k in ("method", "cni", "software")}}
+    exp_context = {"os": os, **{k: context.get(k) for k in packs.current().learning_fields}}
     result = _diagnose(
         failure_info, evidence, top_k=top_k, os=os, issue_key=issue_key, issue_label=issue_label,
         current_state=current_state, requirements=requirements, signatures=signatures,
@@ -544,10 +544,7 @@ def _diagnose(
     # both still prevent free-text guessing from selecting the wrong OS fix.
     preferred_id = suggested_issue_key or issue_key
     results = retrieve(
-        query, top_k=top_k + 3, os=os, preferred_id=preferred_id,
-        distro=context.get("distro"), cni=context.get("cni"),
-        method=context.get("method"), stage=context.get("stage"),
-        software=context.get("software"),
+        query, top_k=top_k + 3, os=os, preferred_id=preferred_id, context=context,
     )
 
     skipped = []

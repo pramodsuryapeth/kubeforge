@@ -21,7 +21,7 @@ from eval.evaluate_golden_set import evaluate_all, executable_steps  # noqa: E40
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-CHALLENGE_PATH = os.path.join(ROOT, "eval", "challenge_set.json")
+CHALLENGE_PATH = os.path.join(ROOT, "packs", "kubeforge", "eval", "challenge_set.json")
 
 # Real wording problems we do not yet solve top-1. Tracked, not hidden. The
 # target id is what a human would expect; move an id out of here when it starts

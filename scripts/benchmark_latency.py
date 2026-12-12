@@ -28,7 +28,7 @@ os.environ["LOCAL_MODEL_ENABLED"] = "false"
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from app.diagnose import diagnose  # noqa: E402
+from repairmind.diagnose import diagnose  # noqa: E402
 from eval.evaluate_golden_set import load_golden_set  # noqa: E402
 
 _PASSTHROUGH = (

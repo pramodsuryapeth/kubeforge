@@ -1,5 +1,5 @@
 """
-Optional local-model planner for KubeForge AI.
+Optional local-model planner for RepairMind.
 
 Two modes are supported:
 
@@ -26,7 +26,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from app import runtime_config
+from repairmind import packs, runtime_config
 
 _TRUE = {"1", "true", "yes", "on"}
 
@@ -167,32 +167,12 @@ _EXPECTED_FIELDS = {
 MAX_PROBE_LENGTH = 240
 MAX_FIX_LENGTH = 400
 
-_ALLOWED_LINUX_SERVICES = {
-    "kubelet", "containerd", "docker", "crio", "rke2-server", "rke2-agent",
-    "k3s-server", "k3s-agent", "sshd", "ssh", "nginx", "apache2", "httpd",
-    "chronyd", "systemd-timesyncd", "firewalld",
-}
-_ALLOWED_WINDOWS_SERVICES = {
-    "w3svc", "iisadmin", "dns", "netlogon", "w32time", "adws", "rke2-server", "nginx",
-}
-_ALLOWED_LINUX_PACKAGES = {
-    "curl", "wget", "jq", "git", "socat", "conntrack", "ipset", "ebtables",
-    "ethtool", "ca-certificates", "apt-transport-https", "gnupg", "python3",
-    "containerd.io", "docker-ce", "kubelet", "kubeadm", "kubectl",
-}
-_ALLOWED_WINDOWS_FEATURES = {
-    "ad-domain-services", "dns", "rsat-ad-tools", "iis-webserver",
-    "web-server", "web-mgmt-console", "containers", "iis-webserverrole", "iis-managementconsole",
-}
-# Services that KubeForge itself installs on Windows (see backend/scripts/windows).
-_KUBEFORGE_WINDOWS_SERVICE = re.compile(
-    r"(?:tomcat-[a-z0-9_.-]{1,32}|postgresql-[a-z0-9_.-]{1,40}|mysql[0-9]{0,3}|com\.docker\.service|was)", re.I,
-)
-
-
+# Allowed services, packages, features, modules, sysctls and paths are the
+# active pack's "safety" policy (pack.json); the command grammar below is generic.
 def _allowed_windows_service(name: str) -> bool:
+    pack = packs.current()
     lower = str(name or "").lower()
-    return lower in {s.lower() for s in _ALLOWED_WINDOWS_SERVICES} or bool(_KUBEFORGE_WINDOWS_SERVICE.fullmatch(lower))
+    return lower in pack.windows_services or bool(pack.windows_service_re and pack.windows_service_re.fullmatch(lower))
 
 
 def _windows_fix_ok(exe: str, args: list) -> bool:
@@ -211,7 +191,7 @@ def _windows_fix_ok(exe: str, args: list) -> bool:
         )
     if cmd == "install-windowsfeature":
         rest = [a for a in named(args) if a.lower() != "-includemanagementtools"]
-        return len(rest) == 1 and all(f.lower() in _ALLOWED_WINDOWS_FEATURES for f in rest[0].split(","))
+        return len(rest) == 1 and all(f.lower() in packs.current().windows_features for f in rest[0].split(","))
     if cmd == "enable-windowsoptionalfeature":
         if "-online" not in flags or "-featurename" not in flags:
             return False
@@ -219,20 +199,11 @@ def _windows_fix_ok(exe: str, args: list) -> bool:
         if at + 1 >= len(args):
             return False
         extra = [f for i, f in enumerate(flags) if i not in (at, at + 1) and f not in {"-online", "-all", "-norestart"}]
-        return not extra and all(f.lower() in _ALLOWED_WINDOWS_FEATURES for f in args[at + 1].split(","))
+        return not extra and all(f.lower() in packs.current().windows_features for f in args[at + 1].split(","))
     return False
-_ALLOWED_MODULES = {"br_netfilter", "overlay", "ip_vs", "nf_conntrack"}
-_ALLOWED_SYSCTLS = {
-    "net.ipv4.ip_forward", "net.bridge.bridge-nf-call-iptables",
-    "net.bridge.bridge-nf-call-ip6tables", "vm.swappiness",
-}
-_ALLOWED_PATH_PREFIXES = (
-    "/etc/kubernetes/", "/etc/cni/", "/var/lib/kubelet/", "/opt/kubeforge/", "/tmp/kubeforge/",
-)
-
 _PATH = r"/[A-Za-z0-9_./-]+"
-_K8S_NAME = r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?"
-_NAMESPACE = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+# Generic read-only probes. A pack adds its own (e.g. kubectl) in
+# safety.extra_probes_linux / extra_probes_windows.
 _READ_ONLY_LINUX = [
     re.compile(pattern, re.I) for pattern in [
         r"(uname|date|id|uptime|whoami)(?:\s+-[a-z]+)?",
@@ -250,10 +221,6 @@ _READ_ONLY_LINUX = [
         r"systemctl\s+--failed",
         r"systemctl\s+(?:status|is-active|is-enabled)\s+[a-z0-9@_.-]+",
         r"journalctl\s+-u\s+[a-z0-9@_.-]+(?:\s+-n\s+\d{1,3})?",
-        r"kubectl\s+get\s+(?:pods|nodes|services|events)(?:\s+-A|\s+-n\s+" + _NAMESPACE + r")?(?:\s+-o\s+(?:wide|json|yaml))?",
-        rf"kubectl\s+describe\s+(?:pod|node|service)\s+{_K8S_NAME}(?:\s+-n\s+{_NAMESPACE})?",
-        rf"kubectl\s+logs\s+{_K8S_NAME}(?:\s+-n\s+{_NAMESPACE})?(?:\s+--tail=\d{{1,4}})?",
-        r"(?:crictl|docker)\s+(?:ps|images|info)",
         r"dpkg\s+-l(?:\s+[a-z0-9+._-]+)?",
         r"rpm\s+-q\s+[a-z0-9+._-]+",
         r"apt-cache\s+policy\s+[a-z0-9+._-]+",
@@ -279,7 +246,7 @@ def _allowed_path(path: str) -> bool:
         len(text) <= 200
         and ".." not in text
         and re.fullmatch(_PATH, text) is not None
-        and any(text.startswith(prefix) for prefix in _ALLOWED_PATH_PREFIXES)
+        and any(text.startswith(prefix) for prefix in packs.current().path_prefixes)
     )
 
 
@@ -371,7 +338,7 @@ def _post_generate(prompt: str, num_predict: int = 400) -> dict | None:
 def build_prompt(context: dict) -> str:
     """Builds a constrained prompt: the model chooses from numbered KB steps."""
     lines = [
-        "You are the KubeForge repair planner. Select remediation steps ONLY from the ALLOWED STEPS list.",
+        f"You are the {packs.current().persona} repair planner. Select remediation steps ONLY from the ALLOWED STEPS list.",
         "Never invent commands, paths, package names or actions. You may combine steps from different entries.",
         "Sources with an id starting case- are verified local cases; their commands were proven on a similar host.",
         "If no listed step fits, set manual_review to true and return an empty steps list.",
@@ -457,12 +424,12 @@ def _shared_lines(context: dict) -> list:
 
 def build_probe_prompt(context: dict) -> str:
     lines = [
-        "You are the KubeForge investigator. Given the failure and fresh host evidence, "
+        f"You are the {packs.current().persona} investigator. Given the failure and fresh host evidence, "
         "write 1-3 additional READ-ONLY diagnostic commands that would best explain it.",
         "Commands must be single, read-only, non-chained shell/PowerShell commands. "
         "Never mutate state, read credential files or embed secrets. "
         "If you cannot propose a safe probe, return an empty commands list.",
-        'Return JSON only: {"commands":["kubectl get pods -A"],"confidence":0.0}',
+        'Return JSON only: {"commands":[' + json.dumps(packs.current().probe_example) + '],"confidence":0.0}',
         "",
         *_shared_lines(context),
     ]
@@ -471,7 +438,7 @@ def build_probe_prompt(context: dict) -> str:
 
 def build_freeform_prompt(context: dict) -> str:
     lines = [
-        "You are the KubeForge repair planner. Write an evidence-adaptive remediation plan.",
+        f"You are the {packs.current().persona} repair planner. Write an evidence-adaptive remediation plan.",
         "Use the retrieved playbooks as grounding, but adapt the exact command to the live "
         "evidence (port, PID, path, service name, package name).",
         "Write 1-3 single, reversible commands. Never use destructive operations, "
@@ -515,7 +482,8 @@ def valid_probe_command(command, os_name: str = "linux") -> bool:
     text = str(command or "").strip()
     if not _common_command_checks(text, MAX_PROBE_LENGTH):
         return False
-    patterns = _READ_ONLY_WINDOWS if str(os_name).lower() == "windows" else _READ_ONLY_LINUX
+    windows = str(os_name).lower() == "windows"
+    patterns = (_READ_ONLY_WINDOWS if windows else _READ_ONLY_LINUX) + packs.current().extra_probes["windows" if windows else "linux"]
     if not any(pattern.fullmatch(text) for pattern in patterns):
         return False
     if str(os_name).lower() != "windows":
@@ -537,6 +505,7 @@ def valid_fix_command(command, os_name: str = "linux") -> bool:
     parts = text.split()
     exe, args = parts[0], parts[1:]
     windows = str(os_name).lower() == "windows"
+    pack = packs.current()
 
     if windows:
         return _windows_fix_ok(exe, args)
@@ -544,27 +513,27 @@ def valid_fix_command(command, os_name: str = "linux") -> bool:
     if exe == "systemctl":
         return (
             len(args) == 2 and args[0] in {"restart", "try-restart", "reload", "start", "enable"}
-            and args[1] in _ALLOWED_LINUX_SERVICES
+            and args[1] in pack.linux_services
         )
     if exe in {"swapoff", "swapon"}:
         return args == ["-a"]
     if exe == "modprobe":
-        return len(args) == 1 and args[0] in _ALLOWED_MODULES
+        return len(args) == 1 and args[0] in pack.kernel_modules
     if exe in {"apt-get", "apt", "dnf", "yum"}:
         return (
             len(args) >= 3 and args[0] == "install" and args[1] == "-y"
-            and all(package in _ALLOWED_LINUX_PACKAGES for package in args[2:])
+            and all(package in pack.linux_packages for package in args[2:])
         )
     if exe == "apk":
         return (
             len(args) >= 2 and args[0] == "add"
-            and all(package in _ALLOWED_LINUX_PACKAGES for package in args[1:])
+            and all(package in pack.linux_packages for package in args[1:])
         )
     if exe == "sysctl":
         if len(args) != 2 or args[0] != "-w" or "=" not in args[1]:
             return False
         key, value = args[1].split("=", 1)
-        return key in _ALLOWED_SYSCTLS and value.isdigit() and len(value) <= 8
+        return key in pack.sysctls and value.isdigit() and len(value) <= 8
     if exe in {"mkdir", "touch", "chmod"}:
         if exe == "mkdir":
             return len(args) == 2 and args[0] == "-p" and _allowed_path(args[1])
@@ -574,7 +543,7 @@ def valid_fix_command(command, os_name: str = "linux") -> bool:
             len(args) == 2 and re.fullmatch(r"[0-7]{3,4}", args[0]) is not None
             and _allowed_path(args[1])
         )
-    if exe in {"crictl", "docker"}:
+    if exe in pack.image_pull_tools:
         return (
             len(args) == 2 and args[0] == "pull"
             and re.fullmatch(r"[a-z0-9./_-]+(?::[a-z0-9._-]+)?", args[1]) is not None
@@ -661,7 +630,7 @@ def freeform_plan(context: dict) -> dict | None:
 
 def build_review_prompt(context: dict) -> str:
     lines = [
-        "You are the KubeForge high-level reasoning reviewer.",
+        f"You are the {packs.current().persona} high-level reasoning reviewer.",
         "Compare the hypotheses with the evidence and explain the choice briefly.",
         "You may only prefer an existing hypothesis id. Never write commands, paths or package names.",
         "Return JSON only: "

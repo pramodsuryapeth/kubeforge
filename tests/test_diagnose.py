@@ -13,9 +13,9 @@ os.environ["OUTCOMES_PATH"] = os.path.join(_TMP_DIR, "outcomes.json")
 # Tests exercise the planner by patching it; never call a real local model.
 os.environ["LOCAL_MODEL_ENABLED"] = "false"
 
-from app import outcomes
-from app.diagnose import MIN_AUTO_CONFIDENCE, diagnose
-from app.retriever import retrieve
+from repairmind import outcomes
+from repairmind.diagnose import MIN_AUTO_CONFIDENCE, diagnose
+from repairmind.retriever import retrieve
 
 
 TRANSIENT_EVIDENCE = [{
@@ -98,7 +98,7 @@ class DiagnoseTests(unittest.TestCase):
         # Even a dishonest local-model plan may not bolt an executable step from
         # another playbook onto a manual-only port-conflict match.
         with patch(
-            "app.diagnose.local_model.plan",
+            "repairmind.diagnose.local_model.plan",
             return_value={
                 "confidence": 0.9,
                 "steps": [
@@ -139,7 +139,7 @@ class DiagnoseTests(unittest.TestCase):
 
         # A local model may not turn an existing installation into a takeover.
         with patch(
-            "app.diagnose.local_model.plan",
+            "repairmind.diagnose.local_model.plan",
             return_value={
                 "confidence": 0.9,
                 "steps": [
@@ -341,13 +341,19 @@ class DiagnoseTests(unittest.TestCase):
                 self.assertEqual(result["remediation_plan"][0]["action"], "rerun_with_sigpipe_safe_script")
         self.assertGreaterEqual(result["confidence"], MIN_AUTO_CONFIDENCE)
 
+    # Checks a KubeForge install script, so it needs the KubeForge repo:
+    # KUBEFORGE_DIR=/path/to/kubeforge (skipped when it is not available).
+    _KUBEFORGE_PG = os.path.join(
+        os.environ.get("KUBEFORGE_DIR", os.path.join(os.path.dirname(__file__), "..", "..", "kubeforge")),
+        "backend", "scripts", "linux", "PostgreSQLInstallation.sh",
+    )
+
     @unittest.skipUnless(shutil.which("bash") and shutil.which("awk"), "requires bash and awk")
+    @unittest.skipUnless(os.path.isfile(_KUBEFORGE_PG), "needs the KubeForge repo (set KUBEFORGE_DIR)")
     def test_postgresql_candidate_lookup_survives_pipefail(self):
         """The patched candidate lookup must read the whole pipe, so a producer
         writing more after the Candidate line is never killed by SIGPIPE."""
-        script_path = os.path.join(
-            os.path.dirname(__file__), "..", "..", "backend", "scripts", "linux", "PostgreSQLInstallation.sh"
-        )
+        script_path = self._KUBEFORGE_PG
         with open(script_path, encoding="utf-8") as fh:
             line = next(l.strip() for l in fh if l.strip().startswith('candidate="$(apt-cache policy'))
         self.assertNotRegex(line, r"\bexit\b|\bhead\b|grep -m")
@@ -380,7 +386,7 @@ class DiagnoseTests(unittest.TestCase):
         self.assertEqual(result["remediation_plan"][0]["action"], "rerun_tomcat_installer")
 
     def test_generic_case_signatures_are_neither_learned_nor_retrieved(self):
-        from app import cases
+        from repairmind import cases
         original_path, original_enabled = cases._STORE_PATH, cases._ENABLED
         self.addCleanup(lambda: setattr(cases, "_STORE_PATH", original_path) or setattr(cases, "_ENABLED", original_enabled))
         with tempfile.TemporaryDirectory() as tmp:
@@ -499,7 +505,7 @@ class DiagnoseTests(unittest.TestCase):
             "confidence": 0.95,
             "manual_review": False,
         }
-        with patch("app.diagnose.local_model.plan", return_value=plan):
+        with patch("repairmind.diagnose.local_model.plan", return_value=plan):
             result = diagnose(
                 "br_netfilter and overlay kernel modules are not loaded",
                 [{"command": "lsmod", "stdout": "Module Size Used by", "stderr": "", "exit_code": 0}],
@@ -518,7 +524,7 @@ class DiagnoseTests(unittest.TestCase):
             "confidence": 0.99,
             "manual_review": False,
         }
-        with patch("app.diagnose.local_model.plan", return_value=plan):
+        with patch("repairmind.diagnose.local_model.plan", return_value=plan):
             result = diagnose(
                 "br_netfilter module not loaded — check failed",
                 [{"command": "lsmod", "stdout": "Module Size Used by", "stderr": "", "exit_code": 0}],
@@ -534,7 +540,7 @@ class DiagnoseTests(unittest.TestCase):
             "stderr": "ERROR: Port 8085 is already in use by another process.",
             "exit_code": 1,
         }]
-        with patch("app.diagnose.local_model.plan", return_value=None):
+        with patch("repairmind.diagnose.local_model.plan", return_value=None):
             base = diagnose("Install failed", evidence, suggested_issue_key="inst-port-in-use")
         plan = {
             "root_cause": "port conflict",
@@ -543,14 +549,14 @@ class DiagnoseTests(unittest.TestCase):
             "confidence": 1.0,
             "manual_review": False,
         }
-        with patch("app.diagnose.local_model.plan", return_value=plan):
+        with patch("repairmind.diagnose.local_model.plan", return_value=plan):
             result = diagnose("Install failed", evidence, suggested_issue_key="inst-port-in-use")
         self.assertEqual(result["risk_level"], "high")
         self.assertLessEqual(result["confidence"], round(min(1.0, base["confidence"] + 0.15), 2))
 
     def test_local_model_manual_review_is_respected(self):
         plan = {"manual_review": True, "steps": [], "confidence": 0.9}
-        with patch("app.diagnose.local_model.plan", return_value=plan):
+        with patch("repairmind.diagnose.local_model.plan", return_value=plan):
             result = diagnose(
                 "br_netfilter module not loaded — check failed",
                 [{"command": "lsmod", "stdout": "Module Size Used by", "stderr": "", "exit_code": 0}],

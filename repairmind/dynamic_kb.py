@@ -18,8 +18,8 @@ import re
 import threading
 import time
 
-from app import local_model, runtime_config
-from app.kb_loader import KBValidationError, validate_entry
+from repairmind import local_model, packs, runtime_config
+from repairmind.kb_loader import KBValidationError, validate_entry
 
 _DESTRUCTIVE = [
     re.compile(r"(^|[\s;])(rm|del)\s+(-rf|-fr|/s\s+/q)\b", re.I),
@@ -59,12 +59,13 @@ def _max_entries() -> int:
 
 def _store_file() -> str:
     """Per-tenant dynamic-KB store. Shared path when no tenant is active."""
+    path = packs.current().store_path(_STORE_PATH)
     tenant = runtime_config.tenant_id()
     if not tenant:
-        return _STORE_PATH
+        return path
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", tenant)[:80]
-    base = os.path.dirname(os.path.abspath(_STORE_PATH))
-    return os.path.join(base, f"tenant-{safe}-{os.path.basename(_STORE_PATH)}")
+    base = os.path.dirname(os.path.abspath(path))
+    return os.path.join(base, f"tenant-{safe}-{os.path.basename(path)}")
 
 _lock = threading.Lock()
 
@@ -89,11 +90,7 @@ def _context(value):
     value = value if isinstance(value, dict) else {}
     return {
         "os": _clip(value.get("os") or "linux", 20).lower(),
-        "distro": _clip(value.get("distro"), 60).lower(),
-        "cni": _clip(value.get("cni"), 60).lower(),
-        "method": _clip(value.get("method"), 60).lower(),
-        "stage": _clip(value.get("stage"), 60).lower(),
-        "software": _clip(value.get("software"), 60).lower(),
+        **{field: _clip(value.get(field), 60).lower() for field in packs.current().context_fields},
     }
 
 
@@ -101,8 +98,7 @@ def _identity(payload):
     context = _context(payload.get("context"))
     core = "|".join([
         _clip(payload.get("signature")).lower(),
-        context["os"], context["distro"], context["cni"],
-        context["method"], context["stage"], context["software"],
+        context["os"], *(context[field] for field in packs.current().context_fields),
         "|".join(command.lower() for command in _clean_commands(payload.get("commands"))),
     ])
     return "dyn-" + hashlib.sha1(core.encode("utf-8")).hexdigest()[:16]
@@ -168,11 +164,7 @@ def _build_entry(payload):
         ],
         "risk_level": risk,
         "os": context["os"] or "linux",
-        "distro": [context["distro"]] if context["distro"] else [],
-        "cni": [context["cni"]] if context["cni"] else [],
-        "method": [context["method"]] if context["method"] else [],
-        "stage": [context["stage"]] if context["stage"] else [],
-        "software": [context["software"]] if context["software"] else [],
+        **{field: [context[field]] if context[field] else [] for field in packs.current().context_fields},
         "evidence_commands": [],
     }
     try:

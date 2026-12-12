@@ -8,9 +8,9 @@ import unittest
 
 from pydantic import ValidationError
 
-from app import runtime_config
-from app import main as main_module
-from app.schemas import DiagnoseRequest, DynamicCandidateRequest, EvidenceItem
+from repairmind import runtime_config
+from repairmind import main as main_module
+from repairmind.schemas import DiagnoseRequest, DynamicCandidateRequest, EvidenceItem
 
 
 class ConfigLimitsTests(unittest.TestCase):

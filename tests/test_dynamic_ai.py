@@ -13,8 +13,8 @@ _TMP_DIR = tempfile.mkdtemp(prefix="kubeforge-dynamic-ai-test-")
 os.environ["OUTCOMES_PATH"] = os.path.join(_TMP_DIR, "outcomes.json")
 os.environ["LOCAL_MODEL_ENABLED"] = "false"
 
-from app import local_model  # noqa: E402
-from app.diagnose import diagnose  # noqa: E402
+from repairmind import local_model  # noqa: E402
+from repairmind.diagnose import diagnose  # noqa: E402
 
 # Planner fixture: an entry with a plain allow-listed command. (swap-enabled is
 # now an investigate -> targeted fix procedure, which the model may not rewrite.)

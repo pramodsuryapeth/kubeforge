@@ -1,21 +1,22 @@
 """
 Versioned, validated knowledge-base loader.
 
-KubeForge ships its repair knowledge as JSON under kb/v1. Keeping it outside
-Python makes it reviewable and lets a deployment replace/extend knowledge with
-a mounted file without editing service code. All entries are validated at
+Each domain pack ships its repair knowledge as JSON (packs/<name>/kb). Keeping
+it outside Python makes it reviewable and lets a deployment replace/extend
+knowledge with a mounted file without editing service code. The context tag
+fields and allowed platforms come from the active pack. All entries are validated at
 import time so a malformed playbook cannot silently become an auto-fix.
 """
 import json
 import re
 from pathlib import Path
 
-KB_ROOT = Path(__file__).resolve().parent.parent / "kb"
+from repairmind import packs
+
 KB_VERSION = "v1"
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,96}$")
 _RISK_LEVELS = {"low", "medium", "high"}
-_PLATFORMS = {"linux", "windows"}
 _DESTRUCTIVE = [
     re.compile(r"(^|[\s;])(rm|del)\s+(-rf|/s\s+/q)\s+[\"']?/(?:\s|$|[\"'])", re.I),
     re.compile(r"\bmkfs\b", re.I),
@@ -154,7 +155,8 @@ def validate_entry(entry, source):
         raise KBValidationError(f"{source}: {entry_id} has invalid risk_level {risk!r}")
 
     platforms = _string_list(entry.get("os") or entry.get("platforms") or "linux", "os", entry_id, source)
-    if not platforms or any(platform not in _PLATFORMS for platform in platforms):
+    pack = packs.current()
+    if not platforms or any(platform not in pack.platforms for platform in platforms):
         raise KBValidationError(f"{source}: {entry_id} has invalid os {platforms!r}")
 
     remediation = entry.get("remediation")
@@ -215,11 +217,7 @@ def validate_entry(entry, source):
         "priority": priority,
         "os": platforms[0] if len(platforms) == 1 else "linux",
         "os_list": platforms,
-        "distro": _string_list(entry.get("distro"), "distro", entry_id, source),
-        "cni": _string_list(entry.get("cni"), "cni", entry_id, source),
-        "method": _string_list(entry.get("method"), "method", entry_id, source),
-        "stage": _string_list(entry.get("stage"), "stage", entry_id, source),
-        "software": _string_list(entry.get("software"), "software", entry_id, source),
+        **{field: _string_list(entry.get(field), field, entry_id, source) for field in pack.context_fields},
         "evidence_commands": _string_list(
             entry.get("evidence_commands") or entry.get("evidence"), "evidence_commands", entry_id, source
         ),
@@ -228,8 +226,11 @@ def validate_entry(entry, source):
 
 
 def load_knowledge_base(root=None, version=KB_VERSION):
-    """Loads and validates every JSON file in kb/<version> in filename order."""
-    base = Path(root) if root else KB_ROOT / version
+    """Loads and validates every JSON file of a pack's KB folder in filename order.
+
+    ``root`` defaults to the active pack's kb_dir. Validation uses the active
+    pack's context fields and platforms."""
+    base = Path(root) if root else packs.current().kb_dir
     if not base.is_dir():
         raise KBValidationError(f"knowledge directory is missing: {base}")
 

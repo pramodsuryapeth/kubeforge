@@ -24,7 +24,7 @@ import re
 import threading
 import time
 
-from app import runtime_config
+from repairmind import packs, runtime_config
 
 _STORE_PATH = os.environ.get("EXPERIENCE_PATH") or os.path.join(
     os.path.dirname(__file__), "..", "data", "experience.json"
@@ -39,7 +39,15 @@ RECENT_WINDOW = 5
 MAX_HOSTS = 20
 MAX_COMMANDS = 6
 MAX_TEXT = 240
-CONTEXT_KEYS = ("os", "method", "cni", "software")
+def context_keys() -> tuple:
+    """"os" plus the active pack's learning fields (KubeForge: method, cni, software)."""
+    return ("os", *packs.current().learning_fields)
+
+
+def __getattr__(name):  # CONTEXT_KEYS kept for existing callers
+    if name == "CONTEXT_KEYS":
+        return context_keys()
+    raise AttributeError(name)
 
 _lock = threading.Lock()
 
@@ -64,12 +72,13 @@ def enabled() -> bool:
 
 
 def _store_file() -> str:
+    path = packs.current().store_path(_STORE_PATH)
     tenant = runtime_config.tenant_id()
     if not tenant:
-        return _STORE_PATH
+        return path
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", tenant)[:80]
-    base = os.path.dirname(os.path.abspath(_STORE_PATH))
-    return os.path.join(base, f"tenant-{safe}-{os.path.basename(_STORE_PATH)}")
+    base = os.path.dirname(os.path.abspath(path))
+    return os.path.join(base, f"tenant-{safe}-{os.path.basename(path)}")
 
 
 def _clip(value, limit=MAX_TEXT) -> str:
@@ -99,7 +108,7 @@ def pick_signature(experience_signature=None, signatures=None, failure_info=None
 
 def _context(value) -> dict:
     value = value if isinstance(value, dict) else {}
-    return {key: _clip(value.get(key), 60).lower() for key in CONTEXT_KEYS}
+    return {key: _clip(value.get(key), 60).lower() for key in context_keys()}
 
 
 def _commands(value) -> list:
@@ -117,7 +126,7 @@ def fix_key(kb_id=None, commands=None) -> str:
 
 
 def _record_key(signature: str, context: dict, key: str) -> str:
-    core = "|".join([signature, *(context[k] for k in CONTEXT_KEYS), key])
+    core = "|".join([signature, *(context[k] for k in context_keys()), key])
     return hashlib.sha1(core.encode("utf-8")).hexdigest()[:20]
 
 

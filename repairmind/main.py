@@ -1,10 +1,13 @@
 """
-KubeForge AI service.
+RepairMind service.
 
-Thin FastAPI wrapper around app.diagnose.diagnose(): validates the request,
+Thin FastAPI wrapper around repairmind.diagnose.diagnose(): validates the request,
 runs evidence-based retrieval + synthesis, and returns a typed response.
 Also exposes /feedback so verified outcomes can improve future ranking, and a
 small authenticated dynamic-KB review API for approved reusable fixes.
+
+Everything domain-specific comes from packs (repairmind.packs): each request may
+name a ``pack``; without one the service's default pack is used.
 """
 import hmac
 import os
@@ -15,30 +18,37 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
-from app import cases, dynamic_kb, experience, local_model, reasoning, runtime_config
-from app.schemas import (
+from repairmind import cases, dynamic_kb, experience, local_model, packs, reasoning, runtime_config
+from repairmind.schemas import (
     ApprovalRequest, DiagnoseRequest, DiagnoseResponse, DynamicCandidateRequest,
     DynamicOutcomeRequest, ExperienceRequest, FeedbackRequest, ProbeRequest, ProbeResponse,
     RejectRequest, VerifiedCaseRequest,
 )
-from app.diagnose import diagnose as run_diagnosis
-from app.knowledge_base import KNOWLEDGE_BASE
-from app.kb_loader import KB_VERSION
-from app.local_model import status as local_model_status
-from app.outcomes import record_outcome, all_stats
+from repairmind.diagnose import diagnose as run_diagnosis
+from repairmind.kb_loader import KB_VERSION
+from repairmind.local_model import status as local_model_status
+from repairmind.outcomes import record_outcome, all_stats
 
 _ADMIN_TOKEN = os.getenv("AI_ADMIN_TOKEN") or ""
 # Resource guard: the backend clips evidence before sending; this stops a direct
 # caller from streaming an unbounded body into memory/JSON parsing.
 _MAX_REQUEST_BYTES = int(os.getenv("AI_MAX_REQUEST_BYTES", "1048576") or 1048576)
 
+# Load and validate every installed pack at startup: a malformed or unsafe
+# playbook fails loudly here instead of reaching the safety engine.
+for _pack in packs.load_all().values():
+    _ = _pack.kb
+_DEFAULT_PACK = packs.default()
+
 app = FastAPI(
-    title="KubeForge AI Service",
+    title="RepairMind",
     description=(
-        "Evidence-based diagnosis and remediation planning for Kubernetes node "
-        "readiness, software installation and Kerberos setup failures."
+        "Evidence-based diagnosis, remediation planning and learning for software "
+        "installation and operations failures. Domain knowledge and safety policy "
+        "come from pluggable packs. Installed packs: "
+        + ", ".join(f"{p.name} ({p.title})" for p in packs.load_all().values())
     ),
-    version="1.2.0",
+    version="2.0.0",
 )
 
 
@@ -87,8 +97,6 @@ app.add_middleware(
     allow_headers=["Content-Type", "X-Admin-Token"],
 )
 
-_KNOWN_IDS = {entry["id"] for entry in KNOWLEDGE_BASE}
-
 
 def _require_admin(token):
     """Dynamic knowledge is the only writable trust boundary in this service."""
@@ -104,6 +112,10 @@ def _request_config(req):
     context is reset in ``finally`` so nothing leaks between requests. When the
     client sends no config the service uses the legacy environment defaults.
     """
+    try:
+        pack = packs.get(getattr(req, "pack", None))
+    except packs.PackError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     token = runtime_config.activate(
         runtime_config.build(
             getattr(req, "config", None),
@@ -111,31 +123,51 @@ def _request_config(req):
         )
     )
     try:
-        yield
+        with packs.use(pack):
+            yield
     finally:
         runtime_config.reset(token)
 
 
+@contextmanager
+def _query_scope(pack_name=None, tenant_id=None):
+    """Same scoping for GET endpoints (pack and tenant from the query string)."""
+    class _Q:
+        pass
+    q = _Q()
+    q.pack, q.tenant_id, q.config = pack_name, tenant_id, None
+    with _request_config(q):
+        yield
+
+
 def _is_known_id(matched_id):
     return (
-        matched_id in _KNOWN_IDS
+        matched_id in packs.current().known_ids
         or matched_id in cases.known_ids()
         or matched_id in dynamic_kb.known_ids()
     )
 
 
 def _linked_kb_id(matched_id):
-    if matched_id in _KNOWN_IDS:
+    if matched_id in packs.current().known_ids:
         return matched_id
     return cases.linked_kb_id(matched_id) or matched_id
 
 
 @app.get("/health")
-def health():
+def health(pack: Optional[str] = None):
+    with _query_scope(pack):
+        return _health()
+
+
+def _health():
+    current = packs.current()
     return {
         "status": "ok",
-        "service": "kubeforge-ai",
-        "knowledge_entries": len(KNOWLEDGE_BASE),
+        "service": "repairmind",
+        "pack": current.name,
+        "packs": sorted(packs.load_all()),
+        "knowledge_entries": len(current.kb),
         "knowledge_version": KB_VERSION,
         "local_model": local_model_status(),
         "reasoning": reasoning.status(),
@@ -158,7 +190,7 @@ def diagnose_endpoint(req: DiagnoseRequest) -> DiagnoseResponse:
             issue_key=req.issue_key,
             issue_label=req.issue_label,
             current_state=req.current_state,
-            requirements=req.kubernetes_requirements,
+            requirements=req.requirements,
             signatures=req.failure_signatures,
             suggested_issue_key=req.suggested_issue_key,
             context=req.context,
@@ -258,33 +290,42 @@ def case_endpoint(req: VerifiedCaseRequest):
 
 
 @app.get("/stats")
-def stats_endpoint():
+def stats_endpoint(pack: Optional[str] = None, tenant_id: Optional[str] = None):
     """Real-world track record of knowledge entries, cases and dynamic entries."""
+    with _query_scope(pack, tenant_id):
+        return {
+            "pack": packs.current().name,
+            "knowledge": all_stats(),
+            "cases": cases.status(),
+            "dynamic_kb": dynamic_kb.status(),
+        }
+
+
+@app.get("/packs")
+def packs_endpoint():
+    """Installed domain packs; "default" is used when a request names none."""
     return {
-        "knowledge": all_stats(),
-        "cases": cases.status(),
-        "dynamic_kb": dynamic_kb.status(),
+        "default": _DEFAULT_PACK.name,
+        "packs": [p.summary() for p in packs.load_all().values()],
     }
 
 
 @app.get("/knowledge")
-def knowledge_endpoint():
-    """Machine-readable list of known failure patterns and their context."""
-    return [
-        {
-            "id": entry["id"],
-            "title": entry["title"],
-            "os": entry.get("os", "linux"),
-            "risk_level": entry.get("risk_level", "medium"),
-            "distro": entry.get("distro", []),
-            "cni": entry.get("cni", []),
-            "method": entry.get("method", []),
-            "stage": entry.get("stage", []),
-            "software": entry.get("software", []),
-            "evidence_commands": entry.get("evidence_commands", []),
-        }
-        for entry in KNOWLEDGE_BASE
-    ]
+def knowledge_endpoint(pack: Optional[str] = None):
+    """Machine-readable list of the pack's known failure patterns and their context."""
+    with _query_scope(pack):
+        current = packs.current()
+        return [
+            {
+                "id": entry["id"],
+                "title": entry["title"],
+                "os": entry.get("os", "linux"),
+                "risk_level": entry.get("risk_level", "medium"),
+                **{field: entry.get(field, []) for field in current.context_fields},
+                "evidence_commands": entry.get("evidence_commands", []),
+            }
+            for entry in current.kb
+        ]
 
 
 # ---- Dynamic knowledge (approval-gated) ---------------------------------
@@ -292,14 +333,12 @@ def knowledge_endpoint():
 @app.get("/dynamic-kb")
 def dynamic_kb_list(
     tenant_id: Optional[str] = None,
+    pack: Optional[str] = None,
     x_admin_token: Optional[str] = Header(default=None),
 ):
     _require_admin(x_admin_token)
-    token = runtime_config.activate(runtime_config.build(None, tenant_id))
-    try:
+    with _query_scope(pack, tenant_id):
         return {"status": dynamic_kb.status(), "entries": dynamic_kb.list_entries()}
-    finally:
-        runtime_config.reset(token)
 
 
 @app.post("/dynamic-kb/candidates")
