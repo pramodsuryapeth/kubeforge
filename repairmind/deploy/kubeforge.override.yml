@@ -1,0 +1,10 @@
+# Run KubeForge with RepairMind as its AI service, without changing KubeForge's files.
+#   cd ~/Desktop/kubeforge
+#   docker compose -f docker-compose.yml -f ../repairmind/deploy/kubeforge.override.yml up -d --build
+# Paths here are relative to the KubeForge folder (the first compose file).
+services:
+  ai-service:
+    build: ../repairmind
+    environment:
+      DEFAULT_PACK: kubeforge            # KubeForge's backend sends no "pack" field
+      OUTCOMES_PATH: /data/outcomes.json # keep verified outcomes on the ai-data volume
