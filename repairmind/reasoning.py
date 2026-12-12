@@ -82,7 +82,9 @@ def risk_after_confidence(risk_level, confidence) -> str:
     current = str(risk_level or "medium").strip().lower()
     if current not in {"low", "medium", "high"}:
         current = "high"
-    if float(confidence or 0.0) < _CHECK_CONFIDENCE and current == "low":
+    # Strictly above: a match sitting exactly on the threshold is not yet
+    # trustworthy enough for a low-risk (unattended) label.
+    if float(confidence or 0.0) <= _CHECK_CONFIDENCE and current == "low":
         return "medium"
     return current
 

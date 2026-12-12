@@ -1,0 +1,476 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "kubernetes-apt-repo-missing",
+      "title": "Kubernetes apt repository (pkgs.k8s.io) is not configured",
+      "keywords": [
+        "Unable to locate package kubelet",
+        "Unable to locate package kubeadm",
+        "Unable to locate package kubectl",
+        "Package 'kubeadm' has no installation candidate",
+        "Package 'kubelet' has no installation candidate",
+        "pkgs.k8s.io"
+      ],
+      "root_cause": "kubelet, kubeadm and kubectl are not in Ubuntu's own archive. They come from the Kubernetes community repository pkgs.k8s.io, one repository per minor version. Without it apt cannot find the packages, and retrying the install or restarting containerd changes nothing.",
+      "remediation": [
+        {
+          "action": "add_repository",
+          "description": "Add the signed pkgs.k8s.io repository for Kubernetes v1.30 and refresh the index",
+          "command": "bash -c 'set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq apt-transport-https ca-certificates curl gpg; install -d -m 0755 /etc/apt/keyrings; curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.30/deb/Release.key | gpg --dearmor --yes -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg; echo \"deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.30/deb/ /\" > /etc/apt/sources.list.d/kubernetes.list; apt-get update -qq; apt-cache policy kubeadm | head -3'",
+          "rollback": "rm -f /etc/apt/sources.list.d/kubernetes.list /etc/apt/keyrings/kubernetes-apt-keyring.gpg && apt-get update -qq"
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubeadm",
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "apt-cache policy kubelet kubeadm kubectl 2>&1 | head -20",
+        "ls -l /etc/apt/sources.list.d/ /etc/apt/keyrings/ 2>&1",
+        "cat /etc/apt/sources.list.d/kubernetes.list 2>&1 || true",
+        "curl -sS -o /dev/null -w '%{http_code}' https://pkgs.k8s.io/core:/stable:/v1.30/deb/Release.key 2>&1 || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "duplicate-node-name",
+      "title": "Two nodes report the same name (cloned VMs share a hostname)",
+      "keywords": [
+        "a Node with name",
+        "already exists in the cluster",
+        "node password rejected",
+        "duplicate hostname",
+        "found a Node with the same name",
+        "nodes is forbidden: node",
+        "cannot modify node"
+      ],
+      "root_cause": "Kubernetes identifies nodes by name, which defaults to the OS hostname. VMs cloned from one template often keep the same hostname, so the second node is rejected or overwrites the first when it joins.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Give every node a unique name: KubeForge sets the node name from the project's VM name (RKE2 node-name, kubeadm --node-name). If a node already joined under the shared name, reset that node and join again, or run hostnamectl set-hostname <unique-name> on it.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubeadm",
+        "rke2",
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning",
+        "validation"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "hostnamectl --static 2>&1",
+        "cat /etc/hostname 2>&1",
+        "kubectl get nodes -o wide 2>&1 || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubeadm-already-initialized",
+      "title": "kubeadm finds an earlier (partial) cluster on the node",
+      "keywords": [
+        "[ERROR Port-6443]",
+        "Port 6443 is in use",
+        "[ERROR Port-10250]",
+        "[ERROR Port-10259]",
+        "[ERROR Port-10257]",
+        "[ERROR FileAvailable--etc-kubernetes-manifests",
+        "[ERROR DirAvailable--var-lib-etcd]",
+        "[ERROR FileAvailable--etc-kubernetes-kubelet.conf]",
+        "already exists",
+        "kubeadm reset"
+      ],
+      "root_cause": "A previous kubeadm init or join left manifests, certificates, etcd data or a running kubelet behind. kubeadm's preflight refuses to overwrite them. kubeadm reset removes that state so init/join can run cleanly.",
+      "remediation": [
+        {
+          "action": "reset_kubeadm",
+          "description": "Reset the earlier kubeadm state on this node (removes its cluster membership and local etcd data)",
+          "command": "bash -c 'kubeadm reset -f && rm -rf /etc/cni/net.d /root/.kube/config && systemctl restart containerd'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "ls -la /etc/kubernetes /etc/kubernetes/manifests 2>&1 | head -40",
+        "ss -ltnp 2>/dev/null | grep -E ':(6443|2379|2380|10250|10257|10259)\\b' || true",
+        "systemctl is-active kubelet containerd 2>&1"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubeadm-kubelet-not-healthy",
+      "title": "kubelet did not become healthy during kubeadm init/join",
+      "keywords": [
+        "[kubelet-check] It seems like the kubelet isn't running or healthy",
+        "The kubelet is not running",
+        "timed out waiting for the condition",
+        "wait-control-plane",
+        "kubelet-check",
+        "error execution phase wait-control-plane"
+      ],
+      "root_cause": "kubeadm waits for kubelet to start the control-plane static pods. On Ubuntu the containerd package defaults to the cgroupfs driver while kubelet uses systemd, so kubelet keeps restarting and the control plane never comes up.",
+      "remediation": [
+        {
+          "action": "configure_runtime",
+          "description": "Switch containerd to the systemd cgroup driver and restart containerd and kubelet",
+          "command": "bash -c 'mkdir -p /etc/containerd && containerd config default > /etc/containerd/config.toml && sed -i \"s/SystemdCgroup = false/SystemdCgroup = true/\" /etc/containerd/config.toml && systemctl restart containerd && systemctl restart kubelet'",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "journalctl -u kubelet -n 80 --no-pager 2>&1",
+        "containerd config dump 2>/dev/null | grep -n SystemdCgroup || true",
+        "crictl --runtime-endpoint unix:///run/containerd/containerd.sock ps -a 2>&1 | head -20"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubeadm-image-pull-failed",
+      "title": "Control-plane images could not be pulled from registry.k8s.io",
+      "keywords": [
+        "failed to pull image",
+        "registry.k8s.io",
+        "ErrImagePull",
+        "ImagePullBackOff",
+        "[ERROR ImagePull]"
+      ],
+      "root_cause": "kubeadm pulls the control-plane images before init. DNS failures, a proxy or a transient registry error stop the pull; once the host can reach registry.k8s.io, pulling the images again is enough.",
+      "remediation": [
+        {
+          "action": "pull_images",
+          "description": "Pull the control-plane images again",
+          "command": "kubeadm config images pull",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubeadm"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "getent hosts registry.k8s.io 2>&1 || true",
+        "curl -sS -o /dev/null -w '%{http_code}' https://registry.k8s.io/v2/ 2>&1 || true",
+        "cat /etc/resolv.conf 2>&1"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubespray-become-password-missing",
+      "title": "Kubespray cannot become root on the target hosts",
+      "keywords": [
+        "Missing sudo password",
+        "sudo: a password is required",
+        "privilege escalation prompt",
+        "Incorrect sudo password",
+        "become_pass",
+        "ansible_become_password"
+      ],
+      "root_cause": "Kubespray runs every task with sudo. When the SSH user needs a password for sudo and none is passed to Ansible, every task fails at privilege escalation before anything is installed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Store the sudo password with the host's vault credential (KubeForge passes it as ansible_become_password), or allow passwordless sudo for the SSH user on each node.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "sudo -n true 2>&1 && echo passwordless-sudo-ok || echo sudo-needs-password",
+        "id 2>&1"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubespray-download-failed",
+      "title": "Kubespray could not download Kubernetes binaries or images",
+      "keywords": [
+        "Download_file | Download item",
+        "Failed to download",
+        "urlopen error",
+        "Request failed",
+        "Could not resolve host",
+        "Temporary failure in name resolution",
+        "download_file",
+        "github.com",
+        "dl.k8s.io",
+        "fatal: [",
+        "\"attempts\": 4"
+      ],
+      "root_cause": "Kubespray downloads kubeadm, kubelet, etcd, CNI binaries and images from dl.k8s.io, github.com and registries. DNS, proxy or egress problems make those tasks fail after their retries. The fix is network access, not a re-run.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check DNS and outbound HTTPS from every node to dl.k8s.io, github.com and registry.k8s.io, then run Kubespray again; already downloaded files are reused.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "getent hosts dl.k8s.io github.com registry.k8s.io 2>&1 || true",
+        "curl -sS -o /dev/null -w 'dl.k8s.io %{http_code}\\n' https://dl.k8s.io/ 2>&1 || true",
+        "curl -sS -o /dev/null -w 'github %{http_code}\\n' https://github.com/ 2>&1 || true",
+        "cat /etc/resolv.conf 2>&1"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubespray-etcd-unhealthy",
+      "title": "etcd did not become healthy during Kubespray",
+      "keywords": [
+        "Wait for etcd cluster to be healthy",
+        "etcd cluster is unavailable or misconfigured",
+        "etcdctl",
+        "endpoint health",
+        "context deadline exceeded",
+        "etcd | Configure"
+      ],
+      "root_cause": "etcd members must reach each other on TCP 2379-2380 and need closely synchronised clocks. A firewall or clock drift keeps the cluster from forming, so Kubespray times out waiting for it.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Allow TCP 2379-2380 between control-plane nodes, make sure time sync is active (timedatectl), then run Kubespray again.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "systemctl status etcd --no-pager 2>&1 | head -20",
+        "journalctl -u etcd -n 60 --no-pager 2>&1",
+        "timedatectl 2>&1 | head -8",
+        "ufw status 2>&1 || true",
+        "ss -ltnp 2>/dev/null | grep -E ':(2379|2380)\\b' || true"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubespray-kubelet-failed",
+      "title": "kubelet failed to start on a Kubespray node",
+      "keywords": [
+        "Ensure kubelet is started",
+        "kubelet.service: Main process exited",
+        "kubelet.service failed",
+        "Kubelet | Ensure",
+        "Unable to start service kubelet"
+      ],
+      "root_cause": "kubelet exits when swap is on, the runtime is not running, or its config is invalid. The kubelet journal says which.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Read the kubelet journal on the failing node; fix swap/runtime/config as it says, then run Kubespray again.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "journalctl -u kubelet -n 80 --no-pager 2>&1",
+        "swapon --show 2>&1",
+        "systemctl is-active containerd 2>&1"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "kubespray-ansible-version-unsupported",
+      "title": "Ansible version is not supported by this Kubespray release",
+      "keywords": [
+        "Ansible must be between",
+        "ansible-core",
+        "Ansible version",
+        "is not supported by this version of Kubespray",
+        "Ensure minimum ansible version"
+      ],
+      "root_cause": "Each Kubespray release supports a narrow ansible-core range. The controller has a different version installed.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "On the KubeForge Kubespray controller, install the versions pinned in Kubespray's requirements.txt (pip install -r requirements.txt) and run again.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "evidence_commands": [
+        "ansible --version 2>&1 | head -3"
+      ],
+      "priority": 1.0
+    },
+    {
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning",
+        "preflight"
+      ],
+      "software": [],
+      "priority": 1.0,
+      "id": "kubespray-apt-lock-held",
+      "title": "apt/dpkg is locked by another process (often unattended-upgrades on a fresh VM)",
+      "keywords": [
+        "Could not get lock /var/lib/dpkg/lock-frontend",
+        "Could not get lock /var/lib/apt/lists/lock",
+        "Unable to acquire the dpkg frontend lock",
+        "is another process using it",
+        "dpkg was interrupted",
+        "unattended-upgr"
+      ],
+      "root_cause": "A fresh Ubuntu VM runs unattended-upgrades or apt-daily right after boot and holds the dpkg lock. Kubespray's package tasks fail when they cannot get the lock. Waiting for the running apt job is safe; killing it can corrupt dpkg.",
+      "remediation": [
+        {
+          "action": "wait_for_apt",
+          "description": "Wait (up to 10 minutes) for the running apt/dpkg job to finish without killing it, then finish any interrupted dpkg configuration.",
+          "command": "for i in $(seq 120); do fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock >/dev/null 2>&1 || break; sleep 5; done; if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then echo 'apt still busy after 10 minutes' >&2; exit 1; fi; DEBIAN_FRONTEND=noninteractive dpkg --configure -a",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "evidence_commands": [
+        "ps -eo pid,etime,cmd | grep -E 'apt|dpkg|unattended' | grep -v grep || true",
+        "fuser -v /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock 2>&1 || true",
+        "systemctl list-jobs --no-pager 2>&1 | head -20",
+        "tail -20 /var/log/unattended-upgrades/unattended-upgrades.log 2>&1 || true"
+      ]
+    },
+    {
+      "os": "linux",
+      "distro": [],
+      "cni": [],
+      "method": [
+        "kubespray"
+      ],
+      "stage": [
+        "provisioning"
+      ],
+      "software": [],
+      "priority": 1.0,
+      "id": "kubespray-insufficient-resources",
+      "title": "Node has less memory or CPU than Kubespray requires",
+      "keywords": [
+        "minimal_master_memory_mb",
+        "minimal_node_memory_mb",
+        "ansible_memtotal_mb",
+        "ansible_processor_vcpus",
+        "Stop if memory is too small",
+        "Stop if even number of etcd hosts",
+        "assertion failed"
+      ],
+      "root_cause": "Kubespray asserts minimum resources: 1500 MB RAM on control-plane nodes, 1024 MB on workers, and at least 2 vCPUs for control planes. The assertion fails before anything is installed. The VM needs more resources; overriding the check leads to an unstable cluster.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Give the node more memory/CPU (control plane: 2 vCPU, 2 GB+; worker: 1 GB+), then run setup again. Do not set ignore_assert_errors.",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "evidence_commands": [
+        "free -m",
+        "nproc",
+        "cat /proc/meminfo | head -3"
+      ]
+    }
+  ]
+}
