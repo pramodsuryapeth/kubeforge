@@ -549,13 +549,32 @@ def _diagnose(
 
     skipped = []
     kept = []
+    exact_skipped = False
     for hit in results:
         reason = _skip_reason(hit, exp_signature, exp_context, exclude_ids, failed_commands)
         if reason:
             skipped.append(f"skipped {hit.entry.get('kb_id') or hit.entry.get('id')}: {reason}")
+            exact_skipped = exact_skipped or bool(hit.exact_key)
         else:
             kept.append(hit)
     results = kept[:top_k]
+
+    # The caller named the exact check that failed and its own fix was already
+    # tried. Another entry that merely shares a stray evidence line (for
+    # example "kubectl: command not found" next to a sysctl check) is a
+    # different problem, not the next hypothesis: hand it to a human instead
+    # of offering an unrelated command with high confidence.
+    if exact_skipped and not any(hit.exact_key for hit in results):
+        manual = _manual_diagnosis(results, query)
+        manual["signals"] = list(manual.get("signals") or []) + skipped + [
+            f"exact fix for {preferred_id} already tried; other matches describe a different problem",
+        ]
+        manual["explanation"] = (
+            f"The known fix for {preferred_id} was already tried in this repair run and the check still "
+            "fails. The remaining matches are about a different problem, so no unrelated command is offered. "
+            + manual.get("explanation", "")
+        )
+        return manual
 
     if not results or results[0].score < MIN_MATCH_SCORE:
         manual = _manual_diagnosis(results, query)

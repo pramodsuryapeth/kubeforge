@@ -78,6 +78,25 @@ class ExperienceTests(unittest.TestCase):
         failed = _diagnose(failed_commands=commands)
         self.assertNotEqual(failed["matched_id"], "swap-enabled")
 
+    def test_skipped_exact_fix_does_not_fall_through_to_an_unrelated_entry(self):
+        # RKE2 run 2026-12-12: the sysctl check's own playbook was already tried,
+        # and a stray "kubectl: command not found" line made the AI offer
+        # "apt-get install kubectl" for a kernel setting.
+        failure = "net.bridge.bridge-nf-call-iptables = 1 — check failed on master-01 (192.168.1.59)"
+        evidence = [
+            {"command": "cat /proc/sys/net/bridge/bridge-nf-call-iptables", "stdout": "0", "stderr": "", "exit_code": 0},
+            {"command": "kubectl version --client", "stdout": "", "stderr": "bash: kubectl: command not found", "exit_code": 127},
+        ]
+        kwargs = dict(os="linux", suggested_issue_key="sysctl-bridge-nf-call-iptables",
+                      context={"method": "RKE2", "cni": "Calico", "stage": "preflight"})
+        self.assertEqual(diagnose(failure, evidence, **kwargs)["matched_id"], "sysctl-bridge-nf-call-iptables")
+        retried = diagnose(failure, evidence, exclude_ids=["sysctl-bridge-nf-call-iptables"], **kwargs)
+        self.assertTrue(retried["abstained"])
+        self.assertIsNone(retried["matched_id"])
+        commands = [s.get("command") for s in retried["remediation_plan"] if s.get("command")]
+        self.assertEqual(commands, [])
+        self.assertTrue(any("already tried" in s for s in retried["signals"]))
+
     def test_success_on_several_hosts_makes_a_fix_proven(self):
         baseline = _diagnose()
         commands = [s["command"] for s in baseline["remediation_plan"] if s.get("command")]
