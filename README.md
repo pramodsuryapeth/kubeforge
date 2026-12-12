@@ -257,10 +257,26 @@ Rejected ideas stay rejected even if the same failure is seen again. No model-ge
 frontend/    React UI, API client, in-app docs and screenshots
 backend/     Express APIs, SSH/WinRM engines, installers, repair harness, tests
 ai-service/  FastAPI engine, knowledge base, Python tests
+repairmind/  The same AI engine split out as a pluggable product (packs per app)
 docs/        Hosted documentation and screenshots
 scripts/     Deployment and documentation helpers
 docker-compose.yml
 ```
+
+### Running with RepairMind
+
+`repairmind/` is the AI service separated from KubeForge: one engine with
+knowledge packs (`packs/kubeforge` is KubeForge's). It answers the same API as
+`ai-service/`, so KubeForge needs no code change. To use it instead of
+`ai-service/`:
+
+```bash
+docker compose -f docker-compose.yml -f repairmind/deploy/kubeforge.override.yml up -d --build
+# MongoDB Atlas setup:
+docker compose -f docker-compose.atlas.yml -f repairmind/deploy/kubeforge.override.yml up -d --build
+```
+
+See [repairmind/README.md](repairmind/README.md) for packs, evaluation and tests.
 
 ---
 

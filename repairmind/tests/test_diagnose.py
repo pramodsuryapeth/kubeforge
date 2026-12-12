@@ -344,7 +344,8 @@ class DiagnoseTests(unittest.TestCase):
     # Checks a KubeForge install script, so it needs the KubeForge repo:
     # KUBEFORGE_DIR=/path/to/kubeforge (skipped when it is not available).
     _KUBEFORGE_PG = os.path.join(
-        os.environ.get("KUBEFORGE_DIR", os.path.join(os.path.dirname(__file__), "..", "..", "kubeforge")),
+        # default: the KubeForge repo that contains this repairmind/ folder
+        os.environ.get("KUBEFORGE_DIR", os.path.join(os.path.dirname(__file__), "..", "..")),
         "backend", "scripts", "linux", "PostgreSQLInstallation.sh",
     )
 

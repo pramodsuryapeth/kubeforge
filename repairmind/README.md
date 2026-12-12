@@ -101,5 +101,6 @@ the safety gates, all 196 model prompts and the loaded KB, the output is
 identical to the original KubeForge `ai-service`.
 
 `tests/test_diagnose.py` has one test that reads a KubeForge install script; it
-runs when the KubeForge repo is found (`KUBEFORGE_DIR`, default `../kubeforge`)
+runs when the KubeForge repo is found (`KUBEFORGE_DIR`, default: the repo that contains
+this `repairmind/` folder)
 and is skipped otherwise.
