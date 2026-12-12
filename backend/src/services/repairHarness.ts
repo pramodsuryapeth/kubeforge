@@ -3,7 +3,9 @@ import mod_48 from './safetyEngine.ts';
 import mod_49 from './evidenceEngine.ts';
 import mod_50 from './failureInvestigator.ts';
 import mod_51 from './evidenceCatalog.ts';
+import crypto from 'crypto';
 import manualPlaybooks from './manualPlaybooks.ts';
+import targetedFix from './targetedFix.ts';
 import { containsSecretMaterial } from './dynamicAiGuard.ts';
 const { evaluateSafety, isHardBlocked, MIN_AUTO_CONFIDENCE } = mod_48;
 const { collectDynamicEvidence } = mod_49;
@@ -68,13 +70,61 @@ function manualNote(diagnosis: any) {
 async function recordOutcome(diagnosis: any, success: any, details: any = {}, tenantId: any = null) {
   const matchedId = diagnosis && diagnosis.matched_id ? diagnosis.matched_id : null;
   const verifiedCase = details.verifiedCase || null;
+  const scope = (diagnosis && diagnosis.experienceScope) || {};
+  const tenant = tenantId || scope.tenantId || null;
+  // Experience memory learns from failures too, keyed by the error the fix
+  // was meant to solve. Recorded independently of the coarse outcome below.
+  await recordExperience(diagnosis, success, details, tenant);
   if (!matchedId && !verifiedCase) return false;
   return aiClient.reportOutcome({
     matchedId,
     success: Boolean(success),
     case: verifiedCase,
-    tenantId,
+    tenantId: tenant,
   });
+}
+
+function attemptedCommands(diagnosis: any, details: any = {}) {
+  // A targeted fix touches different files/lines on every VM. Its identity
+  // for learning is the reviewed template, so "proven" can accumulate.
+  if (diagnosis && diagnosis.targeted && Array.isArray(diagnosis.targeted.templates)) {
+    return diagnosis.targeted.templates;
+  }
+  const fromCase = details.verifiedCase && Array.isArray(details.verifiedCase.commands)
+    ? details.verifiedCase.commands : [];
+  if (fromCase.length) return fromCase;
+  const fromEntries = (details.entries || [])
+    .map((entry: any) => entry && entry.command)
+    .filter((command: any) => typeof command === 'string' && command.trim());
+  if (fromEntries.length) return fromEntries;
+  return (diagnosis && diagnosis.remediation_plan || [])
+    .map((step: any) => step && step.command)
+    .filter((command: any) => typeof command === 'string' && command.trim());
+}
+
+async function recordExperience(diagnosis: any, success: any, details: any = {}, tenantId: any = null) {
+  if (!diagnosis || !diagnosis.experience || typeof aiClient.reportExperience !== 'function') return false;
+  const scope = diagnosis.experienceScope || {};
+  try {
+    return await aiClient.reportExperience({
+      experience: diagnosis.experience,
+      matchedId: diagnosis.matched_id || null,
+      commands: attemptedCommands(diagnosis, details),
+      success: Boolean(success),
+      host: scope.host || null,
+      humanApproved: Boolean(details.humanApproved || diagnosis.approvedByHuman),
+      tenantId,
+    });
+  } catch (err) {
+    return false; // learning is best-effort; never break a running repair
+  }
+}
+
+/** Stable, non-reversible host id so "verified on N hosts" counts machines, not projects. */
+function hostFingerprint(project: any, vmName: any) {
+  const vm = (project && project.vms || []).find((v: any) => v.name === vmName);
+  const raw = (vm && vm.ip) || `${(project && (project._id || project.id || project.name)) || ''}:${vmName || ''}`;
+  return crypto.createHash('sha256').update(String(raw)).digest('hex').slice(0, 16);
 }
 
 // The per-VM host drawer shows "what failed and which command fixed it". This
@@ -124,6 +174,12 @@ function verifiedCommands(entries: any) {
  * Builds the sanitized payload promoted into the AI service's local case
  * library. It contains no stdout, credentials, or full command output.
  */
+function isGenericCaseSignature(signature: any) {
+  // Empty signatures are left to the AI service, which already refuses them.
+  const text = String(signature || '').trim();
+  return Boolean(text) && (/installation fix$/i.test(text) || /^install-[\w.-]+$/i.test(text));
+}
+
 function buildVerifiedCase(project: any, vmName: any, {
   issue = {}, investigation = {}, diagnosis = {}, entries = [], stage = 'repair',
   currentState, desiredState,
@@ -135,6 +191,10 @@ function buildVerifiedCase(project: any, vmName: any, {
     || issue.output
     || issue.description
     || issue.key;
+  // A case is only useful when keyed by the observed error. Generic labels
+  // ("Apache Tomcat installation fix", "install-tomcat") match every failure of
+  // that software and made the AI replay an unrelated fix, so do not learn one.
+  if (isGenericCaseSignature(signature)) return null;
   return {
     signature: clipHistory(signature, MAX_HISTORY_TEXT_LENGTH),
     failure: clipHistory((investigation.signatures || [])[0] || issue.label || issue.description || issue.key),
@@ -191,6 +251,8 @@ async function diagnoseFailure({
   emit,
   stage = 'repair',
   enableAdaptiveProbes = true,
+  excludeIds = [],
+  failedCommands = [],
 }: any): Promise<any> {
   const investigation = investigate({ ...issue, vmName, os });
   emitStep(emit, `[${stage}] Investigating failure${investigation.key ? ` as ${investigation.key}` : ''}${investigation.signatures.length ? `: ${investigation.signatures.slice(0, 2).join(' | ')}` : ''}`);
@@ -229,6 +291,9 @@ async function diagnoseFailure({
     context,
     stage,
     tenantId: project && project.tenantId,
+    experienceSignature: (investigation.signatures || [])[0] || null,
+    excludeIds,
+    failedCommands,
   });
 
   const emitReasoning = (value: any) => {
@@ -333,7 +398,12 @@ async function diagnoseFailure({
     hardBlocked,
     investigation,
     issue,
+    experienceScope: { host: hostFingerprint(project, vmName), tenantId: (project && project.tenantId) || null },
   };
+  const track = diagnosis.experience && diagnosis.experience.track_record;
+  if (track) {
+    emitStep(emit, `[${stage}] Experience for this error: ${track.successes} verified success(es) on ${track.hosts} host(s), ${track.failures} failure(s)${diagnosis.proven ? ' — proven fix' : ''}`);
+  }
   emitStep(emit, `[${stage}] Diagnosis: ${diagnosis.root_cause} (pattern ${diagnosis.matched_id || 'none'}, confidence ${Number(diagnosis.confidence || 0).toFixed(2)}, ${safety.classification})`);
   return { status: 'diagnosed', evidence: allEvidence, investigation, diagnosis: enriched };
 }
@@ -348,7 +418,16 @@ async function prepareFix(options: any): Promise<any> {
   const stage = options.stage || 'repair';
   const diagnosed = await diagnoseFailure(options);
   if (diagnosed.status === 'ai_unavailable') return diagnosed;
-  const { diagnosis } = diagnosed;
+  // `let`: an investigated procedure replaces the plan with the commands
+  // rendered for this VM (see the targeted-fix block below).
+  let { diagnosis } = diagnosed;
+  if (options.unconfirmedReason && !targetedFix.hasInvestigation(diagnosis)) {
+    return {
+      ...diagnosed,
+      status: 'manual_action',
+      reason: `${options.unconfirmedReason}. KubeForge will not switch to an uninvestigated fix (${diagnosis.matched_id || 'unknown'}) on its own.`,
+    };
+  }
 
   if (!hasExecutableFix(diagnosis)) {
     // KubeForge AI deliberately returns no command for manual-review patterns.
@@ -463,16 +542,63 @@ async function prepareFix(options: any): Promise<any> {
     return { ...base, status: 'manual_action', reason: playbook.reason };
   }
 
+  // Investigate -> targeted fix: a procedure entry first locates the problem
+  // on THIS VM (read-only), then its steps are rendered for exactly what was
+  // found. If the investigation finds nothing, the hypothesis is not
+  // confirmed and nothing runs; the repair never switches to a guess.
+  let investigationEvidence: any[] = [];
+  if (targetedFix.hasInvestigation(diagnosis) || targetedFix.hasTemplates(diagnosis)) {
+    const os = (diagnosis.os === 'windows' || options.os === 'windows') ? 'windows' : 'linux';
+    let found: any = { confirmed: true, facts: {}, evidence: [], missing: [], rejected: [], summary: '' };
+    try {
+      found = await targetedFix.investigate({ project: options.project, vmName: options.vmName, os, diagnosis });
+    } catch (err) {
+      found = { ...found, confirmed: false, missing: [`investigation could not run: ${err.message}`] };
+    }
+    investigationEvidence = found.evidence || [];
+    emitStep(emit, `[${stage}] Investigation for ${diagnosis.matched_id}: ${found.summary || 'no probes'}`);
+    if (found.rejected.length) {
+      emitStep(emit, `[${stage}] Ignored target(s) outside the allowed paths: ${found.rejected.join(', ')}`);
+    }
+    if (!found.confirmed) {
+      return {
+        ...diagnosed,
+        evidence: uniqueEvidence([...diagnosed.evidence, ...investigationEvidence]),
+        status: 'not_confirmed',
+        reason: `Investigation did not confirm "${diagnosis.root_cause}": ${found.missing.join('; ')} — no command was run`,
+        investigationFacts: found.facts,
+      };
+    }
+    const templates = (diagnosis.remediation_plan || [])
+      .map((step: any) => step && step.command).filter(Boolean);
+    const steps = targetedFix.renderPlan(diagnosis, found.facts, { stamp: new Date().toISOString().replace(/\D/g, '').slice(0, 14), os });
+    diagnosis = {
+      ...diagnosis,
+      remediation_plan: steps,
+      targeted: { templates, facts: found.facts, summary: found.summary },
+    };
+    const safety = evaluateSafety(diagnosis);
+    diagnosis.safety = safety.classification;
+    diagnosis.safetyReason = safety.reason;
+    diagnosis.hardBlocked = isHardBlocked(diagnosis);
+    emitStep(emit, `[${stage}] Targeted plan for this VM: ${steps.map((step: any) => step.command).join(' | ').slice(0, 800)}`);
+  }
+
   const commands = (diagnosis.remediation_plan || [])
     .map((step: any) => step && step.command)
     .filter((command: any) => typeof command === 'string' && command.trim());
 
   // Destructive actions are never auto-applied, even when a project opts into
   // automatic high-risk fixes. The approval card still shows the exact command.
-  const hardBlocked = diagnosed.hardBlocked || isHardBlocked(diagnosis);
+  const hardBlocked = (diagnosis.targeted ? diagnosis.hardBlocked : diagnosed.hardBlocked) || isHardBlocked(diagnosis);
+  const resolved = {
+    ...diagnosed,
+    diagnosis,
+    evidence: uniqueEvidence([...(diagnosed.evidence || []), ...investigationEvidence]),
+  };
   if (hardBlocked || (diagnosis.safety !== 'SAFE' && !options.autoApproveRisky)) {
     return {
-      ...diagnosed,
+      ...resolved,
       status: 'awaiting_approval',
       reason: hardBlocked
         ? 'Destructive actions always require approval, even in fully automatic projects'
@@ -499,11 +625,51 @@ async function prepareFix(options: any): Promise<any> {
   }
 
   const ok = entries.length > 0 && entries.every((entry) => entry.success);
+  if (!ok) {
+    return {
+      ...resolved,
+      status: 'fix_failed',
+      entries,
+      reason: failedEntryLines(entries).slice(0, 2).join(' | ') || 'The fix command failed',
+    };
+  }
+  // Exit code 0 is not success: the entry's own success criteria decide.
+  const checked = await verifySuccessCriteria(options, diagnosis, emit, stage);
+  if (!checked.ok) {
+    return {
+      ...resolved,
+      status: 'fix_failed',
+      entries: [...entries, ...checked.entries],
+      reason: `Success criteria not met: ${checked.failed.join('; ')}`,
+    };
+  }
+  return { ...resolved, status: 'applied', entries };
+}
+
+async function verifySuccessCriteria(options: any, diagnosis: any, emit: any, stage: string) {
+  if (!Array.isArray(diagnosis && diagnosis.verify) || !diagnosis.verify.length) return { ok: true, failed: [], entries: [] };
+  const os = (diagnosis.os === 'windows' || options.os === 'windows') ? 'windows' : 'linux';
+  let result: any;
+  try {
+    result = await targetedFix.verify({ project: options.project, vmName: options.vmName, os, diagnosis });
+  } catch (err) {
+    result = { ok: false, results: [{ description: `verification could not run: ${err.message}`, ok: false, item: {} }] };
+  }
+  for (const check of result.results) emitStep(emit, `[${stage}] Check ${check.ok ? 'passed' : 'FAILED'}: ${check.description}`);
+  const failed = result.results.filter((check: any) => !check.ok);
   return {
-    ...diagnosed,
-    status: ok ? 'applied' : 'fix_failed',
-    entries,
-    reason: ok ? null : (failedEntryLines(entries).slice(0, 2).join(' | ') || 'The fix command failed'),
+    ok: result.ok,
+    failed: failed.map((check: any) => check.description),
+    entries: failed.map((check: any) => ({
+      vmName: options.vmName,
+      command: check.command || null,
+      stdout: (check.item && check.item.stdout) || '',
+      stderr: (check.item && check.item.stderr) || '',
+      exitCode: check.item ? check.item.exit_code : null,
+      success: false,
+      note: `Success criterion failed: ${check.description}`,
+      stage: 'verification',
+    })),
   };
 }
 
@@ -529,24 +695,95 @@ function nextFailure(current: any, verification: any, prepared: any) {
  * { success: boolean } and may return `terminal: true` for a deliberate pause
  * such as "domain controller is rebooting".
  */
+const MAX_TRANSPORT_RETRIES = Math.max(0, Number(process.env.REPAIR_TRANSPORT_RETRIES ?? 3));
+const TRANSPORT_RETRY_MS = Math.max(0, Number(process.env.REPAIR_TRANSPORT_RETRY_MS ?? 10000));
+const TRANSPORT_ERROR = /timed out while waiting for handshake|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|connection lost before handshake|socket hang up|keepalive timeout|not connected/i;
+
+/** The failure text when a fix failed only because the host could not be reached; '' otherwise. */
+function transportFailure(prepared: any): string {
+  const entries = (prepared && prepared.entries) || [];
+  const failed = entries.filter((entry: any) => entry && entry.success === false);
+  if (!failed.length) return TRANSPORT_ERROR.test(String((prepared && prepared.reason) || '')) ? String(prepared.reason).slice(0, 120) : '';
+  const texts = failed.map((entry: any) => `${entry.stderr || ''} ${entry.note || ''}`);
+  return texts.every((text: string) => TRANSPORT_ERROR.test(text)) ? texts[0].trim().slice(0, 120) : '';
+}
+
 async function runRepairLoop(options: any) {
   const maxAttempts = Number.isFinite(options.maxAttempts) && options.maxAttempts > 0
     ? options.maxAttempts : DEFAULT_MAX_ATTEMPTS;
   let currentFailure = { ...(options.issue || {}) };
   let evidence = options.evidence || [];
   let previousFingerprint = null;
+  // Learning within a run: a fix that failed is not offered again; the AI
+  // moves to its next hypothesis instead of repeating the same mistake.
+  const excludeIds: string[] = [...(options.excludeIds || [])];
+  const failedCommands: string[] = [...(options.failedCommands || [])];
+  const unconfirmed: string[] = [];
+  let transportRetries = 0;
+  const rememberFailure = (prepared: any) => {
+    const id = prepared && prepared.diagnosis && prepared.diagnosis.matched_id;
+    if (id && !excludeIds.includes(id)) excludeIds.push(id);
+    for (const command of attemptedCommands(prepared && prepared.diagnosis, { entries: prepared && prepared.entries })) {
+      if (!failedCommands.includes(command)) failedCommands.push(command);
+    }
+  };
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop
-    const prepared = await prepareFix({ ...options, issue: currentFailure, evidence, emit: options.emit || noop });
+    const prepared = await prepareFix({
+      ...options, issue: currentFailure, evidence, emit: options.emit || noop, excludeIds, failedCommands,
+      // Once an investigated cause was ruled out, only another investigated
+      // cause may run: never a blind fix picked by elimination.
+      unconfirmedReason: unconfirmed.length ? unconfirmed[unconfirmed.length - 1] : null,
+    });
+
+    if (prepared.status === 'not_confirmed') {
+      // The investigated hypothesis was wrong for this VM. Record it, keep the
+      // findings as evidence, and let the next attempt consider only another
+      // INVESTIGATED hypothesis: never an unverified fix chosen by elimination.
+      emitStep(options.emit, `[${options.stage || 'repair'}] ${prepared.reason}`);
+      rememberFailure({ diagnosis: prepared.diagnosis, entries: [] });
+      evidence = uniqueEvidence([...evidence, ...(prepared.evidence || [])]);
+      unconfirmed.push(prepared.reason);
+      // eslint-disable-next-line no-continue
+      continue;
+    }
 
     if (['ai_unavailable', 'manual_action', 'awaiting_approval', 'terminal'].includes(prepared.status)) {
       return { ...prepared, attempt };
     }
 
+    if (prepared.status === 'fix_failed' && transportFailure(prepared) && transportRetries < MAX_TRANSPORT_RETRIES) {
+      // The host could not be reached, so the fix never ran: that says nothing
+      // about whether it is right. Do not record it as failed or exclude it;
+      // wait and offer the same fix again (2026-12-12: one SSH handshake
+      // timeout made the AI drop the correct br_netfilter fix).
+      transportRetries += 1;
+      emitStep(options.emit, `[${options.stage || 'repair'}] ${options.vmName} was unreachable while applying the fix (${transportFailure(prepared)}); retrying the same fix (${transportRetries}/${MAX_TRANSPORT_RETRIES})`);
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => setTimeout(resolve, TRANSPORT_RETRY_MS * transportRetries));
+      attempt -= 1; // eslint-disable-line no-param-reassign
+      // eslint-disable-next-line no-continue
+      continue;
+    }
+
+    if (prepared.status === 'fix_failed' && transportFailure(prepared)) {
+      // Still unreachable after every retry. Stop here WITHOUT recording the
+      // fix as failed: a network error is not evidence against the fix, and
+      // recording it taught the AI to skip the correct br_netfilter fix
+      // on every later run (2026-12-12).
+      return {
+        ...prepared,
+        status: 'failed',
+        attempt,
+        reason: `${options.vmName} is unreachable over SSH (${transportFailure(prepared)}); the fix did not run. Check the VM/network and run setup again.`,
+      };
+    }
+
     if (prepared.status === 'fix_failed') {
       // eslint-disable-next-line no-await-in-loop
-      await recordOutcome(prepared.diagnosis, false, {}, options.project && options.project.tenantId);
+      await recordOutcome(prepared.diagnosis, false, { entries: prepared.entries }, options.project && options.project.tenantId);
+      rememberFailure(prepared);
       // The failed fix's own output is the strongest signal that the next
       // attempt would repeat the same mistake. An investigation fingerprint
       // from the original failure would be too coarse here.
@@ -607,6 +844,7 @@ async function runRepairLoop(options: any) {
       return { ...prepared, status: 'success', attempt, verification };
     }
 
+    rememberFailure(prepared);
     currentFailure = nextFailure(currentFailure, verification || {}, prepared);
     evidence = uniqueEvidence([
       ...evidence,
@@ -614,6 +852,15 @@ async function runRepairLoop(options: any) {
     ]);
   }
 
+  if (unconfirmed.length) {
+    return {
+      status: 'manual_action',
+      attempt: maxAttempts,
+      reason: `No investigated cause was confirmed on this VM: ${unconfirmed.join(' | ')}`.slice(0, 1500),
+      diagnosis: null,
+      evidence,
+    };
+  }
   return {
     status: 'failed',
     attempt: maxAttempts,
@@ -623,10 +870,13 @@ async function runRepairLoop(options: any) {
 }
 
 export default {
+  transportFailure,
   diagnoseFailure,
   prepareFix,
   runRepairLoop,
   recordOutcome,
+  recordExperience,
+  hostFingerprint,
   rememberVerifiedFix,
   buildVerifiedCase,
   MAX_VM_REPAIR_HISTORY,
@@ -639,6 +889,8 @@ export { diagnoseFailure };
 export { prepareFix };
 export { runRepairLoop };
 export { recordOutcome };
+export { recordExperience };
+export { hostFingerprint };
 export { rememberVerifiedFix };
 export { buildVerifiedCase };
 export { MAX_VM_REPAIR_HISTORY };

@@ -5,7 +5,17 @@ import mod_63 from './shellQuote.ts';
 const { Client } = mod_62;
 const { shellSingleQuote } = mod_63;
 
-const DEFAULT_TIMEOUT_MS = 10000;
+// Handshake budget. 10s was too short on VPN / mobile links (1.5-2s logins,
+// 200ms+ spikes): one slow handshake failed a whole repair step.
+const DEFAULT_TIMEOUT_MS = Number(process.env.SSH_READY_TIMEOUT_MS || 25000);
+const CONNECT_RETRIES = Math.max(0, Number(process.env.SSH_CONNECT_RETRIES ?? 3));
+
+/** Network blips worth another connection attempt. Auth and host-key errors are never retried. */
+function isTransientSshError(err: any): boolean {
+  const text = `${(err && err.code) || ''} ${(err && err.level) || ''} ${(err && err.message) || err || ''}`;
+  if (/host key|authentication|auth methods|permission denied|all configured authentication methods failed/i.test(text)) return false;
+  return /timed out while waiting for handshake|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE|connection lost before handshake|client-timeout|socket hang up|keepalive timeout/i.test(text);
+}
 
 export interface SshExecResult {
   stdout: string;
@@ -142,7 +152,20 @@ function exec(conn: any, command: any, { sudo = false, password = null }: { sudo
 
 /** Opens a connection, runs `fn(conn)`, and always closes the connection afterward. */
 async function withConnection<T>(vm: any, credential: any, fn: (conn: KubeForgeConnection) => T | Promise<T>, opts?: any): Promise<T> {
-  const conn = await connect(vm, credential, opts);
+  // Only the connection is retried: once connected, a command runs exactly
+  // once, because re-running a half-finished change is not always safe.
+  let conn: KubeForgeConnection | null = null;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      conn = await connect(vm, credential, opts);
+      break;
+    } catch (err) {
+      if (attempt >= CONNECT_RETRIES || !isTransientSshError(err)) throw err;
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => setTimeout(resolve, Math.min(15000, 2000 * 2 ** attempt)));
+    }
+  }
   try {
     return await fn(conn);
   } finally {
@@ -150,7 +173,8 @@ async function withConnection<T>(vm: any, credential: any, fn: (conn: KubeForgeC
   }
 }
 
-export default { connect, exec, withConnection, shellSingleQuote, DEFAULT_TIMEOUT_MS, fingerprintSshKey, normaliseSshFingerprint };
+export default { connect, exec, withConnection, shellSingleQuote, DEFAULT_TIMEOUT_MS, fingerprintSshKey, normaliseSshFingerprint, isTransientSshError };
+export { isTransientSshError };
 
 export { connect };
 export { exec };

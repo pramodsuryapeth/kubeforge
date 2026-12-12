@@ -21,7 +21,8 @@ const PROJECT = (method, cni) => ({
 test('all 15 method x CNI combinations validate and expose an explicit mode', () => {
   for (const method of adapters.PROVISIONING_METHODS) {
     for (const cni of adapters.CNI_OPTIONS) {
-      assert.deepEqual(projectService.validateProjectConfig(PROJECT(method, cni)), [], `${method} + ${cni} should validate`);
+      // existing projects keep their method, including the retired Kubespray
+      assert.deepEqual(projectService.validateProjectConfig(PROJECT(method, cni), { existingMethod: method }), [], `${method} + ${cni} should validate`);
       assert.deepEqual(adapters.validateDistribution(PROJECT(method, cni)), [], `${method} + ${cni} adapter should validate`);
       const support = adapters.cniSupport(method, cni);
       assert.ok(support, `${method} + ${cni} has an explicit CNI path`);

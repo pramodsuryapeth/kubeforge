@@ -323,3 +323,20 @@ test('reasoning-only output never creates an executable repair path', async () =
   assert.notEqual(result.status, 'applied');
   assert.ok(['awaiting_approval', 'terminal', 'manual_action'].includes(result.status));
 });
+
+test('a learned (human-approved, proven) step skips the dynamic allow-list but never the secret check', () => {
+  const learned = {
+    os: 'linux', confidence: 0.85, risk_level: 'medium', matched_id: 'case-abc', proven: true,
+    remediation_plan: [{ action: 'verified_command', description: 'x', learned: true, dynamic: false,
+      command: "sed -i '\\|file:///cdrom|s|^|# disabled by KubeForge: |' /etc/apt/sources.list" }],
+  };
+  assert.equal(isHardBlocked(learned), false);
+  assert.equal(evaluateSafety(learned).classification, 'SAFE');
+
+  const leaky = { ...learned, remediation_plan: [{ ...learned.remediation_plan[0], command: 'echo password=SuperSecret123 > /etc/app.conf' }] };
+  assert.equal(isHardBlocked(leaky), true);
+  assert.equal(evaluateSafety(leaky).classification, 'RISKY');
+
+  const wipe = { ...learned, remediation_plan: [{ ...learned.remediation_plan[0], command: 'rm -rf /' }] };
+  assert.equal(isHardBlocked(wipe), true);
+});

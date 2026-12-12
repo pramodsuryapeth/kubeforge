@@ -51,7 +51,61 @@ function cleanPlan(plan: any) {
     command: s.command ? asText(s.command, 4000) : null,
     rollback: s.rollback ? asText(s.rollback, 4000) : null,
     dynamic: s.dynamic === true,
+    // A learned step was approved by a human and verified on several hosts
+    // for the same error. It skips the dynamic allow-list, never the
+    // destructive/secret checks (see safetyEngine.ts).
+    learned: s.learned === true,
+    // Targeted-fix templates: expanded over investigated facts by targetedFix.ts.
+    ...(s.for_each ? { for_each: asText(s.for_each, 60) } : {}),
+    ...(s.for_each_file ? { for_each_file: asText(s.for_each_file, 60) } : {}),
   }));
+}
+
+function cleanProcedure(data: any) {
+  const investigate = Array.isArray(data.investigate) ? data.investigate.slice(0, 4)
+    .filter((p: any) => p && p.id && p.command)
+    .map((p: any) => ({
+      id: asText(p.id, 60),
+      description: asText(p.description, 300),
+      command: asText(p.command, 2000),
+      parse: p.parse === 'lines' ? 'lines' : 'file_line',
+      require: p.require === true,
+      ...(p.require_group ? { require_group: asText(p.require_group, 60) } : {}),
+      ...(p.value_pattern ? { value_pattern: asText(p.value_pattern, 300) } : {}),
+    })) : [];
+  const verify = Array.isArray(data.verify) ? data.verify.slice(0, 4)
+    .filter((v: any) => v && v.command)
+    .map((v: any) => ({
+      description: asText(v.description, 300),
+      command: asText(v.command, 2000),
+      expect: asText(v.expect || 'exit_0', 200),
+    })) : [];
+  const targetPaths = Array.isArray(data.target_paths) ? data.target_paths.slice(0, 10).map((p: any) => asText(p, 300)) : [];
+  return {
+    ...(investigate.length ? { investigate } : {}),
+    ...(verify.length ? { verify } : {}),
+    ...(targetPaths.length ? { target_paths: targetPaths } : {}),
+  };
+}
+
+function cleanExperience(value: any) {
+  if (!value || typeof value !== 'object' || !value.signature) return null;
+  const context = value.context && typeof value.context === 'object' ? value.context : {};
+  const track = value.track_record && typeof value.track_record === 'object' ? value.track_record : null;
+  return {
+    signature: asText(value.signature, 600),
+    context: Object.fromEntries(['os', 'method', 'cni', 'software'].map((key) => [key, asText(context[key], 60)])),
+    ...(track ? {
+      track_record: {
+        successes: Number(track.successes) || 0,
+        failures: Number(track.failures) || 0,
+        hosts: Number(track.hosts) || 0,
+        human_approved: track.human_approved === true,
+        proven: track.proven === true,
+        failed_out: track.failed_out === true,
+      },
+    } : {}),
+  };
 }
 
 const cleanList = (value: any, limit = 10) => (
@@ -90,7 +144,10 @@ function cleanReasoning(value: any) {
  * validated diagnosis shape. A timeout is enforced so a stalled model service
  * cannot hang a setup or install forever.
  */
-async function diagnose({ vmName, os = 'linux', currentState, desiredState, issue, evidence, signatures = [], suggestedIssueKey = null, stage = null, tenantId = null }: any) {
+async function diagnose({
+  vmName, os = 'linux', currentState, desiredState, issue, evidence, signatures = [], suggestedIssueKey = null, stage = null, tenantId = null,
+  experienceSignature = null, excludeIds = [], failedCommands = [],
+}: any) {
   const timeout = Number.isFinite(AI_TIMEOUT_MS) && AI_TIMEOUT_MS > 0 ? AI_TIMEOUT_MS : 10000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -136,6 +193,10 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
         evidence: cleanEvidence(evidence),
         context,
         dynamic_apply: settings.dynamicApplyEnabled,
+        experience_signature: experienceSignature ? asText(experienceSignature, 600) : null,
+        exclude_ids: cleanList(excludeIds, 20),
+        failed_commands: Array.isArray(failedCommands)
+          ? failedCommands.slice(0, 20).map((command: any) => asText(command, 240)).filter(Boolean) : [],
         config: settings,
         ...(tenantId ? { tenant_id: String(tenantId) } : {}),
       }),
@@ -169,6 +230,9 @@ async function diagnose({ vmName, os = 'linux', currentState, desiredState, issu
       planner_note: asText(data.planner_note, 300),
       abstained: Boolean(data.abstained),
       case_matches: cleanList(data.case_matches, 10),
+      proven: data.proven === true,
+      ...cleanProcedure(data),
+      experience: cleanExperience(data.experience),
       os: context.os,
       ...(Object.prototype.hasOwnProperty.call(data, 'reasoning') ? { reasoning: cleanReasoning(data.reasoning) } : {}),
     };
@@ -317,6 +381,30 @@ async function reportOutcome({ matchedId, success, case: verifiedCase = null, te
   return recorded;
 }
 
+/**
+ * Records one verified attempt, success OR failure, against the error it was
+ * meant to fix. Best-effort like every other learning call.
+ */
+async function reportExperience({
+  experience, matchedId = null, commands = [], success, host = null, humanApproved = false, tenantId = null,
+}: any) {
+  if (!experience || !experience.signature) return false;
+  const result = await request('/experience', {
+    method: 'POST',
+    body: {
+      signature: asText(experience.signature, 600),
+      context: experience.context || {},
+      matched_id: matchedId ? asText(matchedId, 200) : null,
+      commands: (commands || []).slice(0, 20).map((command: any) => asText(command, 240)).filter(Boolean),
+      success: Boolean(success),
+      host: host ? asText(host, 64) : null,
+      human_approved: Boolean(humanApproved),
+      ...(await scopedConfig(tenantId)),
+    },
+  });
+  return result.ok;
+}
+
 async function listDynamicKnowledge(tenantId: string | null = null) {
   const query = tenantId ? `?tenant_id=${encodeURIComponent(asText(tenantId, 120))}` : '';
   const result = await request(`/dynamic-kb${query}`);
@@ -361,6 +449,7 @@ export default {
   diagnose,
   suggestProbes,
   reportOutcome,
+  reportExperience,
   listDynamicKnowledge,
   proposeDynamicCandidate,
   approveDynamicKnowledge,
@@ -375,6 +464,7 @@ export default {
 export { diagnose };
 export { suggestProbes };
 export { reportOutcome };
+export { reportExperience };
 export { listDynamicKnowledge };
 export { proposeDynamicCandidate };
 export { approveDynamicKnowledge };

@@ -1,14 +1,11 @@
-import mod_44 from 'child_process';
-import mod_45 from 'util';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import sshClient from './sshClient.ts';
 import mod_46 from './cryptoVault.ts';
 import distribution from './kubernetesAdapters.ts';
-const { execFile } = mod_44;
-const { promisify } = mod_45;
+import kubesprayRunner from './kubesprayRunner.ts';
 const { getCredential } = mod_46;
-const execFileAsync = promisify(execFile);
 const {
   CNI_MATRIX,
   KUBECONFIG_CANDIDATES,
@@ -35,6 +32,26 @@ class ProvisionError extends Error {
 interface RunOnOptions {
   sudo?: boolean;
   description?: string;
+  /** Always run, even when a resume checkpoint says it already completed (steps whose output is used later). */
+  rerun?: boolean;
+  /** Output is a credential (join token / join command): never write it to the execution log. */
+  secret?: boolean;
+}
+
+/**
+ * Resume checkpoint for provisioning: ids of steps that already completed on
+ * each host. After an approved fix, provisioning continues from the step that
+ * failed instead of starting over from step 1. `signature` ties it to the
+ * exact cluster plan; a different plan starts fresh.
+ */
+interface ProvisionCheckpoint {
+  signature: string;
+  done: string[];
+}
+
+function provisionStepId(vm: any, command: any, description?: string): string {
+  const digest = crypto.createHash('sha1').update(String(command)).digest('hex').slice(0, 12);
+  return `${vm && vm.name}|${description || ''}|${digest}`;
 }
 
 type LogFn = (entry: any) => void;
@@ -112,8 +129,19 @@ async function applyManifestCni(project: any, vm: any, runOn: any, kubeconfig: a
   }
 }
 
-function runOnFactory(onLog: any) {
-  return async (vm: any, command: any, { sudo = true, description }: RunOnOptions = {}) => {
+function runOnFactory(onLog: any, checkpoint: ProvisionCheckpoint | null = null) {
+  return async (vm: any, command: any, { sudo = true, description, rerun = false, secret = false }: RunOnOptions = {}) => {
+    const stepId = provisionStepId(vm, command, description);
+    if (checkpoint && !rerun && checkpoint.done.includes(stepId)) {
+      onLog({
+        time: new Date().toISOString(),
+        host: vm.name,
+        command: description || command,
+        output: '[SKIP] already completed before the fix; resuming from the step that failed',
+        stage: 'provisioning',
+      });
+      return { stdout: '', stderr: '', code: 0, skipped: true };
+    }
     const credential = await getCredential(vm.credentialRef);
     if (!credential) throw new ProvisionError(vm, command, { stdout: '', stderr: `No credential for "${vm.credentialRef}"`, code: 1 });
 
@@ -131,11 +159,14 @@ function runOnFactory(onLog: any) {
       time: new Date().toISOString(),
       host: vm.name,
       command: description || command,
-      output: result.code === 0 ? (result.stdout || '[OK]') : `[ERROR] ${result.stderr || result.stdout || 'command failed'}`,
+      output: secret
+        ? (result.code === 0 ? '[OK] (secret value hidden)' : '[ERROR] command failed (output hidden: it may contain a secret)')
+        : (result.code === 0 ? (result.stdout || '[OK]') : `[ERROR] ${result.stderr || result.stdout || 'command failed'}`),
       stage: 'provisioning',
     });
 
     if (result.code !== 0) throw new ProvisionError(vm, command, result);
+    if (checkpoint && !checkpoint.done.includes(stepId)) checkpoint.done.push(stepId);
     return result;
   };
 }
@@ -164,15 +195,50 @@ function rke2InstallCommand(type?: string): string {
   ].join('\n');
 }
 
+/**
+ * Address other nodes use to reach this VM: the private IP set on the host, else
+ * the one discovery found when the connect IP is a NAT'ed cloud public IP, else
+ * the connect IP. KubeForge itself always connects to vm.ip.
+ */
+function clusterIp(project: any, vm: any): string {
+  const fact = project && project.discovery && project.discovery[vm.name];
+  return String(vm.privateIp || (fact && fact.natDetected && fact.privateIp) || vm.ip);
+}
+
+/** Public addresses that differ from the cluster address, for API certificate SANs. */
+function publicSans(project: any, vms: any[]): string[] {
+  return [...new Set(vms.filter((v) => clusterIp(project, v) !== v.ip).map((v) => String(v.ip)))];
+}
+
 function buildRke2ServerConfig(project: any) {
   const support = cniSupport('RKE2', project.cni);
   if (!support) throw new Error(`Unsupported RKE2 CNI "${project.cni}"`);
   const clusterDns = deriveClusterDNS(project.serviceCidr);
-  return `cni: ${support.value}\ncluster-cidr: ${project.podCidr}\nservice-cidr: ${project.serviceCidr}\ncluster-dns: ${clusterDns}\n`;
+  const sans = publicSans(project, (project.vms || []).filter((v: any) => v.role === 'Control Plane'));
+  const tlsSan = sans.length ? `tls-san:\n${sans.map((ip) => `  - ${ip}`).join('\n')}\n` : '';
+  return `cni: ${support.value}\ncluster-cidr: ${project.podCidr}\nservice-cidr: ${project.serviceCidr}\ncluster-dns: ${clusterDns}\n${tlsSan}`;
 }
 
-function buildRke2NodeConfig(primaryIp: any, token: any) {
-  return `server: https://${primaryIp}:9345\ntoken: ${token}\n`;
+function buildRke2NodeConfig(primaryIp: any, token: any, nodeName?: string) {
+  return `server: https://${primaryIp}:9345\ntoken: ${token}\n${nodeNameLine(nodeName)}`;
+}
+
+/**
+ * Kubernetes node name for a VM. RKE2 defaults to the OS hostname, and cloned
+ * test VMs often share one (two VMs both called "pramod" -> the second node is
+ * rejected when it joins). The project's VM name is unique per project, so it
+ * becomes the node name; the VM's own hostname is left untouched.
+ */
+function rke2NodeName(vm: any): string {
+  return String((vm && vm.name) || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]+/g, '-')
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
+    .slice(0, 63);
+}
+
+function nodeNameLine(nodeName?: string): string {
+  return nodeName ? `node-name: ${nodeName}\n` : '';
 }
 
 async function provisionRKE2(project: any, vms: any, runOn: any) {
@@ -184,7 +250,7 @@ async function provisionRKE2(project: any, vms: any, runOn: any) {
   const support = cniSupport('RKE2', project.cni);
   if (!support) throw new ProvisionError(primary, 'validate RKE2 CNI', { stdout: '', stderr: `Unsupported RKE2 CNI "${project.cni}"`, code: 1 });
 
-  const serverConfig = buildRke2ServerConfig(project);
+  const serverConfig = buildRke2ServerConfig(project) + nodeNameLine(rke2NodeName(primary));
   const writeServerConfig = `mkdir -p /etc/rancher/rke2 && printf "${serverConfig.replace(/\n/g, '\\n')}" > /etc/rancher/rke2/config.yaml`;
 
   await runOn(primary, writeServerConfig, { description: `Configure RKE2 (cni: ${support.value})` });
@@ -193,7 +259,7 @@ async function provisionRKE2(project: any, vms: any, runOn: any) {
   await runOn(primary, 'ln -sf /var/lib/rancher/rke2/bin/kubectl /usr/local/bin/kubectl', { description: 'Link kubectl' });
   await runOn(primary, 'mkdir -p /root/.kube && cp /etc/rancher/rke2/rke2.yaml /root/.kube/config', { description: 'Write kubeconfig' });
   await writeKubeconfigForUser(primary, '/etc/rancher/rke2/rke2.yaml', runOn);
-  const tokenResult = await runOn(primary, 'cat /var/lib/rancher/rke2/server/node-token', { description: 'Retrieve cluster join token' });
+  const tokenResult = await runOn(primary, 'cat /var/lib/rancher/rke2/server/node-token', { description: 'Retrieve cluster join token', rerun: true, secret: true });
   const token = tokenResult.stdout.trim();
 
   if (support.mode === 'manifest') {
@@ -201,7 +267,7 @@ async function provisionRKE2(project: any, vms: any, runOn: any) {
   }
 
   for (const vm of restCP) {
-    const cfg = buildRke2NodeConfig(primary.ip, token);
+    const cfg = buildRke2NodeConfig(clusterIp(project, primary), token, rke2NodeName(vm));
     // eslint-disable-next-line no-await-in-loop
     await runOn(vm, `mkdir -p /etc/rancher/rke2 && printf "${cfg.replace(/\n/g, '\\n')}" > /etc/rancher/rke2/config.yaml`, { description: 'Configure as additional control plane' });
     // eslint-disable-next-line no-await-in-loop
@@ -211,7 +277,7 @@ async function provisionRKE2(project: any, vms: any, runOn: any) {
   }
 
   for (const vm of workers) {
-    const cfg = buildRke2NodeConfig(primary.ip, token);
+    const cfg = buildRke2NodeConfig(clusterIp(project, primary), token, rke2NodeName(vm));
     // eslint-disable-next-line no-await-in-loop
     await runOn(vm, `mkdir -p /etc/rancher/rke2 && printf "${cfg.replace(/\n/g, '\\n')}" > /etc/rancher/rke2/config.yaml`, { description: 'Configure RKE2 agent' });
     // eslint-disable-next-line no-await-in-loop
@@ -259,11 +325,11 @@ function buildKubeadmCniCommands(project: any, kubeconfig = '/root/.kube/config'
   const call = (command: any, description: any) => ({ command, description });
   if (cni === 'Calico' || cni === 'Canal') {
     const steps = [
-      call('kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/operator-crds.yaml', 'Install Calico operator CRDs'),
-      call('kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/tigera-operator.yaml', 'Install Calico Tigera operator'),
+      call('kubectl apply --server-side --force-conflicts -f https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/operator-crds.yaml', 'Install Calico operator CRDs'),
+      call('kubectl apply --server-side --force-conflicts -f https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/tigera-operator.yaml', 'Install Calico Tigera operator'),
       call('curl -O https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/custom-resources.yaml', 'Download Calico custom-resources.yaml'),
       call(`sed -i "s#192.168.0.0/16#${podCidr}#" custom-resources.yaml`, 'Set Calico pod CIDR'),
-      call('kubectl create -f custom-resources.yaml', `Apply ${cni} custom resources`),
+      call('kubectl apply -f custom-resources.yaml', `Apply ${cni} custom resources`),
     ];
     if (cni === 'Canal') {
       steps.splice(4, 0, call("sed -i 's/encapsulation: IPIP/encapsulation: VXLANCrossSubnet/' custom-resources.yaml", 'Use VXLAN encapsulation for Canal'));
@@ -280,6 +346,56 @@ function buildKubeadmCniCommands(project: any, kubeconfig = '/root/.kube/config'
   return buildManifestCniCommands(project, kubeconfig);
 }
 
+/**
+ * Kubernetes minor release for the pkgs.k8s.io repository ("v1.30"). kubelet,
+ * kubeadm and kubectl are not in Ubuntu's archive: without this repository
+ * apt fails with "Unable to locate package kubelet" on every retry.
+ */
+function kubernetesMinor(project: any): string {
+  const wanted = String((project && project.kubernetesVersion) || process.env.KUBEADM_K8S_MINOR || 'v1.30');
+  const match = /(\d+)\.(\d+)/.exec(wanted);
+  return match ? `v${match[1]}.${match[2]}` : 'v1.30';
+}
+
+function kubernetesAptRepoCommand(project: any): string {
+  const minor = kubernetesMinor(project);
+  return [
+    'set -e',
+    'export DEBIAN_FRONTEND=noninteractive',
+    'apt-get update -qq',
+    'apt-get install -y -qq apt-transport-https ca-certificates curl gpg',
+    'install -d -m 0755 /etc/apt/keyrings',
+    `curl -fsSL https://pkgs.k8s.io/core:/stable:/${minor}/deb/Release.key | gpg --dearmor --yes -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg`,
+    `echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/${minor}/deb/ /" > /etc/apt/sources.list.d/kubernetes.list`,
+  ].join('\n');
+}
+
+/**
+ * Ubuntu's containerd package defaults to the cgroupfs driver; kubelet uses
+ * systemd. The mismatch keeps kubelet restarting and kubeadm init times out
+ * waiting for the control plane.
+ */
+const CONTAINERD_SYSTEMD_CGROUP = [
+  'set -e',
+  'mkdir -p /etc/containerd',
+  'containerd config default > /etc/containerd/config.toml',
+  "sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml",
+  'systemctl restart containerd',
+  'systemctl enable containerd',
+].join('\n');
+
+/** kubeadm init advertising the private address, with the public IP in the API certificate on cloud VMs. */
+function kubeadmInitCommand(project: any, primaryCP: any): string {
+  const parts = [`kubeadm init --pod-network-cidr=${project.podCidr} --service-cidr=${project.serviceCidr}`];
+  const nodeName = rke2NodeName(primaryCP);
+  if (nodeName) parts.push(`--node-name=${nodeName}`);
+  const address = clusterIp(project, primaryCP);
+  if (address !== primaryCP.ip) parts.push(`--apiserver-advertise-address=${address}`);
+  const sans = publicSans(project, [primaryCP]);
+  if (sans.length) parts.push(`--apiserver-cert-extra-sans=${sans.join(',')}`);
+  return parts.join(' ');
+}
+
 async function provisionKubeadm(project: any, vms: any, runOn: any) {
   const [primaryCP, ...restCP] = vms.filter((v: any) => v.role === 'Control Plane');
   const workers = vms.filter((v: any) => v.role === 'Worker');
@@ -287,14 +403,19 @@ async function provisionKubeadm(project: any, vms: any, runOn: any) {
 
   for (const vm of [primaryCP, ...restCP, ...workers]) {
     // eslint-disable-next-line no-await-in-loop
-    await runOn(vm, 'apt-get update -qq && apt-get install -y -qq containerd kubelet kubeadm kubectl && apt-mark hold kubelet kubeadm kubectl', { description: 'Install container runtime + kubeadm/kubelet/kubectl' });
+    await runOn(vm, kubernetesAptRepoCommand(project), { description: `Add Kubernetes apt repository (pkgs.k8s.io ${kubernetesMinor(project)})` });
     // eslint-disable-next-line no-await-in-loop
-    await runOn(vm, 'systemctl enable --now containerd', { description: 'Enable container runtime' });
+    await runOn(vm, 'DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq containerd kubelet kubeadm kubectl && apt-mark hold kubelet kubeadm kubectl', { description: 'Install containerd + kubeadm/kubelet/kubectl' });
+    // eslint-disable-next-line no-await-in-loop
+    await runOn(vm, CONTAINERD_SYSTEMD_CGROUP, { description: 'Configure containerd (systemd cgroup driver)' });
+    // eslint-disable-next-line no-await-in-loop
+    await runOn(vm, 'systemctl enable --now kubelet', { description: 'Enable kubelet' });
   }
 
+  // Idempotent: a node that already finished init is not initialised twice.
   await runOn(
     primaryCP,
-    `kubeadm init --pod-network-cidr=${project.podCidr} --service-cidr=${project.serviceCidr}`,
+    `if [ -f /etc/kubernetes/admin.conf ]; then echo "control plane already initialised"; else ${kubeadmInitCommand(project, primaryCP)}; fi`,
     { description: 'kubeadm init' },
   );
   await runOn(primaryCP, 'mkdir -p /root/.kube && cp -f /etc/kubernetes/admin.conf /root/.kube/config', { description: 'Write kubeconfig' });
@@ -314,15 +435,17 @@ async function provisionKubeadm(project: any, vms: any, runOn: any) {
   // kubeadm's own token command is the robust way to get a join command —
   // always one clean line, unlike scraping it out of `kubeadm init`'s
   // human-readable output (which varies by kubeadm version).
-  const joinResult = await runOn(primaryCP, 'kubeadm token create --print-join-command', { description: 'Generate worker join command' });
+  const joinResult = await runOn(primaryCP, 'kubeadm token create --print-join-command', { description: 'Generate worker join command', rerun: true, secret: true });
   const joinCommand = joinResult.stdout.trim();
   if (!joinCommand.startsWith('kubeadm join')) {
     throw new ProvisionError(primaryCP, 'kubeadm token create --print-join-command', { stdout: joinResult.stdout, stderr: 'Unexpected output — expected a line starting with "kubeadm join"', code: 1 });
   }
 
   for (const vm of [...restCP, ...workers]) {
+    const nodeName = rke2NodeName(vm);
+    const join = `${joinCommand}${nodeName ? ` --node-name=${nodeName}` : ''}`;
     // eslint-disable-next-line no-await-in-loop
-    await runOn(vm, joinCommand, { description: 'kubeadm join' });
+    await runOn(vm, `if [ -f /etc/kubernetes/kubelet.conf ]; then echo "node already joined"; else ${join}; fi`, { description: `kubeadm join (${nodeName || vm.name})`, secret: true });
   }
 }
 
@@ -360,6 +483,19 @@ function buildKubesprayGroupVars(project: any) {
     `kube_network_plugin: ${mapCniForKubespray(project.cni)}`,
     `kube_pods_subnet: ${project.podCidr}`,
     `kube_service_addresses: ${project.serviceCidr}`,
+    // Safety on slow or flaky links: retry downloads more, and never print
+    // secrets (tokens, certs) in task output.
+    `download_retries: ${Number(process.env.KUBESPRAY_DOWNLOAD_RETRIES || 8)}`,
+    'unsafe_show_logs: false',
+    // Kubespray names each node after its inventory entry (the project VM
+    // name), so duplicate OS hostnames cannot break the join.
+    'override_system_hostname: true',
+    'kubeconfig_localhost: false',
+    // Lets kubectl reach the API through a cloud public IP without TLS errors.
+    ...(() => {
+      const sans = publicSans(project, (project.vms || []).filter((v: any) => v.role === 'Control Plane'));
+      return sans.length ? ['supplementary_addresses_in_ssl_keys:', ...sans.map((ip) => `  - ${ip}`)] : [];
+    })(),
     '',
   ].join('\n');
 }
@@ -370,8 +506,12 @@ function writeKubesprayInventory(project: any, vms: any, kubesprayPath: any) {
   const workers = vms.filter((v: any) => v.role === 'Worker');
   const hostLine = (vm: any) => [
     `${vm.name} ansible_host=${vm.ip}`,
-    `ip=${vm.ip}`,
+    `ip=${clusterIp(project, vm)}`,
+    // access_ip is what other nodes use; on cloud VMs that is the private address.
+    `access_ip=${clusterIp(project, vm)}`,
     vm.username ? `ansible_user=${vm.username}` : '',
+    // Passwords and keys come only from kubesprayRunner's private secrets
+    // inventory, never from this file in the shared /kubespray volume.
     vm.port ? `ansible_port=${vm.port}` : '',
   ].filter(Boolean).join(' ');
 
@@ -388,6 +528,9 @@ function writeKubesprayInventory(project: any, vms: any, kubesprayPath: any) {
     '[k8s_cluster:children]',
     'kube_control_plane',
     'kube_node',
+    '',
+    '[all:vars]',
+    'ansible_python_interpreter=/usr/bin/python3',
     '',
   ].join('\n');
 
@@ -424,18 +567,7 @@ async function provisionKubespray(project: any, vms: any, runOn: any, onLog: any
 
   const inventoryPath = writeKubesprayInventory(project, vms, kubesprayPath);
   onLog({ time: new Date().toISOString(), host: 'localhost', command: `Generated inventory + group_vars (${describeProvisioning(project)}) at ${inventoryPath}`, output: '[OK]', stage: 'provisioning' });
-
-  try {
-    const { stdout } = await execFileAsync(
-      'ansible-playbook',
-      ['-i', inventoryPath, '-b', '-v', 'cluster.yml'],
-      { cwd: kubesprayPath, maxBuffer: 1024 * 1024 * 20 },
-    );
-    onLog({ time: new Date().toISOString(), host: 'cluster', command: 'ansible-playbook -i <inventory> -b -v cluster.yml', output: stdout.slice(-4000), stage: 'provisioning' });
-  } catch (err) {
-    onLog({ time: new Date().toISOString(), host: 'cluster', command: 'ansible-playbook -i <inventory> -b -v cluster.yml', output: `[ERROR] ${err.message}`, stage: 'provisioning' });
-    throw new ProvisionError({ name: 'kubespray-runner' }, 'ansible-playbook cluster.yml', { stdout: err.stdout || '', stderr: err.stderr || err.message, code: 1 });
-  }
+  await runKubesprayPlaybook(project, vms, kubesprayPath, inventoryPath, ['cluster.yml'], onLog, 'cluster.yml');
 
   if (support.mode === 'external') {
     const controlPlane = vms.find((v: any) => v.role === 'Control Plane') || vms[0];
@@ -448,13 +580,58 @@ async function provisionKubespray(project: any, vms: any, runOn: any, onLog: any
   }
 }
 
+const vmFor = (vms: any[], host: string) => vms.find((v: any) => v.name === host) || null;
+
+/**
+ * Runs a Kubespray playbook through kubesprayRunner: private credentials,
+ * verified host keys, a reachability + sudo check first, streamed progress and
+ * a ProvisionError naming the host and task that failed.
+ */
+async function runKubesprayPlaybook(project: any, vms: any[], kubesprayPath: string, inventoryPath: string, playbookArgs: string[], onLog: any, label: string) {
+  const controller = { name: 'kubespray-runner' };
+  let ctx: any;
+  try {
+    ctx = await kubesprayRunner.prepareAnsible(vms);
+  } catch (err: any) {
+    onLog({ time: new Date().toISOString(), host: 'localhost', command: 'prepare Ansible (credentials, host keys)', output: `[ERROR] ${err.message}`, stage: 'provisioning' });
+    throw new ProvisionError(controller, 'prepare Ansible', { stdout: '', stderr: err.message, code: 1 });
+  }
+  const inventories = ['-i', inventoryPath, '-i', ctx.secretsInventory];
+  try {
+    // 1. Every host reachable, Python present, sudo works: seconds, not an hour in.
+    const ping = await kubesprayRunner.runAnsible('ansible', ['all', ...inventories, '-b', '-m', 'ansible.builtin.ping', '-f', '10'], ctx, { cwd: kubesprayPath, onLog, label: 'reachability check', timeoutMs: 5 * 60000 });
+    if (ping.code !== 0) {
+      const bad = ping.output.split('\n').filter((l: string) => /UNREACHABLE!|FAILED!/.test(l)).slice(0, 6).join('\n');
+      const text = bad || ping.output.slice(-1500);
+      const host = (text.match(/^(\S+) \| /m) || [])[1] || '';
+      const sudo = /sudo|become|privilege|password is required|incorrect password/i.test(text);
+      const message = `${sudo ? 'sudo (become) failed' : 'host unreachable over SSH'} before cluster.yml${host ? ` on ${host}` : ''}:\n${text}`;
+      onLog({ time: new Date().toISOString(), host: host || 'cluster', command: 'ansible all -b -m ping', output: `[ERROR] ${message}`, stage: 'provisioning' });
+      throw new ProvisionError(vmFor(vms, host) || controller, 'ansible reachability check', { stdout: '', stderr: message, code: 1 });
+    }
+    onLog({ time: new Date().toISOString(), host: 'cluster', command: 'ansible all -b -m ping (SSH + sudo on every host)', output: '[OK]', stage: 'provisioning' });
+
+    // 2. The playbook itself.
+    const command = `ansible-playbook -i <inventory> -b ${playbookArgs.join(' ')}`;
+    const result = await kubesprayRunner.runAnsible('ansible-playbook', [...inventories, '-b', '--become-user=root', ...playbookArgs], ctx, { cwd: kubesprayPath, onLog, label });
+    if (result.code !== 0) {
+      const stderr = kubesprayRunner.describeAnsibleFailure(result, label);
+      onLog({ time: new Date().toISOString(), host: 'cluster', command, output: `[ERROR] ${stderr.slice(0, 4000)}`, stage: 'provisioning' });
+      const failed = result.failures[0];
+      throw new ProvisionError((failed && vmFor(vms, failed.host)) || controller, failed ? `ansible task: ${failed.task}` : command, { stdout: '', stderr, code: result.code });
+    }
+    onLog({ time: new Date().toISOString(), host: 'cluster', command, output: result.recap || '[OK]', stage: 'provisioning' });
+  } finally {
+    ctx.cleanup();
+  }
+}
+
 function uninstallKubespray(project: any, { vms, onLog }: any) {
   return (async () => {
     const kubesprayPath = process.env.KUBESPRAY_PATH;
     if (!kubesprayPath) throw new Error('KUBESPRAY_PATH is not set — cannot run the reset playbook');
     const inventoryPath = writeKubesprayInventory(project, vms, kubesprayPath);
-    await execFileAsync('ansible-playbook', ['-i', inventoryPath, '-b', 'reset.yml', '-e', 'reset_confirmation=yes'], { cwd: kubesprayPath, maxBuffer: 1024 * 1024 * 20 });
-    onLog({ time: new Date().toISOString(), host: 'cluster', command: 'ansible-playbook reset.yml', output: '[OK]', stage: 'provisioning' });
+    await runKubesprayPlaybook(project, vms, kubesprayPath, inventoryPath, ['reset.yml', '-e', 'reset_confirmation=yes'], onLog, 'reset.yml');
   })();
 }
 
@@ -467,8 +644,8 @@ function cleanupKubespray(project: any, { vms, onLog }: any) {
     }
     try {
       const inventoryPath = writeKubesprayInventory(project, vms, kubesprayPath);
-      await execFileAsync('ansible-playbook', ['-i', inventoryPath, '-b', 'reset.yml', '-e', 'reset_confirmation=yes'], { cwd: kubesprayPath, maxBuffer: 1024 * 1024 * 20 });
-    } catch (err) {
+      await runKubesprayPlaybook(project, vms, kubesprayPath, inventoryPath, ['reset.yml', '-e', 'reset_confirmation=yes'], onLog, 'reset.yml');
+    } catch (err: any) {
       onLog({ time: new Date().toISOString(), host: 'cluster', command: 'ansible-playbook reset.yml', output: `[WARN] cleanup itself failed: ${err.message}`, stage: 'provisioning' });
     }
   })();
@@ -505,7 +682,12 @@ const ADAPTERS = {
     prepare: false,
     kubeconfigPaths: KUBECONFIG_CANDIDATES.Kubespray,
     cniMap: CNI_MATRIX.Kubespray,
-    validateConfig: (project: any) => (cniSupport('Kubespray', project.cni) ? [] : [`CNI "${project.cni}" is not supported on Kubespray`]),
+    validateConfig: (project: any) => [
+      ...(cniSupport('Kubespray', project.cni) ? [] : [`CNI "${project.cni}" is not supported on Kubespray`]),
+      // Kubespray sets each node's hostname to its VM name.
+      ...(project.vms || []).filter((v: any) => !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(String(v.name || '')))
+        .map((v: any) => `VM name "${v.name}" must be a lowercase hostname (letters, digits, '-') because Kubespray uses it as the node name`),
+    ],
     repairIssueKey: (opts: any) => repairIssueKey({ ...opts, method: 'Kubespray' }),
     repairTarget: (err: any, vms: any) => repairTarget({ method: 'Kubespray', err, vms }),
     provision: provisionKubespray,
@@ -530,7 +712,10 @@ function warnFactory(onLog: any) {
 }
 
 /** Entry point: validates the pair, states it in the log, prepares hosts, then delegates to the adapter. */
-async function provisionCluster(project: any, { onLog = () => {}, vms = project.vms }: { onLog?: LogFn; vms?: any } = {}) {
+async function provisionCluster(
+  project: any,
+  { onLog = () => {}, vms = project.vms, checkpoint = null }: { onLog?: LogFn; vms?: any; checkpoint?: ProvisionCheckpoint | null } = {},
+) {
   const configErrors = validateDistribution(project);
   if (configErrors.length) {
     throw new ProvisionError(vms[0] || { name: 'cluster' }, 'validate Kubernetes distribution', {
@@ -569,7 +754,16 @@ async function provisionCluster(project: any, { onLog = () => {}, vms = project.
     });
   }
 
-  const runOn = runOnFactory(onLog);
+  if (checkpoint && checkpoint.done.length) {
+    onLog({
+      time: new Date().toISOString(),
+      host: 'cluster',
+      command: '[PROVISION]',
+      output: `Resuming: ${checkpoint.done.length} step(s) already completed are skipped; continuing from the step that failed`,
+      stage: 'provisioning',
+    });
+  }
+  const runOn = runOnFactory(onLog, checkpoint);
   if (adapter.prepare) {
     for (const vm of vms) {
       for (const step of COMMON_PREP) {
@@ -608,10 +802,14 @@ export default {
   deriveClusterDNS,
   mapCniForRke2,
   mapCniForKubespray,
-  buildRke2ServerConfig,
   buildRke2NodeConfig,
+  rke2NodeName,
   buildKubeadmCniCommands,
   buildManifestCniCommands,
+  clusterIp,
+  publicSans,
+  kubeadmInitCommand,
+  buildRke2ServerConfig,
   buildKubesprayGroupVars,
   writeKubesprayInventory,
   applyManifestCni,
@@ -622,6 +820,11 @@ export default {
 };
 
 export { ADAPTERS };
+export { clusterIp };
+export { publicSans };
+export { kubeadmInitCommand };
+export { kubernetesAptRepoCommand };
+export { kubernetesMinor };
 export { getAdapter };
 export { ProvisionError };
 export { COMMON_PREP };
@@ -630,6 +833,7 @@ export { mapCniForRke2 };
 export { mapCniForKubespray };
 export { buildRke2ServerConfig };
 export { buildRke2NodeConfig };
+export { rke2NodeName };
 export { buildKubeadmCniCommands };
 export { buildManifestCniCommands };
 export { buildKubesprayGroupVars };

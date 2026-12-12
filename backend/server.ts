@@ -18,6 +18,7 @@ import teamRouter from './src/routes/team.ts';
 import mod_1 from './src/middleware/auth.ts';
 import { auditMiddleware, readOnlySafeWrites } from './src/middleware/audit.ts';
 import { rateLimit, securityHeaders } from './src/middleware/security.ts';
+import { startHealthMonitor } from './src/services/healthMonitor.ts';
 dotenv.config();
 const { connectDB } = mod_0;
 const { requireAuth, requireRole } = mod_1;
@@ -76,6 +77,7 @@ connectDB()
   .then(() => {
     // Do not mark in-flight work done after restart; mark resumable + release locks.
     void recoverDurableJobs().catch((err) => console.error('Could not recover durable jobs', err));
+    startHealthMonitor();
     app.listen(PORT, () => {
       console.log(`KubeForge backend listening on http://localhost:${PORT}`);
     }).on('listening', function onListening(this: any) {

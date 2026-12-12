@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import mod_54 from './requirementEngine.ts';
 import mod_55 from './preflightEngine.ts';
 import mod_56 from './evidenceEngine.ts';
@@ -9,6 +10,7 @@ import distribution from './kubernetesAdapters.ts';
 import mod_60 from './validationEngine.ts';
 import mod_61 from './cryptoVault.ts';
 import sshClient from './sshClient.ts';
+import hostnames from './hostnameIdentity.ts';
 import type { AppError } from '../types.ts';
 const { ensureDesiredState } = mod_54;
 const { generateDiff } = mod_55;
@@ -86,7 +88,9 @@ async function recordApprovedOutcome(project: any, pending: any, entries: any, v
   await harness.recordOutcome(pending, verified, {
     verifiedCase: verified
       ? harness.buildVerifiedCase(project, pending.issue && pending.issue.vmName, details) : null,
-  });
+    entries,
+    humanApproved: true,
+  }, project && project.tenantId);
   rememberApprovedFix(project, pending, entries, verified);
 }
 
@@ -132,6 +136,22 @@ async function runPreflightRepairLoop(project: any, usableDiscovery: any, emit: 
     const touchedVMs = new Set();
     // eslint-disable-next-line no-restricted-syntax
     for (const issue of issues) {
+      // The issue list was built before earlier fixes ran. A fix for one check
+      // often clears another (loading br_netfilter sets
+      // net.bridge.bridge-nf-call-iptables=1), and discovery for this VM was
+      // refreshed after that fix. Never ask the AI to repair a check that now
+      // passes: that is how an unrelated fix ended up waiting for approval.
+      if (!issueStillFailing(project, issue)) {
+        log(emit, {
+          time: new Date().toISOString(),
+          host: issue.vmName,
+          command: '[PREFLIGHT]',
+          output: `${issue.label || issue.key} now passes (cleared by an earlier fix); no repair needed`,
+          stage: 'preflight',
+        });
+        // eslint-disable-next-line no-continue
+        continue;
+      }
       const vm = project.vms.find((v: any) => v.name === issue.vmName);
       // eslint-disable-next-line no-await-in-loop
       const result = await harness.runRepairLoop({
@@ -220,6 +240,39 @@ function provisionFailure(project: any, err: any, usableVMs: any) {
   };
 }
 
+/** Fingerprint of the cluster plan; a resume checkpoint is only valid for the same plan. */
+function provisionSignature(project: any, vms: any[]): string {
+  const plan = {
+    method: project.provisioningMethod,
+    cni: project.cni,
+    version: project.kubernetesVersion || '',
+    podCidr: project.podCidr,
+    serviceCidr: project.serviceCidr,
+    vms: (vms || []).map((v: any) => [v.name, v.ip, v.role, v.privateIp || '']),
+  };
+  return crypto.createHash('sha1').update(JSON.stringify(plan)).digest('hex');
+}
+
+/** Resume checkpoint for this exact cluster plan; a changed plan (CNI, CIDRs, nodes) starts fresh. */
+function loadCheckpoint(project: any, usableVMs: any) {
+  const signature = provisionSignature(project, usableVMs);
+  const saved = project.provisionCheckpoint;
+  if (saved && saved.signature === signature && Array.isArray(saved.done)) {
+    return { signature, done: [...saved.done] };
+  }
+  return { signature, done: [] as string[] };
+}
+
+function saveCheckpoint(project: any, checkpoint: any) {
+  project.provisionCheckpoint = { signature: checkpoint.signature, done: [...checkpoint.done] };
+  if (typeof project.markModified === 'function') project.markModified('provisionCheckpoint');
+}
+
+function clearCheckpoint(project: any) {
+  project.provisionCheckpoint = null;
+  if (typeof project.markModified === 'function') project.markModified('provisionCheckpoint');
+}
+
 async function runProvisioningWithRepair(project: any, usableVMs: any, emit: any) {
   const onLog = (entry: any) => {
     const withStage = { ...entry, stage: entry.stage || 'provisioning' };
@@ -227,12 +280,16 @@ async function runProvisioningWithRepair(project: any, usableVMs: any, emit: any
     log(emit, withStage);
   };
 
+  const checkpoint = loadCheckpoint(project, usableVMs);
   try {
-    await provisionCluster(project, { onLog, vms: usableVMs });
+    await provisionCluster(project, { onLog, vms: usableVMs, checkpoint });
     project.provisioned = true;
     project.provisionedVMs = usableVMs.map((v: any) => v.name);
+    project.provisionedSignature = checkpoint.signature;
+    clearCheckpoint(project);
     return { blocked: false };
   } catch (err) {
+    saveCheckpoint(project, checkpoint);
     if (!(err instanceof ProvisionError)) throw err;
 
     const firstFailure = provisionFailure(project, err, usableVMs);
@@ -251,15 +308,26 @@ async function runProvisioningWithRepair(project: any, usableVMs: any, emit: any
         recordEntries(project, emit, entries, Boolean(project.autoApproveRisky && diagnosis.safety === 'RISKY'));
         return entries;
       },
-      verify: async () => {
-        await cleanupBeforeRetry(project, onLog, usableVMs);
+      verify: async ({ attempt }: any = {}) => {
+        // First retry after a fix: resume from the step that failed. The steps
+        // before it already succeeded and are idempotent, so wiping RKE2 and
+        // reinstalling from step 1 only costs time and destroys evidence. If
+        // resuming fails again, later attempts fall back to a clean full run.
+        if (attempt && attempt > 1) {
+          onLog({ time: new Date().toISOString(), host: 'cluster', command: '[PROVISION]', output: 'Resume did not succeed; cleaning partial state and running provisioning from the start', stage: 'provisioning' });
+          await cleanupBeforeRetry(project, onLog, usableVMs);
+          checkpoint.done.length = 0;
+        }
         try {
-          await provisionCluster(project, { onLog, vms: usableVMs });
+          await provisionCluster(project, { onLog, vms: usableVMs, checkpoint });
           project.provisioned = true;
           project.provisionedVMs = usableVMs.map((v: any) => v.name);
+          project.provisionedSignature = checkpoint.signature;
+          clearCheckpoint(project);
           return { success: true };
         } catch (retryErr) {
           if (!(retryErr instanceof ProvisionError)) throw retryErr;
+          saveCheckpoint(project, checkpoint);
           const retryFailure = provisionFailure(project, retryErr, usableVMs);
           return {
             success: false,
@@ -312,12 +380,55 @@ function validationFailure(project: any, check: any, usableVMs: any) {
   };
 }
 
+/**
+ * A freshly started cluster is not ready yet: nodes turn Ready, then the CNI,
+ * CoreDNS and the bundled charts roll out over the next minutes. Checking
+ * 30 seconds after the last agent starts reported "0/2 Ready, CoreDNS
+ * Pending" for a cluster that was healthy two minutes later. Poll until every
+ * check passes or the settle window ends; only what is still failing then is
+ * a real problem for the AI to repair.
+ */
+async function settledClusterHealth(project: any, usableVMs: any, emit: any, settleSeconds?: number) {
+  const settleMs = Math.max(0, Number(settleSeconds ?? process.env.VALIDATION_SETTLE_SECONDS ?? 600)) * 1000;
+  const intervalMs = Math.max(1, Number(process.env.VALIDATION_POLL_SECONDS ?? 20)) * 1000;
+  const deadline = Date.now() + settleMs;
+  for (;;) {
+    let checks: any[];
+    let failure: any = null;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      checks = await validateClusterHealth(project, usableVMs);
+    } catch (err) {
+      failure = err;
+      checks = [];
+    }
+    const failing = checks.filter((check: any) => check.status !== 'pass');
+    project.healthCheckedAt = new Date().toISOString();
+    if (!failure && failing.length === 0) return checks;
+    if (Date.now() + intervalMs > deadline) {
+      if (failure) throw failure;
+      return checks;
+    }
+    log(emit, {
+      time: new Date().toISOString(),
+      host: 'cluster',
+      command: '[VALIDATE]',
+      output: failure
+        ? `Cluster not answering yet (${failure.message}); waiting for it to settle`
+        : `Waiting for the cluster to settle: ${checks.length - failing.length}/${checks.length} checks pass (still waiting on ${failing.map((check: any) => `${check.check}: ${check.detail}`).join('; ').slice(0, 300)})`,
+      stage: 'validation',
+    });
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 /** Validation is a setup failure too: it gets evidence, AI diagnosis, safety and verified retries. */
-async function runValidationWithRepair(project: any, usableVMs: any, emit: any) {
+async function runValidationWithRepair(project: any, usableVMs: any, emit: any, { settleSeconds }: { settleSeconds?: number } = {}) {
   let checks;
   try {
     // eslint-disable-next-line no-await-in-loop
-    checks = await validateClusterHealth(project, usableVMs);
+    checks = await settledClusterHealth(project, usableVMs, emit, settleSeconds);
   } catch (err) {
     checks = [{
       key: 'control-plane-reachable',
@@ -413,6 +524,16 @@ async function runSetup(project: any, emit: (event: any) => unknown = noop) {
     throw err;
   }
 
+  // Every node needs its own hostname before anything is installed: cloned VMs
+  // that share one collide when the second node joins. The user chooses the
+  // new names in the UI (POST /:id/hostnames); setup does not guess them.
+  const identity = hostnames.hostnameReport(project, usableVMs.map((v: any) => v.name));
+  if (!identity.ok) {
+    const err: AppError = new Error(`Hostnames must be unique before setup: ${hostnames.describeReport(identity)}. Set a unique hostname for each VM on the project page, then start setup again.`);
+    err.status = 409;
+    throw err;
+  }
+
   // Rebuild when the selected distribution, CNI, CIDRs or node roles changed.
   // Reusing a stale desiredState compares hosts against a cluster that no
   // longer exists and generates the wrong repair playbook.
@@ -426,8 +547,21 @@ async function runSetup(project: any, emit: (event: any) => unknown = noop) {
   }
 
   setStatus(project, emit, 'Setting Up');
-  const provisioning = await runProvisioningWithRepair(project, usableVMs, emit);
-  if (provisioning.blocked) return project;
+  // Resume where the run stopped: a cluster already provisioned for this exact
+  // plan is not reinstalled when only validation failed; go to validation.
+  if (project.provisioned && project.provisionedSignature
+    && project.provisionedSignature === provisionSignature(project, usableVMs)) {
+    log(emit, {
+      time: new Date().toISOString(),
+      host: 'cluster',
+      command: '[PROVISION]',
+      output: 'Cluster is already provisioned for this plan; skipping to validation',
+      stage: 'provisioning',
+    });
+  } else {
+    const provisioning = await runProvisioningWithRepair(project, usableVMs, emit);
+    if (provisioning.blocked) return project;
+  }
 
   const validation = await runValidationWithRepair(project, usableVMs, emit);
   if (validation.blocked) return project;
@@ -458,6 +592,14 @@ async function approveAndResume(project: any, emit: (event: any) => unknown = no
     }
   }
   const appliedOk = pending.external || entries.every((e) => e.success !== false);
+  const unreachable = !appliedOk && harness.transportFailure({ entries });
+  if (unreachable) {
+    // The VM could not be reached, so the approved fix never ran. Keep the
+    // approval card and do not record the fix as wrong; the user can approve
+    // again once the network is back.
+    log(emit, { time: new Date().toISOString(), host: pending.issue?.vmName || 'cluster', command: '[APPROVAL KEPT]', output: `${pending.issue?.vmName || 'The VM'} was unreachable (${unreachable}); the fix did not run. Approve again when the VM is reachable.`, stage: pending.phase || 'remediation' });
+    return { status: project.status, pendingApproval: pending, unreachable: true };
+  }
   project.pendingApproval = null;
 
   let verifiedSuccess = appliedOk;
@@ -500,6 +642,39 @@ async function approveAndResume(project: any, emit: (event: any) => unknown = no
   return result;
 }
 
+/**
+ * Health check for a cluster that is already set up: run from the UI
+ * ("Re-check now") and by the background health monitor. A failing check is
+ * re-checked for HEALTH_CONFIRM_SECONDS (pods restarting, a node rebooting)
+ * before it counts; one that keeps failing goes through the same AI repair
+ * loop as setup: evidence, diagnosis, safety gate, verified fix, or an
+ * approval request for anything risky.
+ */
+async function checkHealth(project: any, emit: (event: any) => unknown = noop) {
+  if (!project.provisioned) {
+    const err: AppError = new Error('The cluster is not provisioned yet. Run setup first.');
+    err.status = 400;
+    throw err;
+  }
+  const vms = (project.provisionedVMs && project.provisionedVMs.length)
+    ? project.vms.filter((v: any) => project.provisionedVMs.includes(v.name))
+    : getUsableVMs(project);
+  const confirmSeconds = Number(process.env.HEALTH_CONFIRM_SECONDS ?? 90);
+  const before = (project.validation || []).filter((c: any) => c.status !== 'pass').map((c: any) => c.key);
+  const result = await runValidationWithRepair(project, vms, emit, { settleSeconds: confirmSeconds });
+  const after = (project.validation || []).filter((c: any) => c.status !== 'pass').map((c: any) => c.key);
+  log(emit, {
+    time: new Date().toISOString(),
+    host: 'cluster',
+    command: '[HEALTH]',
+    output: after.length === 0
+      ? `Cluster healthy: ${(project.validation || []).length} checks pass${before.length ? ` (recovered: ${before.join(', ')})` : ''}`
+      : `Cluster unhealthy: ${after.join(', ')} still failing; status ${project.status}`,
+    stage: 'health',
+  });
+  return result;
+}
+
 /** Reverts every reversible remediation (newest first) and, if the cluster was provisioned, uninstalls it for real. */
 async function rollback(project: any, emit: (event: any) => unknown = noop) {
   const onLog = (entry: any) => {
@@ -515,6 +690,7 @@ async function rollback(project: any, emit: (event: any) => unknown = noop) {
     await uninstallCluster(project, { onLog, vms });
     project.provisioned = false;
     project.provisionedVMs = [];
+    project.provisionedSignature = null;
   }
 
   const reversible = project.executionLog
@@ -545,11 +721,14 @@ async function rollback(project: any, emit: (event: any) => unknown = noop) {
   project.issues = [];
   project.pendingApproval = null;
   project.validation = [];
+  clearCheckpoint(project);
   setStatus(project, emit, 'Discovered');
   return project;
 }
 
-export default { runSetup, approveAndResume, rollback, getUsableVMs };
+export default { runSetup, approveAndResume, rollback, getUsableVMs, checkHealth };
+
+export { checkHealth };
 
 export { runSetup };
 export { approveAndResume };

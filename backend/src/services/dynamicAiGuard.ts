@@ -39,7 +39,49 @@ const ALLOWED_LINUX_PACKAGES = new Set([
   'ethtool', 'ca-certificates', 'apt-transport-https', 'gnupg', 'python3',
   'containerd.io', 'docker-ce', 'kubelet', 'kubeadm', 'kubectl',
 ]);
-const ALLOWED_WINDOWS_FEATURES = new Set(['ad-domain-services', 'dns', 'rsat-ad-tools', 'iis-webserver']);
+const ALLOWED_WINDOWS_FEATURES = new Set([
+  'ad-domain-services', 'dns', 'rsat-ad-tools', 'iis-webserver',
+  'web-server', 'web-mgmt-console', 'containers', 'iis-webserverrole', 'iis-managementconsole',
+]);
+// Services that KubeForge itself installs on Windows (see backend/scripts/windows).
+const KUBEFORGE_WINDOWS_SERVICE = /^(?:tomcat-[a-z0-9_.-]{1,32}|postgresql-[a-z0-9_.-]{1,40}|mysql[0-9]{0,3}|com\.docker\.service|was)$/i;
+
+function allowedWindowsService(name: string) {
+  const lower = String(name || '').toLowerCase();
+  return [...ALLOWED_WINDOWS_SERVICES].some((svc) => svc.toLowerCase() === lower) || KUBEFORGE_WINDOWS_SERVICE.test(lower);
+}
+
+/**
+ * Windows fixes accepted from the model: start/restart/auto-start a known
+ * service, or add a known Windows feature. Every form is additive or
+ * reversible; parameters are parsed, never pattern-matched as free text.
+ */
+function windowsFixOk(exe: string, args: string[]) {
+  const cmd = exe.toLowerCase();
+  const flags = args.map((a) => a.toLowerCase());
+  const named = (list: string[]) => ((list[0] || '').toLowerCase() === '-name' ? list.slice(1) : list);
+  if (cmd === 'start-service' || cmd === 'restart-service') {
+    const [service = '', ...extra] = named(args);
+    return extra.length === 0 && allowedWindowsService(service);
+  }
+  if (cmd === 'set-service') {
+    const [service = '', flag = '', value = '', ...extra] = named(args);
+    return extra.length === 0 && allowedWindowsService(service)
+      && flag.toLowerCase() === '-startuptype' && ['automatic', 'manual'].includes(value.toLowerCase());
+  }
+  if (cmd === 'install-windowsfeature') {
+    const [features = '', ...extra] = named(args).filter((a) => a.toLowerCase() !== '-includemanagementtools');
+    return extra.length === 0 && features !== '' && features.split(',').every((f) => ALLOWED_WINDOWS_FEATURES.has(f.toLowerCase()));
+  }
+  if (cmd === 'enable-windowsoptionalfeature') {
+    const at = flags.indexOf('-featurename');
+    const features = args[at + 1] || '';
+    if (!flags.includes('-online') || at < 0 || !features) return false;
+    const extra = flags.filter((f, i) => i !== at && i !== at + 1 && !['-online', '-all', '-norestart'].includes(f));
+    return extra.length === 0 && features.split(',').every((f) => ALLOWED_WINDOWS_FEATURES.has(f.toLowerCase()));
+  }
+  return false;
+}
 const ALLOWED_MODULES = new Set(['br_netfilter', 'overlay', 'ip_vs', 'nf_conntrack']);
 const ALLOWED_SYSCTLS = new Set([
   'net.ipv4.ip_forward', 'net.bridge.bridge-nf-call-iptables',
@@ -165,15 +207,7 @@ function isAllowlistedDynamicCommand(command: any, os = 'linux') {
   const arg = (index: number): string => args[index] ?? '';
   const windows = String(os).toLowerCase() === 'windows';
 
-  if (windows) {
-    if (['start-service', 'restart-service'].includes(exe.toLowerCase())) {
-      return args.length === 1 && ALLOWED_WINDOWS_SERVICES.has(arg(0));
-    }
-    if (exe.toLowerCase() === 'install-windowsfeature') {
-      return args.length === 1 && ALLOWED_WINDOWS_FEATURES.has(arg(0).toLowerCase());
-    }
-    return false;
-  }
+  if (windows) return windowsFixOk(exe, args);
 
   if (exe === 'systemctl') {
     return args.length === 2

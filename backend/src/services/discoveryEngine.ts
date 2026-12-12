@@ -13,6 +13,8 @@ interface DiscoveryLogEntry {
 
 const COMMANDS = {
   os: "cat /etc/os-release | grep PRETTY_NAME | cut -d'\"' -f2",
+  // Kubernetes names nodes after the hostname: cloned VMs that share one collide when they join.
+  hostname: 'hostnamectl --static 2>/dev/null || hostname',
   kernel: 'uname -r',
   arch: 'uname -m',
   cpuCores: 'nproc',
@@ -36,7 +38,36 @@ const COMMANDS = {
   python3: 'command -v python3 || true',
   cniConfig: "ls /etc/cni/net.d 2>/dev/null | tr '\\n' ' ' || true",
   containerdVersion: 'containerd --version 2>/dev/null || true',
+  // Cloud awareness (read-only, no metadata-service calls): the DMI strings
+  // identify AWS EC2 / Azure / GCP, and the local addresses show whether the
+  // address KubeForge connects to is NAT'ed (public IP not on any interface).
+  cloud: "cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/board_vendor /sys/class/dmi/id/chassis_asset_tag /sys/class/dmi/id/bios_version 2>/dev/null | tr '\\n' ' ' || true",
+  localIps: "ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | tr '\\n' ' ' || hostname -I 2>/dev/null || true",
+  primaryIp: "ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \\([0-9.]*\\).*/\\1/p' | head -1",
 };
+
+/** AWS, Azure or GCP from DMI strings; '' for anything else (on-prem, other clouds). */
+function detectCloud(dmi = ''): string {
+  const text = String(dmi).toLowerCase();
+  if (/amazon ec2|\bamazon\b|ec2/.test(text)) return 'aws';
+  // Azure VMs report "Microsoft Corporation / Virtual Machine" and this chassis asset tag.
+  if (/7783-7084-3265-9085-8269-3286-77/.test(text) || /microsoft corporation.*virtual machine/.test(text)) return 'azure';
+  if (/google/.test(text)) return 'gcp';
+  return '';
+}
+
+/**
+ * The address other nodes should use for this VM. On AWS/Azure KubeForge often
+ * connects to a public IP that is NAT'ed and not on any interface; node-to-node
+ * traffic (etcd, API, CNI) must then use the private interface address.
+ */
+function addressFacts(connectIp: string, localIpsText = '', primaryIpText = '') {
+  const localIps = String(localIpsText).split(/\s+/).filter((ip) => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip));
+  const primary = String(primaryIpText).trim();
+  const natDetected = localIps.length > 0 && !localIps.includes(connectIp);
+  const privateIp = natDetected ? (localIps.includes(primary) ? primary : localIps[0]) : connectIp;
+  return { localIps, natDetected, privateIp };
+}
 
 interface DiscoveryLogEntry { time: string; host: string; command: string; output: string; stage: string }
 
@@ -62,6 +93,7 @@ async function runDiscovery(vm: any, onLog: any) {
     };
 
     const os = await run(COMMANDS.os);
+    const hostname = await run(COMMANDS.hostname);
     const kernel = await run(COMMANDS.kernel);
     const arch = await run(COMMANDS.arch);
     const cpu = await run(COMMANDS.cpuCores);
@@ -83,12 +115,17 @@ async function runDiscovery(vm: any, onLog: any) {
     const python3 = await run(COMMANDS.python3);
     const cniConfig = await run(COMMANDS.cniConfig);
     const containerdVersion = await run(COMMANDS.containerdVersion);
+    const cloud = await run(COMMANDS.cloud);
+    const localIps = await run(COMMANDS.localIps);
+    const primaryIp = await run(COMMANDS.primaryIp);
+    const addresses = addressFacts(vm.ip, localIps.stdout || '', primaryIp.stdout || '');
 
     return {
       vmName: vm.name,
       ip: vm.ip,
       role: vm.role,
       os: os.stdout || 'Unknown',
+      hostname: String(hostname.stdout || '').trim().split('\n').pop() || '',
       kernel: kernel.stdout,
       arch: arch.stdout,
       cpuCores: parseInt(cpu.stdout, 10) || 0,
@@ -117,6 +154,10 @@ async function runDiscovery(vm: any, onLog: any) {
       cniConfigFiles: (cniConfig.stdout || '').trim(),
       containerdVersion: (containerdVersion.stdout || '').trim(),
       ansibleUser: vm.username || null,
+      cloudProvider: detectCloud(cloud.stdout || ''),
+      localIps: addresses.localIps,
+      natDetected: addresses.natDetected,
+      privateIp: addresses.privateIp,
       connection: 'Connected',
       checkedAt: new Date().toISOString(),
     };
@@ -151,7 +192,10 @@ async function runDiscoveryForProject(project: any, onLog: any) {
   return { results, log: combinedLog };
 }
 
-export default { runDiscovery, runDiscoveryForProject };
+export default { runDiscovery, runDiscoveryForProject, detectCloud, addressFacts };
+
+export { detectCloud };
+export { addressFacts };
 
 export { runDiscovery };
 export { runDiscoveryForProject };

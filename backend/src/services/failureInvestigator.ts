@@ -166,7 +166,215 @@ const PLAYBOOKS = [
     evidence: ['kubectl get nodes -o wide 2>&1 || true', 'kubectl get pods -A 2>&1 | head -40 || true'],
   },
 
+  // ---- Windows software installation. Keys match ai-service/kb/v1/windows.json.
+  // Listed before the Linux install playbooks: several Windows messages also
+  // contain generic words ("already in use", "insufficient") that a Linux
+  // playbook would otherwise claim, and those Linux keys have no Windows entry.
+  {
+    os: 'windows',
+    key: 'win-tomcat-java-missing', label: 'Java is missing or too old for Tomcat',
+    patterns: [/java is not installed/i, /is below required java/i, /install a compatible jdk/i],
+    evidence: [
+      'Get-Command java.exe -ErrorAction SilentlyContinue | Select-Object Source,Version | Format-List | Out-String',
+      "[Environment]::GetEnvironmentVariable('JAVA_HOME','Machine')",
+      'Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object Source | Out-String',
+    ],
+  },
+  {
+    os: 'windows',
+    key: 'win-tomcat-service-install-failed', label: 'Tomcat Windows service could not be registered',
+    patterns: [/service\.bat failed for/i, /neither the java_home nor the jre_home/i],
+    evidence: [
+      "[Environment]::GetEnvironmentVariable('JAVA_HOME','Machine')",
+      "Get-Service -Name 'Tomcat*' -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String",
+    ],
+  },
+  {
+    os: 'windows',
+    key: 'win-docker-engine-not-running', label: 'Docker engine service is not running',
+    patterns: [/pipe\/docker_engine/i, /is the docker daemon running/i],
+    evidence: ['Get-Service -Name docker,com.docker.service -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String'],
+  },
+  {
+    os: 'windows',
+    key: 'win-reboot-pending', label: 'Windows needs a restart',
+    patterns: [/exit code:? 3010\b/i, /a restart is required/i, /\breboot required\b/i, /requires a restart/i],
+    evidence: [
+      "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending'",
+      '(Get-CimInstance Win32_OperatingSystem).LastBootUpTime',
+    ],
+  },
+  {
+    os: 'windows',
+    key: 'win-iis-feature-missing', label: 'IIS Web Server role is missing',
+    patterns: [/iis feature installation could not be verified/i, /command is unavailable: install-windowsfeature/i, /the term 'install-windowsfeature' is not recognized/i],
+    evidence: [
+      '(Get-CimInstance Win32_OperatingSystem).Caption',
+      'Get-WindowsFeature -Name Web-Server -ErrorAction SilentlyContinue | Select-Object Name,InstallState | Out-String',
+      'Get-WindowsOptionalFeature -Online -FeatureName IIS-WebServerRole -ErrorAction SilentlyContinue | Select-Object FeatureName,State | Out-String',
+    ],
+  },
+  {
+    os: 'windows',
+    key: 'win-iis-site-not-started', label: 'IIS site exists but is stopped',
+    patterns: [/final verification failed: site '.*' is not started/i],
+    evidence: ['Get-Service WAS,W3SVC -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String'],
+  },
+  {
+    os: 'windows',
+    key: 'win-iis-duplicate-site', label: 'IIS site or binding already exists',
+    patterns: [/0x800700b7/i, /duplicate configured iis binding/i],
+    evidence: ['Import-Module WebAdministration -ErrorAction SilentlyContinue; Get-WebBinding | Select-Object ItemXPath,protocol,bindingInformation | Format-Table -AutoSize | Out-String'],
+  },
+  {
+    os: 'windows',
+    key: 'win-vcredist-missing', label: 'Visual C++ runtime is missing',
+    patterns: [/vcruntime140/i, /msvcp140\.dll/i, /api-ms-win-crt/i, /0xc000007b/i],
+    evidence: ["Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64' -ErrorAction SilentlyContinue | Select-Object Installed,Version | Out-String"],
+  },
+  {
+    os: 'windows',
+    key: 'win-pg-installer-failed', label: 'PostgreSQL (EDB) installer failed',
+    patterns: [/edb installer exit code/i],
+    evidence: ["Get-ChildItem -Path $env:TEMP -Filter '*postgres*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 } | Out-String"],
+  },
+  {
+    os: 'windows',
+    key: 'win-pg-initdb-failed', label: 'PostgreSQL initdb failed',
+    patterns: [/initdb failed with exit code/i, /not an initialized postgresql cluster/i],
+    evidence: ["Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String"],
+  },
+  {
+    os: 'windows',
+    key: 'win-pg-connection-failed', label: 'PostgreSQL is not accepting connections',
+    patterns: [/postgresql admin connection failed/i, /final (admin connection|application-user) test failed/i],
+    evidence: [
+      "Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String",
+      'Get-NetTCPConnection -State Listen -LocalPort 5432 -ErrorAction SilentlyContinue | Select-Object LocalAddress,OwningProcess | Out-String',
+    ],
+  },
+  {
+    os: 'windows',
+    key: 'win-mysql-service-exists', label: 'A MySQL service already exists',
+    patterns: [/mysql service\(s\) already exist/i],
+    evidence: ["Get-CimInstance Win32_Service -Filter \"Name like 'MySQL%'\" -ErrorAction SilentlyContinue | Select-Object Name,State,PathName | Format-List | Out-String"],
+  },
+  {
+    os: 'windows',
+    key: 'win-not-elevated', label: 'The install ran without administrator rights',
+    patterns: [/run (powershell|this script) (as administrator|from an elevated)/i, /new-netfirewallrule\s*:\s*access is denied/i, /requires elevation/i],
+    evidence: ["whoami /groups | Select-String -Pattern 'S-1-5-32-544|Mandatory Label' | Out-String"],
+  },
+  {
+    os: 'windows',
+    key: 'win-nginx-config-invalid', label: 'NGINX configuration test failed',
+    patterns: [/nginx configuration validation failed/i, /nginx: \[emerg\]/i],
+    evidence: ["Get-ChildItem -Path 'C:\\ProgramData\\KubeForge\\nginx' -Recurse -Filter 'error.log' -ErrorAction SilentlyContinue | Select-Object -First 2 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 30 } | Out-String"],
+  },
+  {
+    os: 'windows',
+    key: 'win-nginx-not-healthy', label: 'NGINX is not answering on its port',
+    patterns: [/nginx health check failed on port/i, /nginx process did not become healthy/i],
+    evidence: [
+      'Get-Process nginx -ErrorAction SilentlyContinue | Select-Object Id,StartTime,Path | Format-Table -AutoSize | Out-String',
+      'Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object LocalPort,OwningProcess | Sort-Object LocalPort | Format-Table -AutoSize | Out-String',
+    ],
+  },
+  {
+    os: 'windows',
+    key: 'win-robocopy-failed', label: 'Website files could not be copied',
+    patterns: [/website copy failed with robocopy exit code/i],
+    evidence: [],
+  },
+  {
+    os: 'windows',
+    key: 'win-disk-space-low', label: 'Not enough free disk space (Windows)',
+    patterns: [/insufficient free (space|storage) (on|for) [a-z]:/i, /required (with|incl\.) 20% headroom/i, /there is not enough space on the disk/i],
+    evidence: ["Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize | Out-String"],
+  },
+  {
+    os: 'windows',
+    key: 'win-service-start-failed', label: 'A Windows service would not start',
+    patterns: [/cannot be started due to the following error/i, /cannot start service/i, /error 10(53|67)\b/i],
+    evidence: ["Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';StartTime=(Get-Date).AddHours(-2)} -MaxEvents 15 -ErrorAction SilentlyContinue | Select-Object TimeCreated,Id,Message | Format-List | Out-String"],
+  },
+
   // ---- Linux software installation
+  {
+    // The Tomcat installer verifies /manager/html after start and reports the
+    // exact HTTP result. These are configuration problems of the instance
+    // (tomcat-users.xml, manager context), never package/apt/network issues.
+    key: 'inst-tomcat-manager-access', label: 'Tomcat Manager app is not accessible',
+    patterns: [/tomcat manager rejected the configured username\/password/i, /tomcat manager on port \d+ denied access/i, /tomcat manager is not available on port/i],
+    evidence: [
+      'for f in /opt/tomcat-instances/*/conf/tomcat-users.xml /opt/*/tomcat-instances/*/conf/tomcat-users.xml; do [ -f "$f" ] && { echo "== $f"; head -c 400 "$f" | sed -E \'s/password="[^"]*"/password="***"/g\'; echo; }; done 2>/dev/null || true',
+      'ls -la /opt/tomcat-instances/*/conf/Catalina/localhost 2>/dev/null || true',
+    ],
+  },
+  {
+    // Exit 141 = 128 + SIGPIPE(13). A script running under `set -o pipefail`
+    // piped a producer into a reader that stops early (`awk '{...; exit}'`,
+    // `head -1`, `grep -m1`/`-q`); the producer is killed writing to the closed
+    // pipe and the whole pipeline "fails" although the value was read. This is
+    // a script bug, not a network or package problem: retrying the download or
+    // refreshing apt cannot fix it. Kept first because the failing command line
+    // usually also mentions apt/curl and would otherwise match those playbooks.
+    key: 'inst-script-sigpipe-exit-141', label: 'Script pipeline killed by SIGPIPE (exit 141)',
+    patterns: [/\(exit 141\)/i, /exit(?:ed)? (?:with )?(?:code|status) 141\b/i, /\bsigpipe\b/i],
+    evidence: [
+      "bash -c 'set -o pipefail; yes | head -n1 >/dev/null; echo pipefail_sigpipe_rc=$?' 2>&1 || true",
+      'apt-cache policy 2>/dev/null | head -n 5 || true',
+    ],
+  },
+  // ---- Monitoring stack and Redis. The installer's own last line only says the
+  // service did not come up; the cause (data owned by another uid, a held TSDB
+  // lock, an unreadable config) is in the service journal. These playbooks fetch
+  // it so the AI can match the real signature and corroborate it with host
+  // evidence. Keys that are also KB ids are used only for distinctive messages.
+  {
+    key: 'prometheus-config-rejected', label: 'promtool rejected the Prometheus configuration',
+    patterns: [/promtool rejected the generated configuration/i],
+    evidence: ['tail -n 40 /opt/kubeforge/prometheus/logs/prometheus-*.log 2>/dev/null | tail -n 40 || true'],
+    windowsEvidence: ["Get-ChildItem \"$env:ProgramData\\KubeForge\\prometheus\\logs\" -Filter 'install-*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 40"],
+  },
+  {
+    key: 'inst-prometheus-not-ready', label: 'Prometheus did not become ready',
+    patterns: [/prometheus did not become ready/i, /prometheus scheduled task .* did not start/i],
+    evidence: [
+      'journalctl -u prometheus.service -n 40 --no-pager 2>/dev/null || true',
+      "D=$(grep -oE -- '--storage\\.tsdb\\.path=[^ ]+' /etc/systemd/system/prometheus.service 2>/dev/null | cut -d= -f2); ls -ln \"${D:-/var/lib/prometheus}\" 2>/dev/null | head -8; id prometheus 2>/dev/null || true",
+    ],
+    windowsEvidence: [
+      "Get-ScheduledTaskInfo -TaskName 'KubeForge-Prometheus' -ErrorAction SilentlyContinue | Select-Object LastRunTime,LastTaskResult | Format-List | Out-String",
+      "Get-Content \"$env:ProgramData\\KubeForge\\prometheus\\logs\\prometheus-service.log\" -Tail 30 -ErrorAction SilentlyContinue",
+    ],
+  },
+  {
+    key: 'grafana-admin-password-not-set', label: 'Grafana admin password could not be set',
+    patterns: [/could not set the grafana admin password/i, /new grafana admin password was not accepted/i],
+    evidence: ['ls -l /var/lib/grafana/grafana.db 2>/dev/null || true'],
+    windowsEvidence: ["Get-ChildItem \"$env:ProgramFiles\\GrafanaLabs\\grafana\\data\" -Filter grafana.db -ErrorAction SilentlyContinue | Select-Object FullName,LastWriteTime | Format-List | Out-String"],
+  },
+  {
+    key: 'inst-grafana-not-healthy', label: 'Grafana did not become healthy',
+    patterns: [/grafana did not become healthy/i],
+    evidence: [
+      'journalctl -u grafana-server.service -n 40 --no-pager 2>/dev/null || true',
+      'ls -ln /var/lib/grafana 2>/dev/null | head -8; id grafana 2>/dev/null || true',
+    ],
+    windowsEvidence: [
+      'Get-Service -Name Grafana -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String',
+      "Get-Content \"$env:ProgramFiles\\GrafanaLabs\\grafana\\data\\log\\grafana.log\" -Tail 30 -ErrorAction SilentlyContinue",
+    ],
+  },
+  {
+    key: 'inst-redis-not-answering', label: 'A Redis instance did not answer PING',
+    patterns: [/redis instance \S+ did not answer ping/i],
+    evidence: [
+      "journalctl -u 'redis-*.service' -n 40 --no-pager 2>/dev/null || true",
+      'ls -la /etc/redis-instances /etc/redis-instances/* 2>/dev/null | head -30 || true',
+    ],
+  },
   {
     key: 'inst-apt-dpkg-lock', label: 'apt/dpkg lock is held',
     patterns: [/could not get lock/i, /waiting for cache lock/i, /dpkg lock/i, /unattended-upgrades/i],
@@ -178,9 +386,30 @@ const PLAYBOOKS = [
     evidence: ['dpkg --audit 2>/dev/null || true'],
   },
   {
+    // A VM installed from an Ubuntu/Debian ISO keeps a `deb cdrom:` line in
+    // sources.list. Once the installer media is detached, every apt-get update
+    // fails on /cdrom/dists/.../Release. apt may report the same dead source as
+    // `file:/cdrom`, and newer hosts use a deb822 `URIs: file:/cdrom` stanza, so
+    // match every spelling. The visible symptom looks like a stale index or a
+    // clock problem, so inspect the configured sources first and fix the
+    // repository entry — refreshing the index alone can never succeed while the
+    // dead source is still listed.
+    key: 'inst-apt-cdrom-source', label: 'Stale apt cdrom repository source',
+    patterns: [/\/cdrom\/dists\//i, /deb\s+cdrom:/i, /cdrom:\/\//i, /file:\/{1,3}cdrom/i, /could not read from (the )?cd-?rom/i, /failed to fetch cdrom:/i, /media change/i],
+    evidence: [
+      "grep -RInE 'cdrom:|file:/*/cdrom|^[[:space:]]*URIs:' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true",
+      'cat /etc/apt/sources.list 2>/dev/null || true',
+      'cat /etc/apt/sources.list.d/*.sources 2>/dev/null | head -80 || true',
+      'ls -la /etc/apt/sources.list.d 2>/dev/null || true',
+    ],
+  },
+  {
     key: 'inst-apt-stale-index', label: 'Package index is stale',
     patterns: [/unable to locate package/i, /has no installation candidate/i, /404 not found.*apt/i],
-    evidence: ['ls -lt /var/lib/apt/lists 2>/dev/null | head -5 || true'],
+    evidence: [
+      'ls -lt /var/lib/apt/lists 2>/dev/null | head -5 || true',
+      "grep -RInE '^[[:space:]]*deb ' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | head -40 || true",
+    ],
   },
   {
     key: 'inst-rpm-metadata', label: 'RPM repository metadata failed',
@@ -213,21 +442,31 @@ const PLAYBOOKS = [
     evidence: ['df -h', 'du -sh /var/cache/apt /var/log 2>/dev/null || true'],
   },
   {
+    key: 'inst-port-in-use', label: 'Configured port is already in use',
+    // Windows scripts report "TCP port 80 is already in use by PID 4"; the Linux
+    // variants report "address already in use" or "another process". This must
+    // stay ahead of the already-installed playbook: installer logs contain
+    // benign "already exists; reusing it" lines (e.g. WildFly), and a concrete
+    // bind failure is the real root cause even when both strings are present.
+    patterns: [/already in use by (pid|another process)/i, /tcp port .*in use/i, /address already in use/i, /port .*in use/i, /did not listen on port/i],
+    evidence: ['ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true'],
+    windowsEvidence: [
+      'Get-NetTCPConnection -State Listen | Select-Object LocalPort,OwningProcess | Format-Table -AutoSize | Out-String',
+      // PID 4 is HTTP.sys: show which URL reservations / services own the port.
+      "netsh http show servicestate view=requestq | Select-String -Pattern 'Process IDs|Registered URLs|HTTP://|HTTPS://' | Out-String",
+    ],
+  },
+  {
     key: 'inst-software-already-installed', label: 'Software is already installed on the VM',
     // Scripts emit the explicit KF_ALREADY_INSTALLED sentinel when they stop
     // before making changes. Match plain "already installed/present" too so a
-    // manually-run vendor script is still interpreted correctly.
-    patterns: [/KF_ALREADY_INSTALLED/i, /\balready (installed|present)\b/i, /\balready exists\b/i],
+    // manually-run vendor script is still interpreted correctly. Do not match a
+    // bare "already exists": that phrase appears in many benign reuse lines
+    // ("service account already exists", "WildFly ... already exists; reusing it")
+    // and would hide the actual failure.
+    patterns: [/KF_ALREADY_INSTALLED/i, /\balready (installed|present)\b/i],
     evidence: ['command -v nginx || true', 'systemctl is-active nginx 2>/dev/null || true'],
     windowsEvidence: ['Get-Command nginx.exe -ErrorAction SilentlyContinue | Select-Object Source | Format-Table -AutoSize | Out-String', "Get-Service -Name 'nginx*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String"],
-  },
-  {
-    key: 'inst-port-in-use', label: 'Configured port is already in use',
-    // Windows scripts report "TCP port 80 is already in use by PID 4"; the Linux
-    // variants report "address already in use" or "another process".
-    patterns: [/already in use by (pid|another process)/i, /tcp port .*in use/i, /address already in use/i, /port .*in use/i, /did not listen on port/i],
-    evidence: ['ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true'],
-    windowsEvidence: ['Get-NetTCPConnection -State Listen | Select-Object LocalPort,OwningProcess | Format-Table -AutoSize | Out-String'],
   },
   {
     key: 'inst-mariadb-conflict', label: 'MariaDB found where MySQL is required',
@@ -245,8 +484,16 @@ const PLAYBOOKS = [
     evidence: ['date -u', 'df -h', 'getent hosts archive.apache.org || true'],
   },
   {
+    // Another MSI / Windows Update servicing operation holds the global
+    // _MSIExecute mutex; a second installer fails with 1618. Reported by the
+    // Windows preflight on fresh VMs that are still installing updates.
+    key: 'win-msi-installer-busy', label: 'Windows Installer is busy with another installation',
+    patterns: [/_MSIExecute/i, /\b1618\b/, /another installation is already in progress/i, /windows installer is busy/i],
+    evidence: ["Get-Process msiexec,TiWorker,TrustedInstaller -ErrorAction SilentlyContinue | Select-Object Name,Id,StartTime | Format-Table -AutoSize | Out-String"],
+  },
+  {
     key: 'win-script-downloaded-not-executed', label: 'Windows script could not execute',
-    patterns: [/script downloaded but failed to execute/i, /install task ended without reporting/i, /cannot find (the file|path)/i, /not recognized as the name of a cmdlet/i],
+    patterns: [/script downloaded but failed to execute/i, /install task ended without reporting/i, /cannot find path .*(kubeforge|\\script)/i, /(kf-run|installation)\.ps1.*cannot find the file/i, /not recognized as the name of a cmdlet/i],
     evidence: ["Get-ChildItem '{{ROOT}}\\script' -ErrorAction SilentlyContinue | Select-Object Name,Length,LastWriteTime | Format-Table -AutoSize | Out-String"],
   },
   {
@@ -256,7 +503,7 @@ const PLAYBOOKS = [
   },
   {
     key: 'win-scheduled-task-failed', label: 'KubeForge scheduled task could not start',
-    patterns: [/could not start the install task/i, /register-scheduledtask/i, /task is already registered/i, /access is denied/i],
+    patterns: [/could not start the install task/i, /register-scheduledtask/i, /task is already registered/i, /(scheduledtask|schtasks|task scheduler).*access is denied/i],
     evidence: ["Get-ScheduledTask -TaskName '{{TASK}}' -ErrorAction SilentlyContinue | Select-Object TaskName,State | Format-Table -AutoSize | Out-String"],
   },
   {
@@ -389,7 +636,8 @@ function investigate(failure: FailureInput = {}) {
   const haystack = [canonicalKey, input.label, input.description, input.command, ...signatures]
     .filter(Boolean).join('\n');
   const family = taskFamily(input);
-  const candidates = PLAYBOOKS.filter((p) => !p.tasks || p.tasks.includes(family));
+  const hostOs = input.os === 'windows' ? 'windows' : 'linux';
+  const candidates = PLAYBOOKS.filter((p: any) => (!p.tasks || p.tasks.includes(family)) && (!p.os || p.os === hostOs));
   const playbook = candidates.find((p) => p.patterns.some((pattern) => pattern.test(haystack)));
   const key = input.trustedKey ? canonicalKey : ((playbook && playbook.key) || canonicalKey || null);
   const os = input.os === 'windows' ? 'windows' : 'linux';

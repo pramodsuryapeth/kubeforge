@@ -8,7 +8,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 # Kubespray provisioning runs ansible-playbook from the backend, not on the VMs.
 # These are the non-ansible packages from Kubespray's requirements.txt; baking
 # them in means a slow PyPI cannot break the first boot.
-RUN apk add --no-cache ansible py3-jmespath py3-jsonschema py3-netaddr
+# Ansible connects over the system ssh client; sshpass is needed for password
+# credentials (Ansible refuses password SSH without it).
+RUN apk add --no-cache ansible py3-jmespath py3-jsonschema py3-netaddr openssh-client sshpass
 COPY . .
 RUN chown -R node:node /app
 USER node
