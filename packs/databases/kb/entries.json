@@ -1,0 +1,338 @@
+{
+ "version": "1",
+ "description": "Example database operations knowledge.",
+ "entries": [
+  {
+   "id": "pg-port-in-use",
+   "title": "PostgreSQL cannot bind its port (5432 already in use)",
+   "keywords": [
+    "could not bind ipv4 address",
+    "address already in use",
+    "is another postmaster already running on port 5432"
+   ],
+   "root_cause": "Another PostgreSQL cluster or process already listens on port 5432, so the new cluster cannot start.",
+   "remediation": [
+    {
+     "action": "show_listener",
+     "description": "Find the process that owns port 5432 and stop it, or give the new cluster another port in postgresql.conf.",
+     "command": "ss -ltnp",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "engine": [
+    "postgresql"
+   ],
+   "stage": [
+    "start"
+   ],
+   "evidence_commands": [
+    "ss -ltnp",
+    "pg_lsclusters"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "pg-hba-no-entry",
+   "title": "PostgreSQL rejects the client: no pg_hba.conf entry",
+   "keywords": [
+    "no pg_hba.conf entry for host",
+    "fatal: no pg_hba.conf entry"
+   ],
+   "root_cause": "pg_hba.conf has no rule that allows this client address, user and database combination.",
+   "remediation": [
+    {
+     "action": "add_hba_rule",
+     "description": "Add a host rule for the client network with scram-sha-256 to pg_hba.conf, then reload PostgreSQL.",
+     "command": null,
+     "rollback": null
+    },
+    {
+     "action": "reload",
+     "description": "Reload PostgreSQL so it reads pg_hba.conf again.",
+     "command": "systemctl reload postgresql",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "engine": [
+    "postgresql"
+   ],
+   "stage": [
+    "configure",
+    "connect"
+   ],
+   "evidence_commands": [
+    "pg_lsclusters"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "pg-datadir-permissions",
+   "title": "PostgreSQL data directory has wrong ownership or mode",
+   "keywords": [
+    "data directory has wrong ownership",
+    "data directory has invalid permissions",
+    "permissions should be u=rwx (0700)"
+   ],
+   "root_cause": "The cluster data directory is not owned by the postgres account or is not mode 0700, so the server refuses to start.",
+   "remediation": [
+    {
+     "action": "fix_mode",
+     "description": "Restore mode 0700 on the cluster data directory.",
+     "command": "chmod 0700 /var/lib/postgresql/16/main",
+     "rollback": null
+    },
+    {
+     "action": "restart",
+     "description": "Start the cluster again.",
+     "command": "systemctl restart postgresql",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "engine": [
+    "postgresql"
+   ],
+   "stage": [
+    "start"
+   ],
+   "evidence_commands": [
+    "ls -la /var/lib/postgresql"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "mysql-socket-missing",
+   "title": "MySQL client cannot connect through the socket",
+   "keywords": [
+    "can't connect to local mysql server through socket",
+    "mysqld.sock' (2)",
+    "error 2002 (hy000)"
+   ],
+   "root_cause": "mysqld is not running (or runs with another socket path), so /var/run/mysqld/mysqld.sock does not exist.",
+   "remediation": [
+    {
+     "action": "start_server",
+     "description": "Start the MySQL server and check its error log if it stops again.",
+     "command": "systemctl start mysql",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "engine": [
+    "mysql"
+   ],
+   "stage": [
+    "start",
+    "connect"
+   ],
+   "evidence_commands": [
+    "systemctl status mysql",
+    "journalctl -u mysql -n 50"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "mysql-innodb-no-space",
+   "title": "MySQL/MariaDB InnoDB stops: no space left on device",
+   "keywords": [
+    "innodb: write to file",
+    "os error 28",
+    "no space left on device",
+    "the table is full"
+   ],
+   "root_cause": "The file system holding /var/lib/mysql is full, so InnoDB cannot write its data or redo log.",
+   "remediation": [
+    {
+     "action": "check_space",
+     "description": "Free space on the volume that holds /var/lib/mysql (old binlogs, dumps) or grow the volume; then start the server.",
+     "command": "df -h",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "engine": [
+    "mysql"
+   ],
+   "stage": [
+    "start",
+    "runtime"
+   ],
+   "evidence_commands": [
+    "df -h",
+    "ls -la /var/lib/mysql"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "mariadb-libaio-missing",
+   "title": "MariaDB/MySQL fails to start: libaio missing",
+   "keywords": [
+    "error while loading shared libraries: libaio.so.1",
+    "libaio.so.1: cannot open shared object file"
+   ],
+   "root_cause": "The server binary needs the libaio shared library, which is not installed (common with tarball installs and minimal images).",
+   "remediation": [
+    {
+     "action": "install_libaio",
+     "description": "Install libaio, then start the server.",
+     "command": "apt-get install -y libaio1",
+     "rollback": null
+    },
+    {
+     "action": "start",
+     "description": "Start the server.",
+     "command": "systemctl start mariadb",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "engine": [
+    "mysql"
+   ],
+   "stage": [
+    "install",
+    "start"
+   ],
+   "evidence_commands": [
+    "dpkg -l libaio1"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "redis-overcommit-warning",
+   "title": "Redis background save fails: memory overcommit is disabled",
+   "keywords": [
+    "overcommit_memory is set to 0",
+    "background save may fail under low memory condition",
+    "can't save in background: fork: cannot allocate memory"
+   ],
+   "root_cause": "vm.overcommit_memory=0 makes the fork for BGSAVE/AOF rewrite fail when memory is tight, so Redis cannot persist data.",
+   "remediation": [
+    {
+     "action": "enable_overcommit",
+     "description": "Allow memory overcommit for the fork used by background saves.",
+     "command": "sysctl -w vm.overcommit_memory=1",
+     "rollback": "sysctl -w vm.overcommit_memory=0"
+    },
+    {
+     "action": "restart",
+     "description": "Restart Redis.",
+     "command": "systemctl restart redis-server",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "engine": [
+    "redis"
+   ],
+   "stage": [
+    "start",
+    "runtime"
+   ],
+   "evidence_commands": [
+    "sysctl vm.overcommit_memory",
+    "redis-cli info persistence"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "redis-protected-mode",
+   "title": "Redis refuses remote clients: protected mode",
+   "keywords": [
+    "denied=protected-mode",
+    "redis is running in protected mode",
+    "protected mode is enabled"
+   ],
+   "root_cause": "Redis runs in protected mode with no password and binds only to loopback, so remote clients are refused.",
+   "remediation": [
+    {
+     "action": "set_password_bind",
+     "description": "Set requirepass (or an ACL user) and bind to the server's private address in /etc/redis/redis.conf, then restart. Do not just disable protected mode.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "engine": [
+    "redis"
+   ],
+   "stage": [
+    "configure",
+    "connect"
+   ],
+   "evidence_commands": [
+    "redis-cli ping"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "mongod-lock-file",
+   "title": "MongoDB does not start: mongod.lock held or unclean shutdown",
+   "keywords": [
+    "unable to lock the lock file",
+    "mongod.lock",
+    "another mongod instance is already running on the /var/lib/mongodb directory"
+   ],
+   "root_cause": "A previous mongod still runs, or an unclean shutdown left /var/lib/mongodb/mongod.lock behind.",
+   "remediation": [
+    {
+     "action": "check_process",
+     "description": "Check whether another mongod is running and stop it; only remove mongod.lock after confirming no mongod process exists, then run a repair.",
+     "command": "ps aux",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "engine": [
+    "mongodb"
+   ],
+   "stage": [
+    "start"
+   ],
+   "evidence_commands": [
+    "ps aux",
+    "ls -la /var/lib/mongodb"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "db-service-masked",
+   "title": "Database service is masked and cannot start",
+   "keywords": [
+    "unit is masked",
+    "failed to start",
+    "masked"
+   ],
+   "root_cause": "The systemd unit was masked (often by an earlier uninstall), so systemd refuses to start it.",
+   "remediation": [
+    {
+     "action": "unmask",
+     "description": "Unmask the unit, then start it.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "engine": [],
+   "stage": [
+    "start"
+   ],
+   "evidence_commands": [
+    "systemctl --failed"
+   ],
+   "priority": 1.0
+  }
+ ]
+}

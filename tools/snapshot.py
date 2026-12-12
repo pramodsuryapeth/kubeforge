@@ -15,6 +15,7 @@ TMP = tempfile.mkdtemp(prefix="rm-snap-")
 for k, f in (("OUTCOMES_PATH", "o.json"), ("CASES_PATH", "c.json"), ("EXPERIENCE_PATH", "e.json"), ("DYNAMIC_KB_PATH", "d.json")):
     os.environ[k] = os.path.join(TMP, f)
 os.environ["CASES_ENABLED"] = "false"
+os.environ.setdefault("DEFAULT_PACK", os.environ.get("SNAP_PACK", "kubeforge"))
 os.environ["LOCAL_MODEL_ENABLED"] = "false"
 os.environ["LOCAL_EMBEDDINGS_ENABLED"] = "false"
 sys.path.insert(0, ROOT)

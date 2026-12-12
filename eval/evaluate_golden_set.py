@@ -25,6 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Golden set of the pack under test: $PACK, else the default pack (see repairmind.packs).
 PACK = os.environ.get("PACK") or os.environ.get("DEFAULT_PACK") or "kubeforge"
 GOLDEN_PATH = os.path.join(ROOT, "packs", PACK, "eval", "golden_set.json")
+os.environ.setdefault("DEFAULT_PACK", PACK)
 
 # Evaluation must be repeatable: no live outcomes, no verified cases, no model.
 _EVAL_TMP = tempfile.mkdtemp(prefix="repairmind-golden-")

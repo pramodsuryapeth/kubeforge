@@ -1,0 +1,69 @@
+{
+  "name": "databases",
+  "title": "Database Ops",
+  "description": "Example pack: install and start-up failures of PostgreSQL, MySQL/MariaDB, Redis and MongoDB on Linux. Shows that a new domain needs only data, no code.",
+  "product_name": "Database Ops AI",
+  "persona": "database operations",
+  "probe_example": "systemctl status postgresql",
+  "kb_dir": "kb",
+  "platforms": [
+    "linux"
+  ],
+  "context": {
+    "fields": [
+      "engine",
+      "version",
+      "stage"
+    ],
+    "learning_fields": [
+      "engine",
+      "version"
+    ],
+    "gap_fields": [
+      "engine",
+      "stage"
+    ],
+    "boundary_field": "engine"
+  },
+  "safety": {
+    "linux_services": [
+      "postgresql",
+      "mysql",
+      "mariadb",
+      "redis-server",
+      "redis",
+      "mongod"
+    ],
+    "linux_packages": [
+      "postgresql",
+      "postgresql-contrib",
+      "mariadb-server",
+      "mysql-server",
+      "redis-server",
+      "redis",
+      "libaio1"
+    ],
+    "sysctls": [
+      "vm.overcommit_memory",
+      "vm.swappiness",
+      "net.core.somaxconn"
+    ],
+    "path_prefixes": [
+      "/etc/postgresql/",
+      "/var/lib/postgresql/",
+      "/etc/mysql/",
+      "/var/lib/mysql/",
+      "/etc/redis/",
+      "/var/lib/redis/",
+      "/var/lib/mongodb/",
+      "/var/log/mongodb/"
+    ],
+    "extra_probes_linux": [
+      "pg_lsclusters",
+      "psql\\s+--version",
+      "redis-cli\\s+(?:ping|info(?:\\s+[a-z]+)?)",
+      "mysqladmin\\s+(?:status|version|ping)",
+      "mongod\\s+--version"
+    ]
+  }
+}

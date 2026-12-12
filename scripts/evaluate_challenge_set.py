@@ -23,6 +23,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACK = os.environ.get("PACK") or os.environ.get("DEFAULT_PACK") or "kubeforge"
 CHALLENGE_PATH = os.path.join(ROOT, "packs", PACK, "eval", "challenge_set.json")
+os.environ.setdefault("DEFAULT_PACK", PACK)
 
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)

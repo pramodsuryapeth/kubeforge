@@ -1,6 +1,11 @@
 __pycache__
 *.pyc
 .venv
-app/outcomes.json
-Dockerfile
-.dockerignore
+.baseline
+.git
+data
+repairmind/outcomes.json
+tests
+eval
+scripts
+tools
