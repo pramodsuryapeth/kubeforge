@@ -44,6 +44,93 @@ def _string_list(value, field, entry_id, source):
     return clean
 
 
+_PROBE_MUTATION = re.compile(
+    r"(sed\s+-i|\btee\b|\brm\s|\bmv\s|\bcp\s|\bchmod\b|\bchown\b|>\s*/(?!dev/null)"
+    r"|systemctl\s+(start|stop|restart|enable|disable)|apt(-get)?\s+(install|remove|purge)"
+    r"|Set-|Remove-|New-|Stop-|Start-|Restart-|Install-|Uninstall-)",
+    re.I,
+)
+_PLACEHOLDER = re.compile(r"\{\{(file|line|basename|value|stamp)\}\}")
+
+
+def _validate_procedure(entry, steps, entry_id, source):
+    """Validates investigate/verify/target_paths and for_each references.
+
+    Probes must be read-only: they run before any approval. A step may only
+    expand over a probe that exists, and placeholders that inject a path need
+    a target_paths allow-list the backend checks every found path against.
+    """
+    probes = entry.get("investigate") or []
+    if not isinstance(probes, list) or len(probes) > 4:
+        raise KBValidationError(f"{source}: {entry_id}.investigate must be a list of at most 4 probes")
+    ids = set()
+    clean_probes = []
+    for probe in probes:
+        if not isinstance(probe, dict) or not probe.get("id") or not probe.get("command"):
+            raise KBValidationError(f"{source}: {entry_id}.investigate entries need id and command")
+        command = str(probe["command"])
+        if _PROBE_MUTATION.search(command):
+            raise KBValidationError(f"{source}: {entry_id}.investigate[{probe['id']}] is not read-only")
+        ids.add(str(probe["id"]))
+        clean_probes.append({
+            "id": str(probe["id"]),
+            "description": str(probe.get("description") or probe["id"]),
+            "command": command,
+            "parse": "lines" if probe.get("parse") == "lines" else "file_line",
+            "require": bool(probe.get("require")),
+            **({"require_group": str(probe["require_group"])} if probe.get("require_group") else {}),
+            **({"value_pattern": str(probe["value_pattern"])} if probe.get("value_pattern") else {}),
+        })
+        if probe.get("value_pattern"):
+            try:
+                re.compile(str(probe["value_pattern"]))
+            except re.error as exc:
+                raise KBValidationError(f"{source}: {entry_id}.investigate[{probe['id']}] bad value_pattern: {exc}") from exc
+    for step in steps:
+        ref = step.get("for_each") or step.get("for_each_file")
+        if ref and ref not in ids:
+            raise KBValidationError(f"{source}: {entry_id} step {step['action']} expands over unknown probe {ref!r}")
+    by_id = {probe["id"]: probe for probe in clean_probes}
+    for step in steps:
+        ref = step.get("for_each") or step.get("for_each_file")
+        uses_value = any("{{value}}" in str(step.get(key) or "") for key in ("command", "rollback"))
+        if uses_value and (not ref or not by_id.get(ref, {}).get("value_pattern")):
+            raise KBValidationError(
+                f"{source}: {entry_id} step {step['action']} injects {{{{value}}}} without a value_pattern on its probe")
+    uses_path = any(
+        "{{file}}" in str(step.get(key) or "") or "{{basename}}" in str(step.get(key) or "")
+        for step in steps for key in ("command", "rollback")
+    )
+    target_paths = [str(p) for p in (entry.get("target_paths") or [])]
+    if uses_path and not target_paths:
+        raise KBValidationError(f"{source}: {entry_id} injects {{{{file}}}} without a target_paths allow-list")
+    for pattern in target_paths:
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise KBValidationError(f"{source}: {entry_id}.target_paths has an invalid regex: {exc}") from exc
+    checks = entry.get("verify") or []
+    if not isinstance(checks, list) or len(checks) > 4:
+        raise KBValidationError(f"{source}: {entry_id}.verify must be a list of at most 4 checks")
+    clean_checks = []
+    for check in checks:
+        if not isinstance(check, dict) or not check.get("command"):
+            raise KBValidationError(f"{source}: {entry_id}.verify entries need a command")
+        clean_checks.append({
+            "description": str(check.get("description") or check["command"])[:300],
+            "command": str(check["command"]),
+            "expect": str(check.get("expect") or "exit_0"),
+        })
+    out = {}
+    if clean_probes:
+        out["investigate"] = clean_probes
+    if clean_checks:
+        out["verify"] = clean_checks
+    if target_paths:
+        out["target_paths"] = target_paths
+    return out
+
+
 def validate_entry(entry, source):
     """Validates and normalises one entry, returning a safe copy."""
     if not isinstance(entry, dict):
@@ -95,12 +182,18 @@ def validate_entry(entry, source):
                 raise KBValidationError(
                     f"{source}: {entry_id} has a destructive command but risk_level is low"
                 )
-        steps.append({
+        item = {
             "action": action,
             "description": description,
             "command": command or None,
             "rollback": rollback or None,
-        })
+        }
+        for key in ("for_each", "for_each_file"):
+            if step.get(key):
+                item[key] = str(step[key])
+        steps.append(item)
+
+    procedure = _validate_procedure(entry, steps, entry_id, source)
 
     try:
         priority = float(entry.get("priority", 1.0))
@@ -110,6 +203,7 @@ def validate_entry(entry, source):
         raise KBValidationError(f"{source}: {entry_id}.priority must be between 0.5 and 1.0")
 
     normalised = dict(entry)
+    normalised.update(procedure)
     normalised.update({
         "id": entry_id,
         "title": title,
@@ -163,4 +257,33 @@ def load_knowledge_base(root=None, version=KB_VERSION):
 
     if not entries:
         raise KBValidationError("knowledge base is empty")
+    return _apply_procedures(base / "procedures", entries)
+
+
+def _apply_procedures(folder, entries):
+    """Overlays investigate -> targeted fix -> verify procedures by entry id.
+
+    Procedures live apart from generated (extended.json) and hand-edited
+    files. An overlay replaces the entry's remediation/investigate/verify/
+    target_paths and is validated together with the entry it extends.
+    """
+    if not folder.is_dir():
+        return entries
+    index = {entry["id"]: i for i, entry in enumerate(entries)}
+    for path in sorted(folder.glob("*.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise KBValidationError(f"{path}: invalid JSON: {exc}") from exc
+        records = payload.get("procedures") if isinstance(payload, dict) else payload
+        if not isinstance(records, list):
+            raise KBValidationError(f"{path}: procedures must be a list")
+        for record in records:
+            entry_id = str((record or {}).get("id") or "")
+            if entry_id not in index:
+                raise KBValidationError(f"{path}: procedure for unknown entry {entry_id!r}")
+            base = {k: v for k, v in entries[index[entry_id]].items()
+                    if k not in {"investigate", "verify", "target_paths"}}
+            base.update({k: v for k, v in record.items() if k != "id"})
+            entries[index[entry_id]] = validate_entry(base, path.name)
     return entries

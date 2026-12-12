@@ -64,6 +64,7 @@ services:
       LOCAL_EMBEDDINGS_MODEL: ${LOCAL_EMBEDDINGS_MODEL:-nomic-embed-text}
       LOCAL_EMBEDDINGS_URL: http://ollama:11434
       CASES_PATH: /data/cases.json
+      EXPERIENCE_PATH: /data/experience.json
       CASES_ENABLED: ${CASES_ENABLED:-true}
       MAX_CASES: ${MAX_CASES:-250}
       DYNAMIC_KB_ENABLED: ${DYNAMIC_KB_ENABLED:-true}

@@ -143,6 +143,18 @@ def _identity(payload):
     return hashlib.sha1(core.encode("utf-8")).hexdigest()[:16]
 
 
+_GENERIC_SIGNATURE = re.compile(r"(installation fix|^install-[\w.-]+)$", re.I)
+
+
+def _is_generic(signature):
+    """A label such as "Apache Tomcat installation fix" is not an observed
+    error: it matches every failure of that software, so a case keyed by it
+    replays its fix for unrelated problems (e.g. a cdrom apt fix for a Tomcat
+    login error). Such cases are never recorded or retrieved."""
+    text = str(signature or "").strip()
+    return not text or bool(_GENERIC_SIGNATURE.search(text))
+
+
 def record_case(payload, success=True):
     """Records one verified case. Returns its id, or None when not recordable."""
     if not _enabled() or not isinstance(payload, dict):
@@ -151,7 +163,7 @@ def record_case(payload, success=True):
     signature = _clip(payload.get("signature"))
     failure = _clip(payload.get("failure")) or signature
     commands = _clean_list(payload.get("commands"), MAX_COMMANDS, MAX_COMMAND)
-    if not signature or not commands:
+    if not signature or not commands or _is_generic(signature):
         return None
     if any(any(pattern.search(command) for pattern in _DESTRUCTIVE) for command in commands):
         return None
@@ -267,6 +279,8 @@ def retrieve_cases(query, context=None, top_k=3):
     wanted = _context(context)
     scored = []
     for case in _load():
+        if _is_generic(case.get("signature")):
+            continue
         case_tokens = _tokens(" ".join([
             case.get("signature", ""), case.get("failure", ""), case.get("root_cause", ""),
         ]))

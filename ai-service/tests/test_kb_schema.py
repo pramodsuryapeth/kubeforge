@@ -70,3 +70,85 @@ class tempfile_dir:
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ProcedureSchemaTests(unittest.TestCase):
+    """investigate -> targeted fix -> verify entries are validated at load time."""
+
+    def _entry(self, **overrides):
+        entry = {
+            "id": "proc-test", "title": "t", "root_cause": "r", "keywords": ["stale cdrom"],
+            "investigate": [{"id": "lines", "command": "grep -Hn cdrom /etc/apt/sources.list || true", "require": True}],
+            "target_paths": ["^/etc/apt/sources\\.list$"],
+            "remediation": [{"action": "a", "description": "d", "for_each": "lines",
+                             "command": "sed -i '{{line}}s|^|# |' {{file}}"}],
+            "verify": [{"command": "grep -Hn cdrom /etc/apt/sources.list", "expect": "no_output"}],
+        }
+        entry.update(overrides)
+        return entry
+
+    def test_valid_procedure_keeps_its_fields(self):
+        from app.kb_loader import validate_entry
+        entry = validate_entry(self._entry(), "test")
+        self.assertEqual(entry["investigate"][0]["id"], "lines")
+        self.assertEqual(entry["remediation"][0]["for_each"], "lines")
+        self.assertEqual(entry["verify"][0]["expect"], "no_output")
+
+    def test_mutating_probe_is_rejected(self):
+        from app.kb_loader import KBValidationError, validate_entry
+        with self.assertRaises(KBValidationError):
+            validate_entry(self._entry(investigate=[{"id": "lines", "command": "sed -i 's/a/b/' /etc/apt/sources.list"}]), "test")
+
+    def test_unknown_probe_reference_is_rejected(self):
+        from app.kb_loader import KBValidationError, validate_entry
+        with self.assertRaises(KBValidationError):
+            validate_entry(self._entry(remediation=[{"action": "a", "description": "d", "for_each": "nope", "command": "true"}]), "test")
+
+    def test_path_placeholder_needs_an_allow_list(self):
+        from app.kb_loader import KBValidationError, validate_entry
+        with self.assertRaises(KBValidationError):
+            validate_entry(self._entry(target_paths=[]), "test")
+
+    def test_cdrom_diagnosis_returns_the_procedure_unchanged_by_the_model(self):
+        from app.diagnose import diagnose
+        message = "E: The repository 'file:/cdrom jammy Release' does not have a Release file"
+        result = diagnose(message, [{"command": "apt-get update", "stdout": "", "stderr": message, "exit_code": 100}],
+                          os="linux", suggested_issue_key="inst-apt-cdrom-source", context={"stage": "install:tomcat"})
+        self.assertEqual(result["matched_id"], "inst-apt-cdrom-source")
+        self.assertEqual({p["id"] for p in result["investigate"]}, {"cdrom_list_entries", "cdrom_deb822_uris"})
+        self.assertTrue(any(step.get("for_each") for step in result["remediation_plan"]))
+        self.assertTrue(result["verify"])
+
+
+class ProcedureOverlayTests(unittest.TestCase):
+    def test_overlays_turn_static_entries_into_investigated_procedures(self):
+        from app.kb_loader import load_knowledge_base
+        kb = {entry["id"]: entry for entry in load_knowledge_base()}
+        for entry_id in ("swap-enabled", "sysctl-ip-forward", "sysctl-bridge-nf-call-iptables",
+                         "time-sync-drift", "containerd-cgroup-driver-mismatch", "win-service-start-failed"):
+            self.assertTrue(kb[entry_id].get("investigate"), entry_id)
+            self.assertTrue(kb[entry_id].get("verify"), entry_id)
+        self.assertNotIn("swapoff -a", [s["command"] for s in kb["swap-enabled"]["remediation"]])
+
+    def test_value_injection_requires_a_value_pattern(self):
+        from app.kb_loader import KBValidationError, validate_entry
+        entry = {
+            "id": "x", "title": "x", "keywords": ["x"], "root_cause": "x", "os": ["linux"], "risk_level": "low",
+            "investigate": [{"id": "svc", "description": "d", "command": "echo a", "parse": "lines", "require": True}],
+            "remediation": [{"action": "a", "description": "d", "command": "systemctl restart {{value}}", "for_each": "svc"}],
+        }
+        with self.assertRaises(KBValidationError):
+            validate_entry(entry, "test")
+
+    def test_model_planner_cannot_lift_a_step_out_of_a_procedure(self):
+        from unittest.mock import patch
+        from app.diagnose import diagnose
+        plan = {"root_cause": "swap", "steps": [{"source_id": "swap-enabled", "step_index": 0}],
+                "confidence": 0.9, "manual_review": False}
+        with patch("app.diagnose.local_model.plan", return_value=plan):
+            result = diagnose("Swap enabled — check failed",
+                              [{"command": "free -h", "stdout": "Swap: 1 0 1", "stderr": "", "exit_code": 0}],
+                              issue_key="swap-enabled")
+        self.assertEqual(result["matched_id"], "swap-enabled")
+        self.assertTrue(result["investigate"])
+        self.assertNotEqual(result.get("planner"), "local-model")

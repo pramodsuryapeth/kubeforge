@@ -16,13 +16,17 @@ os.environ["LOCAL_MODEL_ENABLED"] = "false"
 from app import local_model  # noqa: E402
 from app.diagnose import diagnose  # noqa: E402
 
-SWAP_FAILURE = "Swap disabled — check failed on k8s-worker-01"
+# Planner fixture: an entry with a plain allow-listed command. (swap-enabled is
+# now an investigate -> targeted fix procedure, which the model may not rewrite.)
+SWAP_FAILURE = "br_netfilter module not loaded — check failed on k8s-worker-01"
 SWAP_EVIDENCE = [{
-    "command": "free -h",
-    "stdout": "Swap: 2097148 0 2097148",
+    "command": "lsmod | grep -E 'br_netfilter|Module'",
+    "stdout": "Module                  Size  Used by",
     "stderr": "",
     "exit_code": 0,
 }]
+FIXTURE_ID = "missing-br-netfilter"
+FIXTURE_COMMAND = "modprobe br_netfilter"
 
 
 class LocalModelGuardTests(unittest.TestCase):
@@ -100,16 +104,16 @@ class DynamicDiagnoseTests(unittest.TestCase):
             "confidence": 0.99,
             "steps": [{
                 "action": "disable_swap", "description": "Disable swap now",
-                "command": "swapoff -a", "rollback": "swapon -a", "risk": "low",
+                "command": FIXTURE_COMMAND, "rollback": "modprobe -r br_netfilter", "risk": "low",
             }],
         }
         with patch.object(local_model, "freeform_plan", return_value=raw):
-            result = diagnose(SWAP_FAILURE, SWAP_EVIDENCE, issue_key="swap-enabled", dynamic_apply=True)
+            result = diagnose(SWAP_FAILURE, SWAP_EVIDENCE, issue_key=FIXTURE_ID, dynamic_apply=True)
         self.assertEqual(result["planner"], "local-model-freeform")
-        self.assertEqual(result["matched_id"], "swap-enabled")
+        self.assertEqual(result["matched_id"], FIXTURE_ID)
         self.assertLessEqual(result["confidence"], 0.98)
         self.assertIs(result["remediation_plan"][0]["dynamic"], True)
-        self.assertEqual(result["remediation_plan"][0]["command"], "swapoff -a")
+        self.assertEqual(result["remediation_plan"][0]["command"], FIXTURE_COMMAND)
         self.assertTrue(any("safety gate" in s for s in result["signals"]))
 
     def test_unsafe_dynamic_plan_falls_back_to_retrieval(self):
@@ -121,9 +125,9 @@ class DynamicDiagnoseTests(unittest.TestCase):
             }],
         }
         with patch.object(local_model, "freeform_plan", return_value=raw):
-            result = diagnose(SWAP_FAILURE, SWAP_EVIDENCE, issue_key="swap-enabled", dynamic_apply=True)
+            result = diagnose(SWAP_FAILURE, SWAP_EVIDENCE, issue_key=FIXTURE_ID, dynamic_apply=True)
         self.assertEqual(result["planner"], "retrieval")
-        self.assertEqual(result["remediation_plan"][0]["command"], "swapoff -a")
+        self.assertEqual(result["remediation_plan"][0]["command"], FIXTURE_COMMAND)
 
     def test_low_confidence_dynamic_plan_is_high_risk(self):
         raw = {
@@ -134,7 +138,7 @@ class DynamicDiagnoseTests(unittest.TestCase):
             }],
         }
         with patch.object(local_model, "freeform_plan", return_value=raw):
-            result = diagnose(SWAP_FAILURE, SWAP_EVIDENCE, issue_key="swap-enabled", dynamic_apply=True)
+            result = diagnose(SWAP_FAILURE, SWAP_EVIDENCE, issue_key=FIXTURE_ID, dynamic_apply=True)
         self.assertEqual(result["planner"], "local-model-freeform")
         self.assertEqual(result["risk_level"], "high")
 

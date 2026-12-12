@@ -37,6 +37,11 @@ class DiagnoseRequest(ScopedRequest):
     context: Dict[str, str] = {}
     top_k: int = Field(default=3, ge=1, le=10)
     dynamic_apply: Optional[bool] = None
+    # Learning loop: the backend's stable key for this error, the knowledge
+    # ids already tried in this repair run and the commands that failed.
+    experience_signature: Optional[str] = Field(default=None, max_length=600)
+    exclude_ids: List[str] = Field(default_factory=list, max_length=20)
+    failed_commands: List[str] = Field(default_factory=list, max_length=20)
 
 
 class ProbeRequest(ScopedRequest):
@@ -62,6 +67,9 @@ class RemediationStep(BaseModel):
     command: Optional[str] = None
     rollback: Optional[str] = None
     dynamic: bool = False
+    learned: bool = False
+    for_each: Optional[str] = None
+    for_each_file: Optional[str] = None
 
 
 class ReasoningHypothesis(BaseModel):
@@ -107,11 +115,28 @@ class DiagnoseResponse(BaseModel):
     abstained: bool = False
     case_matches: List[str] = []
     reasoning: Optional[HighLevelReasoning] = None
+    experience: Optional[Dict[str, Any]] = None
+    proven: bool = False
+    # Investigate -> targeted fix -> verify procedure of the selected entry.
+    investigate: List[Dict[str, Any]] = []
+    verify: List[Dict[str, Any]] = []
+    target_paths: List[str] = []
 
 
 class FeedbackRequest(ScopedRequest):
     matched_id: str = Field(max_length=200)
     success: bool
+
+
+class ExperienceRequest(ScopedRequest):
+    """One verified attempt: success OR failure, for the experience memory."""
+    signature: str = Field(min_length=1, max_length=600)
+    context: Dict[str, str] = {}
+    matched_id: Optional[str] = Field(default=None, max_length=200)
+    commands: List[str] = Field(default_factory=list, max_length=20)
+    success: bool
+    host: Optional[str] = Field(default=None, max_length=64)
+    human_approved: bool = False
 
 
 class VerifiedCaseRequest(ScopedRequest):

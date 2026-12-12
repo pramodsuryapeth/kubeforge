@@ -99,6 +99,10 @@ class ParaphraseTests(unittest.TestCase):
         ("apt stale index", "apt cannot locate package nginx",
          [ev("apt-get install -y nginx", stderr="E: Unable to locate package nginx")],
          "linux", {"stage": "install"}, "inst-apt-stale-index"),
+        ("apt stale cdrom source", "apt-get update cannot find the Release file on the installer CD-ROM",
+         [ev("apt-get update", stderr="E: Failed to fetch cdrom://Ubuntu/dists/jammy/Release "
+             "File not found - /cdrom/dists/jammy/Release (2: No such file or directory)")],
+         "linux", {"stage": "install"}, "inst-apt-cdrom-source"),
         ("kubespray python", "Ansible failed because the target host is missing python",
          [ev("ansible -m ping all", stderr="/usr/bin/python3: not found")], "linux",
          {"stage": "install", "method": "kubespray"}, "kubespray-python-missing"),

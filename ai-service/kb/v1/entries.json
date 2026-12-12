@@ -399,13 +399,77 @@
       "risk_level": "high"
     },
     {
+      "id": "inst-tomcat-manager-access",
+      "title": "Tomcat Manager (/manager/html) rejects login or is not deployed",
+      "keywords": [
+        "tomcat manager rejected the configured username/password",
+        "tomcat manager",
+        "manager/html",
+        "denied access (http 403)",
+        "tomcat manager is not available",
+        "tomcat-users.xml"
+      ],
+      "root_cause": "The Tomcat instance is running but its Manager app does not accept the configured account. HTTP 401: the instance's conf/tomcat-users.xml does not provide the user, typically because an older KubeForge installer rewrote the file as <ns0:tomcat-users>, a name Tomcat's user database ignores, so no users were loaded at all; or the password was changed in the form but not written. HTTP 403: the Manager's RemoteAddrValve allows only localhost or the user lacks the manager-gui role. HTTP 404: the instance's webapps folder is empty, so the Manager app was never deployed. None of this is an apt, package, repository or network problem.",
+      "remediation": [
+        {
+          "action": "rerun_tomcat_installer",
+          "description": "Re-run the Tomcat installation. The current installer rewrites tomcat-users.xml in Tomcat's own namespace with the configured user and password, deploys the Manager through conf/Catalina/localhost/manager.xml, and verifies /manager/html before reporting success.",
+          "command": "echo 'Tomcat Manager access is configured by the KubeForge Tomcat installer; re-running it to rewrite tomcat-users.xml and the Manager context'",
+          "rollback": null
+        }
+      ],
+      "success_criteria": [
+        "The installer reports that the Manager app answers on /manager/html.",
+        "conf/tomcat-users.xml starts with <tomcat-users xmlns=\"http://tomcat.apache.org/xml\"> (no ns0: prefix)."
+      ],
+      "execution_requirements": [
+        "Do not change apt sources, refresh package indexes or retry downloads for this failure.",
+        "After many failed browser logins Tomcat's LockOutRealm locks the user for 5 minutes; wait before retesting."
+      ],
+      "software": [
+        "tomcat"
+      ],
+      "risk_level": "low"
+    },
+    {
+      "id": "inst-script-sigpipe-exit-141",
+      "title": "Script pipeline killed by SIGPIPE (exit 141) under pipefail",
+      "keywords": [
+        "(exit 141)",
+        "exit code 141",
+        "exit status 141",
+        "sigpipe",
+        "pipefail",
+        "{print $2;exit}",
+        "print $2; exit"
+      ],
+      "root_cause": "Exit code 141 is 128 + SIGPIPE (13). The install script runs with `set -o pipefail` and piped a command into a reader that stops early, e.g. `apt-cache policy \"$package\" | awk '/Candidate:/ {print $2;exit}'`, `| head -1` or `| grep -m1`. The reader exits as soon as it has its line, the producer (apt-cache) is killed by SIGPIPE writing to the closed pipe, and pipefail turns that into a failure of the whole command, so `set -e` aborts the script even though the value was read correctly. This is a script bug, not a network, DNS, download or repository problem: the apt output earlier in the log succeeded. Retrying the download or refreshing the package index cannot fix it; whether it reproduces depends on timing. The fix belongs in the script: let the reader consume all input (`awk '/Candidate:/ && c == \"\" {c = $2} END {print c}'`), or capture the producer's output into a variable first and parse that.",
+      "remediation": [
+        {
+          "action": "rerun_with_sigpipe_safe_script",
+          "description": "No change is needed on the VM. KubeForge's installer scripts read the full pipe output instead of exiting early, so re-running the step uploads the corrected script.",
+          "command": "echo 'exit 141 is SIGPIPE from an early-exit pipeline under pipefail; re-running with the SIGPIPE-safe KubeForge script'",
+          "rollback": null
+        }
+      ],
+      "success_criteria": [
+        "The re-run gets past the step that previously exited with 141.",
+        "No pipeline in the failing step uses an early-exit reader (awk exit, head, grep -m/-q) under pipefail."
+      ],
+      "execution_requirements": [
+        "Do not retry downloads, change repositories or refresh the package index for this failure: those are unrelated.",
+        "If the failure persists, fix the pipeline in the script; do not disable pipefail for the whole script."
+      ],
+      "risk_level": "low"
+    },
+    {
       "id": "install-script-download-transient-failure",
       "title": "Install script download failed (transient network blip)",
       "keywords": [
         "curl:",
         "failed to connect",
         "get.rke2.io",
-        "install script",
+        "install script download",
         "curl -sfl",
         "could not resolve host",
         "operation timed out",
@@ -590,6 +654,102 @@
       "risk_level": "low"
     },
     {
+      "id": "inst-apt-cdrom-source",
+      "title": "apt uses a stale cdrom repository (Release file not found)",
+      "keywords": [
+        "cdrom",
+        "deb cdrom",
+        "file:/cdrom",
+        "file:///cdrom",
+        "/cdrom/dists",
+        "failed to fetch cdrom",
+        "file not found - /cdrom",
+        "jammy Release",
+        "apt metadata update failed"
+      ],
+      "root_cause": "The host still lists an installation ISO as an active package source: a `deb cdrom:` or `deb file:/cdrom` line in /etc/apt/sources.list or /etc/apt/sources.list.d/*.list, or a deb822 `URIs: file:/cdrom` stanza in /etc/apt/sources.list.d/*.sources. The ISO is no longer mounted, so apt cannot read /cdrom/dists/.../Release and apt-get update fails. Refreshing the index or correcting the clock cannot help while the dead source is listed; the repository entry itself must be disabled.",
+      "investigate": [
+        {
+          "id": "cdrom_list_entries",
+          "description": "active one-line deb/deb-src cdrom entries in sources.list and *.list",
+          "command": "grep -HnE '^[[:space:]]*[Dd][Ee][Bb](-[Ss][Rr][Cc])?[[:space:]].*(cdrom:|file:/+cdrom)' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null || true",
+          "parse": "file_line",
+          "require_group": "stale_cdrom_source"
+        },
+        {
+          "id": "cdrom_deb822_uris",
+          "description": "enabled deb822 stanzas whose URIs point at cdrom in *.sources",
+          "command": "for f in /etc/apt/sources.list.d/*.sources; do [ -f \"$f\" ] || continue; awk -v F=\"$f\" '/^[[:space:]]*$/{if(u&&!e)print F\":\"u\":\";u=0;e=0;next} tolower($0)~/^[[:space:]]*uris:.*(cdrom:|file:\\/+cdrom)/{u=NR} tolower($0)~/^[[:space:]]*enabled:/{e=1} END{if(u&&!e)print F\":\"u\":\"}' \"$f\"; done; true",
+          "parse": "file_line",
+          "require_group": "stale_cdrom_source"
+        }
+      ],
+      "target_paths": [
+        "^/etc/apt/sources\\.list$",
+        "^/etc/apt/sources\\.list\\.d/[A-Za-z0-9._-]+\\.(list|sources)$"
+      ],
+      "remediation": [
+        {
+          "action": "backup_source_file",
+          "for_each_file": "cdrom_list_entries",
+          "description": "Back up the one-line source file before changing it",
+          "command": "mkdir -p /var/backups/kubeforge/apt && cp -a {{file}} /var/backups/kubeforge/apt/{{basename}}.{{stamp}}",
+          "rollback": "cp -a /var/backups/kubeforge/apt/{{basename}}.{{stamp}} {{file}}"
+        },
+        {
+          "action": "backup_source_file",
+          "for_each_file": "cdrom_deb822_uris",
+          "description": "Back up the deb822 source file before changing it",
+          "command": "mkdir -p /var/backups/kubeforge/apt && cp -a {{file}} /var/backups/kubeforge/apt/{{basename}}.{{stamp}}",
+          "rollback": "cp -a /var/backups/kubeforge/apt/{{basename}}.{{stamp}} {{file}}"
+        },
+        {
+          "action": "disable_cdrom_line",
+          "for_each": "cdrom_list_entries",
+          "description": "Comment out exactly the cdrom line that was found",
+          "command": "sed -i '{{line}}s|^|# disabled by KubeForge (stale cdrom source): |' {{file}}",
+          "rollback": "sed -i '{{line}}s|^# disabled by KubeForge (stale cdrom source): ||' {{file}}"
+        },
+        {
+          "action": "disable_cdrom_stanza",
+          "for_each": "cdrom_deb822_uris",
+          "description": "Disable exactly the deb822 stanza that was found (Enabled: no; commenting URIs alone would break the stanza)",
+          "command": "sed -i '{{line}}s|^|Enabled: no\\n# disabled by KubeForge (stale cdrom source): |' {{file}}",
+          "rollback": "cp -a /var/backups/kubeforge/apt/{{basename}}.{{stamp}} {{file}}"
+        },
+        {
+          "action": "refresh_package_index",
+          "description": "Refresh the package index after the dead source is disabled",
+          "command": "DEBIAN_FRONTEND=noninteractive apt-get update",
+          "rollback": null
+        }
+      ],
+      "verify": [
+        {
+          "description": "No active deb/URIs entry references cdrom any more",
+          "command": "grep -HnE '^[[:space:]]*[Dd][Ee][Bb](-[Ss][Rr][Cc])?[[:space:]].*(cdrom:|file:/+cdrom)' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null; for f in /etc/apt/sources.list.d/*.sources; do [ -f \"$f\" ] || continue; awk -v F=\"$f\" '/^[[:space:]]*$/{if(u&&!e)print F\":\"u\":\";u=0;e=0;next} tolower($0)~/^[[:space:]]*uris:.*(cdrom:|file:\\/+cdrom)/{u=NR} tolower($0)~/^[[:space:]]*enabled:/{e=1} END{if(u&&!e)print F\":\"u\":\"}' \"$f\"; done; true",
+          "expect": "no_output"
+        },
+        {
+          "description": "At least one network repository is still enabled",
+          "command": "grep -hE '^[[:space:]]*(deb[[:space:]].*https?://|URIs:[[:space:]]*https?://)' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null | head -1",
+          "expect": "output_nonempty"
+        }
+      ],
+      "success_criteria": [
+        "A backup of each touched source file exists under /var/backups/kubeforge/apt.",
+        "No active deb/URIs line references cdrom or file:/cdrom.",
+        "Network repositories remain enabled.",
+        "apt-get update exits with code 0."
+      ],
+      "execution_requirements": [
+        "Use root privileges.",
+        "Run the disable step before refreshing the index.",
+        "Do not claim success unless apt-get update exits with code 0."
+      ],
+      "risk_level": "medium"
+    },
+    {
       "id": "inst-apt-stale-index",
       "title": "Package index is stale (unable to locate package)",
       "keywords": [
@@ -638,7 +798,7 @@
       "id": "inst-release-not-valid-yet",
       "title": "apt Release file not valid yet (system clock is behind)",
       "keywords": [
-        "release file",
+        "release file is not valid yet",
         "is not valid yet",
         "invalid for another",
         "clock skew",
@@ -1010,6 +1170,7 @@
     },
     {
       "id": "kerberos-dc-backend-unreachable",
+      "software": ["kerberos"],
       "os": "windows",
       "title": "Domain controller cannot reach the KubeForge backend",
       "keywords": [
@@ -1035,6 +1196,7 @@
     },
     {
       "id": "kerberos-dc-config-incomplete",
+      "software": ["kerberos"],
       "os": "windows",
       "title": "Kerberos setup configuration is incomplete",
       "keywords": [
@@ -1057,6 +1219,7 @@
     },
     {
       "id": "kerberos-dc-ad-module-missing",
+      "software": ["kerberos"],
       "os": "windows",
       "title": "AD DS deployment tools are unavailable on the DC",
       "keywords": [
@@ -1079,6 +1242,7 @@
     },
     {
       "id": "kerberos-dc-forest-reboot",
+      "software": ["kerberos"],
       "os": "windows",
       "title": "Domain controller promotion is waiting for a reboot",
       "keywords": [
@@ -1100,6 +1264,7 @@
     },
     {
       "id": "kerberos-dc-worker-transfer-failed",
+      "software": ["kerberos"],
       "os": "windows",
       "title": "DC could not transfer the encrypted config to a Linux worker",
       "keywords": [
@@ -1123,6 +1288,7 @@
     },
     {
       "id": "kerberos-dc-winrm-worker-failed",
+      "software": ["kerberos"],
       "os": "windows",
       "title": "DC could not reach a Windows worker over WinRM",
       "keywords": [
@@ -1144,6 +1310,7 @@
     },
     {
       "id": "kerberos-dc-unsupported-worker-os",
+      "software": ["kerberos"],
       "os": "windows",
       "title": "Kerberos worker has an unsupported operating system",
       "keywords": [
@@ -1615,6 +1782,40 @@
         "docker",
         "harbor"
       ]
+    },
+    {
+      "id": "win-msi-installer-busy",
+      "os": "windows",
+      "title": "Windows Installer is busy with another installation (MSI 1618)",
+      "keywords": [
+        "_MSIExecute",
+        "windows installer is busy",
+        "another installation is already in progress",
+        "error 1618",
+        "1618",
+        "msiexec",
+        "tiworker",
+        "trustedinstaller",
+        "windows update running"
+      ],
+      "root_cause": "Another Windows Installer (MSI) or Windows Update servicing operation is running and holds the global _MSIExecute mutex. A fresh Windows VM often installs updates right after first boot. Any MSI-based installer started meanwhile (PostgreSQL/EDB, Docker, IIS features) fails with error 1618 or hangs. Nothing is broken: the running operation must finish first. KubeForge never stops or kills it.",
+      "remediation": [
+        {
+          "action": "wait_for_windows_installer",
+          "description": "Wait up to 50 seconds for the running MSI/Windows Update operation to release the Windows Installer. Nothing is stopped; if it is still busy the install stays paused and can be re-run later.",
+          "command": "$deadline=(Get-Date).AddSeconds(50); do { $m=$null; $busy=$false; try { $busy=[Threading.Mutex]::TryOpenExisting('Global\\_MSIExecute',[ref]$m); if($m){ $m.Dispose() } } catch [UnauthorizedAccessException] { $busy=$true } catch { }; if(-not $busy){ 'Windows Installer is free'; return }; Start-Sleep -Seconds 5 } while((Get-Date) -lt $deadline); throw 'Windows Installer is still busy (another MSI or Windows Update is running). Let it finish, then re-run the install.'",
+          "rollback": null
+        }
+      ],
+      "success_criteria": [
+        "The Global\\_MSIExecute mutex no longer exists.",
+        "No running process was stopped."
+      ],
+      "execution_requirements": [
+        "Run as Administrator.",
+        "Never stop msiexec, TiWorker or TrustedInstaller."
+      ],
+      "risk_level": "low"
     }
   ]
 }
