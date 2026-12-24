@@ -50,7 +50,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1",
     "nodemailer": "^10.6.4",
-    "ssh2": "^1.15.0",
+    "ssh2": "^2.0.0",
     "winrm-client": "file:vendor/winrm-client"
   },
   "devDependencies": {
