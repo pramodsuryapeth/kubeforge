@@ -17,7 +17,9 @@ so any compatible local server can be used via LOCAL_MODEL_URL. Uses only the
 standard library.
 """
 import hashlib
+import ipaddress
 import json
+import socket
 import math
 import os
 import re
@@ -36,12 +38,56 @@ _TRUE = {"1", "true", "yes", "on"}
 _BLOCKED_MODEL_HOSTS = {"169.254.169.254", "169.254.170.2", "metadata.google.internal", "metadata"}
 
 
+_LOCAL_SUFFIXES = (".internal", ".local", ".lan", ".localdomain", ".localhost", ".svc", ".home.arpa")
+_SERVICE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,62}")
+
+
+def _private_address(value: str) -> bool:
+    """Loopback or private-network address; everything else is the internet."""
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    if address.is_link_local or address.is_unspecified or address.is_multicast or address.is_reserved:
+        return False
+    return address.is_loopback or address.is_private
+
+
+def _is_local_host(host: str) -> bool:
+    """KubeForge never uses an external LLM: the model must run on our network."""
+    try:
+        ipaddress.ip_address(host)
+        return _private_address(host)
+    except ValueError:
+        pass
+    if host.endswith(_LOCAL_SUFFIXES):
+        return True
+    if "." not in host:  # compose / Kubernetes service name such as "ollama"
+        return _SERVICE_NAME.fullmatch(host) is not None
+    # Any other DNS name is accepted only when every address it has is private.
+    try:
+        found = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return False
+    return bool(found) and all(_private_address(value) for value in found)
+
+
+def _local_model_name(name: str, default: str) -> str:
+    """Ollama forwards its "cloud" models to an external service; refuse them."""
+    text = str(name or "").strip()
+    if not text or re.search(r"[:-]cloud$", text, re.I):
+        return default
+    return text
+
+
 def _safe_model_url(raw: str, default: str) -> str:
     """Validate an Ollama-compatible base URL; fall back to `default`.
 
     Rejects non-HTTP(S) schemes, embedded credentials and cloud metadata
-    hosts. Private-network model servers are intentionally allowed: local
-    embeddings and Ollama normally run on the same private network.
+    hosts, and every public address: an external LLM is never allowed.
+    Private-network model servers are fine: local embeddings and Ollama
+    normally run on the same private network.
     """
     try:
         parsed = urllib.parse.urlparse((raw or "").strip().rstrip("/"))
@@ -52,7 +98,7 @@ def _safe_model_url(raw: str, default: str) -> str:
     if parsed.username or parsed.password:
         return default
     host = (parsed.hostname or "").lower()
-    if not host or host in _BLOCKED_MODEL_HOSTS:
+    if not host or host in _BLOCKED_MODEL_HOSTS or not _is_local_host(host):
         return default
     return parsed.geturl().rstrip("/")
 
@@ -69,7 +115,8 @@ def _cfg(key: str, fallback):
 ENABLED = _flag("LOCAL_MODEL_ENABLED", "true")
 _DEFAULT_URL = "http://127.0.0.1:11434"
 URL = _safe_model_url(os.getenv("LOCAL_MODEL_URL", _DEFAULT_URL), _DEFAULT_URL)
-MODEL = os.getenv("LOCAL_MODEL", "qwen2.5:3b-instruct")
+_DEFAULT_MODEL = "qwen2.5:3b-instruct"
+MODEL = _local_model_name(os.getenv("LOCAL_MODEL", _DEFAULT_MODEL), _DEFAULT_MODEL)
 TIMEOUT = float(os.getenv("LOCAL_MODEL_TIMEOUT", "6") or 6)
 MAX_PROMPT = int(os.getenv("LOCAL_MODEL_MAX_PROMPT", "6000") or 6000)
 DYNAMIC_INVESTIGATION_ENABLED = _flag("DYNAMIC_INVESTIGATION_ENABLED", "true")
@@ -120,7 +167,7 @@ def _prune_down_map(mapping: dict[str, float]) -> None:
 # Optional semantic reranking. Disabled by default because a deployment may
 # only have the planner model pulled; enable after pulling EMBEDDINGS_MODEL.
 EMBEDDINGS_ENABLED = _flag("LOCAL_EMBEDDINGS_ENABLED", "false")
-EMBEDDINGS_MODEL = os.getenv("LOCAL_EMBEDDINGS_MODEL", "nomic-embed-text")
+EMBEDDINGS_MODEL = _local_model_name(os.getenv("LOCAL_EMBEDDINGS_MODEL", "nomic-embed-text"), "nomic-embed-text")
 EMBEDDINGS_URL = _safe_model_url(os.getenv("LOCAL_EMBEDDINGS_URL", URL), URL)
 _embedding_cache = {}
 _embedding_cache_max = 512
@@ -286,7 +333,7 @@ def _allowed_path(path: str) -> bool:
 def status() -> dict:
     return {
         "enabled": _cfg("localModelEnabled", ENABLED),
-        "model": _cfg("localModel", MODEL),
+        "model": _local_model_name(_cfg("localModel", MODEL), MODEL),
         "url": URL,
         "timeout_seconds": TIMEOUT,
         "embeddings_enabled": _cfg("localEmbeddingsEnabled", EMBEDDINGS_ENABLED),
@@ -342,7 +389,7 @@ def _post_generate(prompt: str, num_predict: int = 400) -> dict | None:
     if not _cfg("localModelEnabled", ENABLED) or _model_down():
         return None
     payload = json.dumps({
-        "model": _cfg("localModel", MODEL),
+        "model": _local_model_name(_cfg("localModel", MODEL), MODEL),
         "prompt": prompt[:MAX_PROMPT],
         "format": "json",
         "stream": False,
