@@ -11,7 +11,7 @@ reused standalone — main.py is the only HTTP adapter.
 """
 import re
 
-from app import experience, local_model, reasoning
+from app import experience, local_model, pods, reasoning
 from app.retriever import phrase_in, playbooks_with, retrieve
 
 MIN_MATCH_SCORE = 0.10
@@ -586,6 +586,11 @@ def _diagnose(
             kept.append(hit)
     results = kept[:top_k]
 
+    pod = pods.read(evidence)
+    if pod and pod["id"] in exclude_ids:
+        pod = None
+    if pod and (not results or results[0].score < MIN_MATCH_SCORE):
+        return pods.answer(pod)
     if not results or results[0].score < MIN_MATCH_SCORE:
         manual = _manual_diagnosis(results, query)
         if skipped:
@@ -639,6 +644,14 @@ def _diagnose(
         f'(ranking score {best.score:.2f}, margin {margin:.2f}). '
         + ("Evidence: " + "; ".join(signals) + "." if signals else "No exact error signature was present.")
     )
+
+    # What the pod itself proves beats a guess by words, and above all beats an
+    # automatic fix of the node. Only the caller's exact key for a real fix, or
+    # a product's own playbook with support in the evidence, goes first.
+    own = best.entry.get("software") or best.entry.get("cni")
+    keeps = (best.exact_key and risk_level != "high") or (own and supported and confidence >= MIN_AUTO_CONFIDENCE)
+    if pod and not keeps:
+        return pods.answer(pod)
 
     result = {
         "root_cause": best.entry.get("root_cause", ""),
