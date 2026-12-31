@@ -579,7 +579,7 @@ const PROJECT_PREREQS: Record<PrereqType, {
     sizing: {
       headers: ['Item', 'Control plane', 'Worker'],
       rows: [
-        ['CPU', '2 cores minimum', '1 core minimum (2 recommended)'],
+        ['CPU', '2 cores minimum', '2 cores minimum (Discover flags smaller workers)'],
         ['Memory', '2 GB minimum (4 GB recommended)', '2 GB minimum'],
         ['Free disk', '20 GB or more', '20 GB or more'],
         ['OS', <>Ubuntu 22.04 / 24.04 for every method. Debian and RHEL family: use <b>RKE2</b> (kubeadm is apt-only today).</>, 'Same OS family as the control plane is recommended'],
@@ -598,6 +598,7 @@ const PROJECT_PREREQS: Record<PrereqType, {
       <>A Linux user with <b>passwordless sudo</b>, the same user on every node.</>,
       'Static IPs and unique hostnames (clones often share product_uuid and machine-id; fix those first).',
       'The ports above open between nodes; firewalls off or rules added.',
+      'Working DNS and outbound HTTPS on every node; Discover checks name resolution.',
       'Nothing else using ports 6443, 2379, 10250 and no leftover Kubernetes from an old install.',
     ],
     auto: <>Swap, <Code>br_netfilter</Code>/<Code>overlay</Code> modules, <Code>ip_forward</Code> and bridge sysctls (including files that would turn them off at boot), the containerd cgroup driver, clock drift and stale CD-ROM apt sources.</>,
@@ -605,7 +606,7 @@ const PROJECT_PREREQS: Record<PrereqType, {
   },
   kerberos: {
     label: 'Kerberos', icon: KeyRound, chapter: 'kerberos',
-    builds: <>A new Active Directory domain on one <b>Windows domain controller</b>, and <b>Linux workers</b> prepared to use it. Only this project type needs the VMs to call back to KubeForge.</>,
+    builds: <>A new Active Directory domain on one <b>Windows domain controller</b>, and <b>Linux workers</b> checked and ready to join it. Setup does not join the workers to the domain yet. Only this project type needs the VMs to call back to KubeForge.</>,
     hosts: [
       ['DC', 'Windows Server', 'Exactly 1. Becomes the domain controller and the DNS server.'],
       ['Worker', 'Linux', 'At least 1. Cannot be the same host as the DC.'],
@@ -617,13 +618,16 @@ const PROJECT_PREREQS: Record<PrereqType, {
         ['CPU / memory', '2 CPU, 4 GB RAM recommended', 'No special sizing; any supported Linux VM'],
         ['Account', 'Local Administrator with a password (WinRM)', 'User with passwordless sudo (SSH)'],
         ['Address', 'Static IP. Set the final computer name before setup; it is hard to change after promotion.', 'Fixed IP; must resolve the domain through the DC'],
-        ['Reboot', 'Reboots during promotion; KubeForge waits and resumes', 'No reboot'],
+        ['Reboot', 'Reboots during promotion. KubeForge waits up to 45 minutes for it to come back and continues by itself.', 'No reboot'],
+        ['Tools', 'PowerShell 5.1 and the OpenSSH client (ssh and scp)', 'bash, python3, openssl, df and awk'],
+        ['Packages', 'AD DS and DNS roles are installed for you', 'Working apt, dnf, yum or zypper repositories; they are used to estimate the disk space needed'],
       ],
     },
     network: [
       ['KubeForge → DC', 'WinRM HTTPS 5986'],
       ['KubeForge → workers', 'SSH 22 (or your port)'],
       [<b key="cb">DC → KubeForge</b>, <><b>Required:</b> the DC downloads its configuration from KubeForge, so the <b>Backend URL</b> in the Kerberos form must be reachable from the DC</>],
+      [<b key="dcw">DC → workers</b>, <><b>Required:</b> SSH 22 (or your port). The DC copies the encrypted configuration to each worker with scp</>],
       ['Workers → DC', 'DNS 53, Kerberos 88 and 464, LDAP 389 / 636, SMB 445, RPC 135, Global Catalog 3268'],
     ],
     prepare: [
@@ -632,36 +636,38 @@ const PROJECT_PREREQS: Record<PrereqType, {
       'The domain name (for example corp.example.com), a NetBIOS name of at most 15 characters, and a DSRM password of at least 8 characters.',
       'Linux workers with passwordless sudo that can reach the DC on the ports above.',
       'The DC is not already a domain controller or a member of another domain.',
+      <>SSH <b>key</b> login from the DC to every worker, using the worker’s Vault username. The DC script runs as the Windows <b>SYSTEM</b> account, so the private key and the workers’ known_hosts entries must be in <Code>C:\Windows\System32\config\systemprofile\.ssh</Code>. Password login does not work for this step.</>,
     ],
-    auto: 'Installing the AD DS role, promoting the domain, waiting through the reboot, publishing the encrypted configuration package and running the worker readiness checks.',
+    auto: 'Installing the AD DS role, promoting the domain, waiting for the reboot, publishing the encrypted configuration package and running the worker readiness checks.',
     check: [
       { label: 'On the DC (PowerShell): KubeForge must be reachable', code: "Invoke-WebRequest -UseBasicParsing http://<kubeforge-ip>:8080/api/health" },
       { label: 'On the KubeForge server: WinRM HTTPS on the DC must answer', code: "nc -zv <dc-ip> 5986" },
-      { label: 'On each Linux worker', code: "sudo -n true && echo 'sudo OK'\nnc -zv <dc-ip> 88; nc -zv <dc-ip> 389; nc -zv <dc-ip> 53" },
+      { label: 'On the DC (PowerShell): SSH tools and worker port', code: "Get-Command ssh, scp\nTest-NetConnection <worker-ip> -Port 22" },
+      { label: 'On each Linux worker (the DC ports answer only after promotion)', code: "sudo -n true && echo 'sudo OK'\ncommand -v bash python3 openssl df awk\nnc -zv <dc-ip> 88; nc -zv <dc-ip> 389; nc -zv <dc-ip> 53" },
     ],
   },
   software: {
     label: 'Software', icon: Server, chapter: 'software',
-    builds: <>Installs from the catalog on any set of hosts: <b>Tomcat, WildFly, PostgreSQL, MySQL, Docker, NGINX, Harbor, Redis, Node Exporter, Prometheus, Grafana</b> on Linux, and <b>IIS, Tomcat, PostgreSQL, MySQL, NGINX, Docker, Windows Exporter, Prometheus, Grafana</b> on Windows. Several products can run in order as one install plan.</>,
+    builds: <>Installs from the catalog on any set of hosts: <b>Tomcat, WildFly, PostgreSQL, MySQL, Docker, NGINX, Harbor, Redis, Node Exporter, Prometheus, Grafana</b> on Linux, and <b>IIS, Tomcat, PostgreSQL, NGINX, Docker, Windows Exporter, Prometheus, Grafana</b> on Windows. Several products can run in order as one install plan.</>,
     hosts: [
       ['Host', 'Linux or Windows', 'At least 1. Install on one OS at a time; mixed selections are split.'],
     ],
     sizing: {
-      headers: ['Software', 'OS', 'Default port(s)', 'Needs'],
+      headers: ['Software', 'OS', 'Default port(s)', 'Free disk (default + 20%)', 'Needs'],
       rows: [
-        ['Tomcat', 'Linux, Windows', '8081 (+1 shutdown, +2 redirect)', 'Linux installs OpenJDK if missing; Windows needs a JDK already installed'],
-        ['WildFly', 'Linux', '8080, management 9990', 'Java 17+ (installed if missing)'],
-        ['PostgreSQL', 'Linux, Windows', '5433 Linux, 5432 Windows', 'On Ubuntu use a port other than 5432'],
-        ['MySQL', 'Linux, Windows', '3306 (local only)', 'MariaDB must not be installed; RHEL needs the MySQL repository'],
-        ['Docker Engine', 'Linux, Windows', '—', 'Skipped if Docker already exists'],
-        ['NGINX', 'Linux, Windows', '8085 per site', 'Stops if NGINX already exists, so nothing is overwritten'],
-        ['Harbor', 'Linux', '80 / 443', '2 CPU, 4 GB RAM, 40 GB free; installs Docker first if missing'],
-        ['IIS', 'Windows Server', '80 per site', 'No download; uses Windows features'],
-        ['Redis', 'Linux', '6380 per instance (local only by default)', 'From the OS repository (Valkey where Redis is not packaged); a password is required for remote access'],
-        ['Node Exporter', 'Linux', '9100', 'Prometheus host metrics; release checksum is verified'],
-        ['Windows Exporter', 'Windows Server', '9182', 'Prometheus host metrics; installed from the official MSI'],
-        ['Prometheus', 'Linux, Windows', '9090 (local only by default)', 'Official release, checksum verified; scrape targets entered as host:port lines; no login of its own, so keep remote access on trusted networks'],
-        ['Grafana', 'Linux, Windows', '3000', 'Grafana repository (Linux) or official MSI (Windows); admin password required; can add Prometheus as its data source'],
+        ['Tomcat', 'Linux, Windows', '8081 (+1 shutdown, +2 redirect)', '615 MB', 'Linux installs OpenJDK if missing; Windows needs a JDK already installed'],
+        ['WildFly', 'Linux', '8080, management 9990', '1.2 GB', 'Java 17+ (installed if missing)'],
+        ['PostgreSQL', 'Linux, Windows', '5433 Linux, 5432 Windows', '1.2 GB', 'On Ubuntu use a port other than 5432. Ubuntu 22.04+ or Debian 11 to 13; on the RHEL family, set up the PostgreSQL (PGDG) repository first'],
+        ['MySQL', 'Linux', '3306 (local only)', '1.2 GB', 'MariaDB must not be installed; Debian and the RHEL family need the MySQL repository'],
+        ['Docker Engine', 'Linux, Windows', '—', '2.4 GB', 'Skipped if Docker already exists'],
+        ['NGINX', 'Linux, Windows', '8085 per site', '308 MB', 'Stops if NGINX already exists, so nothing is overwritten'],
+        ['Harbor', 'Linux', '80 / 443', '40 GB', '2 CPU, 4 GB RAM; Ubuntu, Debian or RHEL family; installs Docker first if missing'],
+        ['IIS', 'Windows Server', '80 per site', '615 MB', 'No download; uses Windows features'],
+        ['Redis', 'Linux', '6380 per instance (local only by default)', '615 MB', 'From the OS repository (Valkey where Redis is not packaged); a password is required for remote access'],
+        ['Node Exporter', 'Linux', '9100', '77 MB', 'Prometheus host metrics; release checksum is verified'],
+        ['Windows Exporter', 'Windows Server', '9182', '77 MB', 'Prometheus host metrics; installed from the official MSI'],
+        ['Prometheus', 'Linux, Windows', '9090 (local only by default)', '2.4 GB', 'Official release, checksum verified; scrape targets entered as host:port lines; no login of its own, so keep remote access on trusted networks'],
+        ['Grafana', 'Linux, Windows', '3000', '615 MB', 'Grafana repository (Linux) or official MSI (Windows); admin password required; can add Prometheus as its data source'],
       ],
     },
     network: [
@@ -672,15 +678,15 @@ const PROJECT_PREREQS: Record<PrereqType, {
       ['Your users → host', 'The product ports above, if you enable remote access in the form'],
     ],
     prepare: [
-      <>Linux: passwordless sudo and <Code>python3</Code> (used for install audit records).</>,
+      <>Linux: passwordless sudo, <Code>curl</Code> and <Code>python3</Code> (used for install audit records).</>,
       'Windows: a local Administrator account and PowerShell 5.1 or later.',
-      'Free disk for the product; each installer checks the required size plus 20% headroom before it starts.',
-      'The ports you choose are free. Discover lists the ports already in use.',
+      'Free disk for the product. The table shows the form default plus 20% headroom, which is checked before install; add room for your own data.',
+      'The ports you choose are free. KubeForge checks them before installing and asks for another port if one is busy.',
     ],
     auto: 'Missing Java on Linux, Docker for Harbor, firewall rules when remote access is on, service registration, and a health check after install. Failed steps are diagnosed and repaired by the AI.',
     check: [
-      { label: 'Linux host', code: "sudo -n true && echo 'sudo OK'\npython3 --version\ndf -h /opt\nsudo ss -ltnp | grep -E ':(8081|5433|3306|8085|6380|9100)\\b' || echo 'ports free'" },
-      { label: 'Windows host (PowerShell as Administrator)', code: "$PSVersionTable.PSVersion\nGet-PSDrive C | Select-Object Free\nGet-NetTCPConnection -State Listen | Where-Object LocalPort -in 80,8081,5432,3306,8085,9182" },
+      { label: 'Linux host', code: "sudo -n true && echo 'sudo OK'\npython3 --version; curl --version | head -1\ndf -h / /opt /var\nsudo ss -ltnp | grep -E ':(80|443|8080|8081|9990|5433|3306|8085|6380|9100|9090|3000)\\b' || echo 'ports free'" },
+      { label: 'Windows host (PowerShell as Administrator)', code: "$PSVersionTable.PSVersion\nGet-PSDrive C | Select-Object Free\nGet-NetTCPConnection -State Listen | Where-Object LocalPort -in 80,8081,5432,8085,9182,9090,3000\njava -version   # Tomcat only" },
     ],
   },
 };
@@ -1380,7 +1386,7 @@ export default function Docs({ publicView = false }) {
                     ['Amazon Linux 2023', 'Supported with limits', 'Docker (from the Amazon repository), Redis, Node Exporter, NGINX and RKE2. Default SSH user ec2-user.'],
                     ['Azure Linux (Mariner)', 'Partial', 'Docker (moby-engine), Redis and Node Exporter.'],
                     ['SUSE / openSUSE', 'Partial', 'NGINX and Kerberos worker only.'],
-                    ['Windows Server 2019, 2022, 2025', 'Supported', 'Software projects (IIS, Tomcat, PostgreSQL, MySQL, NGINX, Docker, Windows Exporter) and the Kerberos domain controller. Kubernetes nodes must be Linux.'],
+                    ['Windows Server 2019, 2022, 2025', 'Supported', 'Software projects (IIS, Tomcat, PostgreSQL, NGINX, Docker, Windows Exporter, Prometheus, Grafana) and the Kerberos domain controller. Kubernetes nodes must be Linux.'],
                   ]}
                 />
                 <DataTable
@@ -1401,7 +1407,7 @@ export default function Docs({ publicView = false }) {
                   Without it, Check Connection may pass but setup stops at the first privileged step. Test it with <Code>sudo -n true</Code> as the KubeForge user: it must succeed without a prompt.
                 </Note>
                 <Note tone="info" title="Self-signed WinRM certificates">
-                  TLS verification is on by default. For a lab with a self-signed certificate, pin its fingerprint on the host (preferred) or turn verification off for that host only.
+                  TLS verification is on by default. A self-signed certificate is refused even when its fingerprint is pinned: the pin is an extra check on a certificate that is already trusted. Use a certificate from a CA that KubeForge trusts or, for a lab only, turn verification off for that host.
                 </Note>
                 <h3 className="text-base font-semibold text-mocha-900">Prerequisites by project type</h3>
                 <p>Pick a tab. Each one lists the hosts and roles, sizing, ports, what you must prepare, what KubeForge fixes for you, and commands to check a VM before you start.</p>
@@ -1836,7 +1842,7 @@ export default function Docs({ publicView = false }) {
                       <li>Create a Kerberos project with FQDN, NetBIOS name, DSRM password and backend URL.</li>
                       <li>Add one Windows DC and at least one Linux Worker.</li>
                       <li>Check Connection → Discover → Start Kerberos Setup.</li>
-                      <li>If the DC reboots, rerun Start Kerberos Setup after it returns.</li>
+                      <li>When the DC reboots, KubeForge waits for it and continues by itself. Select Start Kerberos Setup again only if the project still shows Awaiting Reboot.</li>
                     </ol>
                   </Disclosure>
                   <Disclosure title="C — Install Tomcat on two hosts">
@@ -2157,7 +2163,7 @@ export default function Docs({ publicView = false }) {
                     ['Change AI behaviour', 'Open AI settings. Operators can edit This tenant; a Platform Owner can edit Platform defaults and Mandatory restrictions.'],
                     ['Fix one unreachable host', 'In a Software or Kerberos project, open the host row menu and choose Check connection. Read the reason in the host table or the connection panel.'],
                     ['Resume setup after approval', 'Review the proposed fix, then select Apply & Continue Setup or Apply fix & re-run.'],
-                    ['Resume Kerberos after reboot', 'Wait for the DC to return, then select Start Kerberos Setup again.'],
+                    ['Resume Kerberos after reboot', 'This is automatic. If the DC took longer than 45 minutes, check that it is powered on, then select Start Kerberos Setup again.'],
                     ['Inspect install details', 'Open the host drawer and use the Overview or Terminal tab.'],
                     ['Uninstall software', 'Open a completed install card in the host drawer and select Uninstall, or use Uninstall and delete data in Details.'],
                     ['Remove a host', 'Use the host row menu, then Delete host. This does not uninstall software.'],
@@ -2179,7 +2185,7 @@ export default function Docs({ publicView = false }) {
                     ['Discovered', 'Kubernetes or Kerberos inspection completed.', 'Start the relevant setup.'],
                     ['Setting Up', 'A workflow is running.', 'Watch the activity panel.'],
                     ['Awaiting Approval', 'A risky fix is waiting for review.', 'Read the plan, then approve.'],
-                    ['Awaiting Reboot', 'Kerberos DC promotion requires a reboot.', 'Wait for the DC, then rerun Start Kerberos Setup.'],
+                    ['Awaiting Reboot', 'Kerberos DC promotion requires a reboot.', 'KubeForge continues by itself when the DC is back. If it does not, rerun Start Kerberos Setup.'],
                     ['Ready', 'The workflow completed and verified.', 'Review hosts, ports and install records.'],
                     ['Failed', 'A step failed.', 'Read the log, fix the cause and rerun the step.'],
                   ]}
@@ -2259,7 +2265,7 @@ export default function Docs({ publicView = false }) {
                     ['Discover is disabled', 'Not all required hosts are Connected. Re-check failed hosts; Software and Kerberos check ticked hosts or all hosts when none are ticked.'],
                     ['Start Setup is disabled', 'Discovery has not succeeded. Run Discover and resolve any failed hosts first.'],
                     ['Kubernetes setup pauses for approval', 'A high-risk fix was detected. Review the command and select Apply & Continue Setup. For software installs, use Apply fix & re-run in the host drawer.'],
-                    ['Kerberos DC shows Awaiting Reboot', 'Domain promotion rebooted the DC. Wait for the host to return, then select Start Kerberos Setup again.'],
+                    ['Kerberos DC shows Awaiting Reboot', 'Domain promotion rebooted the DC and KubeForge is waiting for it. If this stays after 45 minutes, check that the VM is powered on, then select Start Kerberos Setup again.'],
                     ['Kerberos worker never becomes ready', 'Confirm the backend URL is reachable from the worker, the DC published a config package, and the worker credential has passwordless sudo.'],
                     ['Software catalog is hidden', 'Your selection mixes Linux and Windows. Use All Linux or All Windows, then install each group separately.'],
                     ['Port conflict during install', 'KubeForge shows the owning PID, process name and command, then asks you to choose another port or explicitly confirm stopping that process. It re-checks the holder before acting and refuses protected processes.'],
