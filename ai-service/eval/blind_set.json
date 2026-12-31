@@ -1,0 +1,526 @@
+{
+ "version": 1,
+ "description": "Blind set written 2026-12-25 from entry titles only, before the change it measures. Report totals only; do not tune to single cases.",
+ "cases": [
+  {
+   "id": "blind-01",
+   "failure": "Could not connect to the VM",
+   "evidence": [
+    {
+     "command": "ssh user@node",
+     "stdout": "",
+     "stderr": "ssh: connect to host 10.0.0.5 port 22: Connection timed out",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "connection"
+   },
+   "expected_id": "ssh-connection-refused-or-timeout"
+  },
+  {
+   "id": "blind-02",
+   "failure": "Could not reach the server over SSH",
+   "evidence": [
+    {
+     "command": "ssh user@node",
+     "stdout": "",
+     "stderr": "ssh: connect to host 10.0.0.5 port 22: Connection refused",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "connection"
+   },
+   "expected_id": "ssh-connection-refused-or-timeout"
+  },
+  {
+   "id": "blind-03",
+   "failure": "Remote command failed",
+   "evidence": [
+    {
+     "command": "sudo -n true",
+     "stdout": "",
+     "stderr": "sudo: a password is required",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "connection"
+   },
+   "expected_id": "sudo-permission-denied"
+  },
+  {
+   "id": "blind-04",
+   "failure": "Remote command failed",
+   "evidence": [
+    {
+     "command": "sudo id",
+     "stdout": "",
+     "stderr": "deploy is not in the sudoers file.",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "sudo-permission-denied"
+  },
+  {
+   "id": "blind-05",
+   "failure": "Package download failed",
+   "evidence": [
+    {
+     "command": "curl https://get.docker.com",
+     "stdout": "",
+     "stderr": "curl: (6) Could not resolve host: get.docker.com",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "dns-resolution-failure"
+  },
+  {
+   "id": "blind-06",
+   "failure": "Name lookup does not work on the VM",
+   "evidence": [
+    {
+     "command": "getent hosts registry.k8s.io",
+     "stdout": "",
+     "stderr": "Temporary failure in name resolution",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "dns-resolution-failure"
+  },
+  {
+   "id": "blind-07",
+   "failure": "Package installation failed",
+   "evidence": [
+    {
+     "command": "apt-get install -y nginx",
+     "stdout": "",
+     "stderr": "E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "software": "nginx"
+   },
+   "expected_id": "inst-dpkg-interrupted"
+  },
+  {
+   "id": "blind-08",
+   "failure": "apt update failed",
+   "evidence": [
+    {
+     "command": "apt-get update",
+     "stdout": "",
+     "stderr": "E: The repository 'cdrom://Ubuntu-Server 22.04 jammy Release' does not have a Release file.",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "inst-apt-cdrom-source"
+  },
+  {
+   "id": "blind-09",
+   "failure": "apt update failed",
+   "evidence": [
+    {
+     "command": "apt-get update",
+     "stdout": "",
+     "stderr": "E: Release file for http://archive.ubuntu.com/ubuntu/dists/jammy-updates/InRelease is not valid yet (invalid for another 5h 2min 11s).",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "inst-release-not-valid-yet"
+  },
+  {
+   "id": "blind-10",
+   "failure": "Install script stopped",
+   "evidence": [
+    {
+     "command": "install.sh",
+     "stdout": "",
+     "stderr": "install.sh: line 42: jq: command not found",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "inst-prereq-jq"
+  },
+  {
+   "id": "blind-11",
+   "failure": "Install script stopped",
+   "evidence": [
+    {
+     "command": "install.sh",
+     "stdout": "",
+     "stderr": "bash: curl: command not found",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "inst-prereq-curl"
+  },
+  {
+   "id": "blind-12",
+   "failure": "dnf failed",
+   "evidence": [
+    {
+     "command": "dnf install -y nginx",
+     "stdout": "",
+     "stderr": "Error: Failed to download metadata for repo 'appstream': Cannot prepare internal mirrorlist: No URLs in mirrorlist",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "distro": "centos"
+   },
+   "expected_id": "inst-rpm-metadata"
+  },
+  {
+   "id": "blind-13",
+   "failure": "dnf did not finish",
+   "evidence": [
+    {
+     "command": "dnf install -y tar",
+     "stdout": "",
+     "stderr": "Waiting for process with pid 2211 to finish.",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "distro": "rocky"
+   },
+   "expected_id": "yum-dnf-lock-held"
+  },
+  {
+   "id": "blind-14",
+   "failure": "Service restart printed a warning and failed",
+   "evidence": [
+    {
+     "command": "systemctl restart tomcat",
+     "stdout": "",
+     "stderr": "Warning: The unit file, source configuration file or drop-ins of tomcat.service changed on disk. Run 'systemctl daemon-reload' to reload units.",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "inst-systemd-daemon-reload"
+  },
+  {
+   "id": "blind-15",
+   "failure": "kubeadm preflight failed",
+   "evidence": [
+    {
+     "command": "kubeadm init",
+     "stdout": "",
+     "stderr": "[ERROR FileContent--proc-sys-net-bridge-bridge-nf-call-iptables]: /proc/sys/net/bridge/bridge-nf-call-iptables contents are not set to 1",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "method": "kubeadm"
+   },
+   "expected_id": "sysctl-bridge-nf-call-iptables"
+  },
+  {
+   "id": "blind-16",
+   "failure": "kubeadm preflight failed",
+   "evidence": [
+    {
+     "command": "kubeadm init",
+     "stdout": "",
+     "stderr": "[ERROR NumCPU]: the number of available CPUs 1 is less than the required 2",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "method": "kubeadm"
+   },
+   "expected_id": "insufficient-cpu"
+  },
+  {
+   "id": "blind-17",
+   "failure": "kubeadm preflight failed",
+   "evidence": [
+    {
+     "command": "kubeadm init",
+     "stdout": "",
+     "stderr": "[ERROR Mem]: the system RAM (957 MB) is less than the minimum 1700 MB",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "method": "kubeadm"
+   },
+   "expected_id": "insufficient-memory"
+  },
+  {
+   "id": "blind-18",
+   "failure": "kubectl stopped working",
+   "evidence": [
+    {
+     "command": "kubectl get nodes",
+     "stdout": "",
+     "stderr": "Unable to connect to the server: x509: certificate has expired or is not yet valid",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation",
+    "method": "kubeadm"
+   },
+   "expected_id": "kubeadm-certificate-expired"
+  },
+  {
+   "id": "blind-19",
+   "failure": "Connections drop at random",
+   "evidence": [
+    {
+     "command": "dmesg",
+     "stdout": "",
+     "stderr": "nf_conntrack: table full, dropping packet",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation"
+   },
+   "expected_id": "conntrack-table-full"
+  },
+  {
+   "id": "blind-20",
+   "failure": "Pods stay in ContainerCreating",
+   "evidence": [
+    {
+     "command": "kubectl describe pod",
+     "stdout": "",
+     "stderr": "failed to find plugin \"bridge\" in path [/opt/cni/bin]",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation"
+   },
+   "expected_id": "cni-plugin-binary-missing"
+  },
+  {
+   "id": "blind-21",
+   "failure": "Pods stay Pending",
+   "evidence": [
+    {
+     "command": "kubectl describe pod",
+     "stdout": "",
+     "stderr": "0/1 nodes are available: 1 node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }.",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation"
+   },
+   "expected_id": "node-taint-control-plane"
+  },
+  {
+   "id": "blind-22",
+   "failure": "Pods do not start",
+   "evidence": [
+    {
+     "command": "kubectl get pods -A",
+     "stdout": "",
+     "stderr": "web-7d9 0/1 ImagePullBackOff",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation"
+   },
+   "expected_id": "cluster-image-pull-backoff"
+  },
+  {
+   "id": "blind-23",
+   "failure": "kubectl cannot reach the cluster",
+   "evidence": [
+    {
+     "command": "kubectl get nodes",
+     "stdout": "",
+     "stderr": "The connection to the server localhost:8080 was refused - did you specify the right host or port?",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation"
+   },
+   "expected_id": "cluster-kubeconfig-missing"
+  },
+  {
+   "id": "blind-24",
+   "failure": "Validation failed",
+   "evidence": [
+    {
+     "command": "kubectl version",
+     "stdout": "",
+     "stderr": "bash: kubectl: command not found",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation"
+   },
+   "expected_id": "kubectl-not-installed"
+  },
+  {
+   "id": "blind-25",
+   "failure": "Chart install failed",
+   "evidence": [
+    {
+     "command": "helm install x",
+     "stdout": "",
+     "stderr": "bash: helm: command not found",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install"
+   },
+   "expected_id": "helm-not-installed"
+  },
+  {
+   "id": "blind-26",
+   "failure": "kubeadm preflight failed",
+   "evidence": [
+    {
+     "command": "kubeadm init",
+     "stdout": "",
+     "stderr": "[ERROR CRI]: container runtime is not running: unable to connect: dial unix /var/run/containerd/containerd.sock: connect: no such file or directory",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "method": "kubeadm"
+   },
+   "expected_id": "cri-socket-missing"
+  },
+  {
+   "id": "blind-27",
+   "failure": "kubeadm init timed out",
+   "evidence": [
+    {
+     "command": "kubeadm init",
+     "stdout": "",
+     "stderr": "[kubelet-check] It seems like the kubelet isn't running or healthy.",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "method": "kubeadm"
+   },
+   "expected_id": "kubelet-service-not-running"
+  },
+  {
+   "id": "blind-28",
+   "failure": "Pods cannot resolve external names",
+   "evidence": [
+    {
+     "command": "kubectl logs coredns",
+     "stdout": "",
+     "stderr": "[ERROR] plugin/errors: 2 github.com. A: read udp 10.244.0.3:4->8.8.8.8:53: i/o timeout",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation"
+   },
+   "expected_id": "coredns-upstream-failing"
+  },
+  {
+   "id": "blind-29",
+   "failure": "kubectl top fails",
+   "evidence": [
+    {
+     "command": "kubectl top nodes",
+     "stdout": "",
+     "stderr": "error: Metrics API not available",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "validation"
+   },
+   "expected_id": "metrics-server-not-ready"
+  },
+  {
+   "id": "blind-30",
+   "failure": "NGINX could not start",
+   "evidence": [
+    {
+     "command": "systemctl status nginx",
+     "stdout": "",
+     "stderr": "nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)",
+     "exit_code": 1
+    }
+   ],
+   "os": "linux",
+   "context": {
+    "stage": "install",
+    "software": "nginx"
+   },
+   "expected_id": "nginx-port-conflict"
+  }
+ ]
+}

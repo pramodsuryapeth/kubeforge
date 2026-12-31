@@ -44,6 +44,10 @@ def matched_ids(result):
     return list(result.get("matched_ids") or [])
 
 
+# What a real log has where a keyword has a placeholder.
+PLACEHOLDER_EXAMPLES = {"<n>": "42", "<port>": "8443", "<ip>": "10.0.0.8", "<path>": "/srv/data/x", "<word>": "example"}
+
+
 class KnowledgeBaseRecallTests(unittest.TestCase):
     def test_every_playbook_is_retrievable_from_its_own_symptoms(self):
         """Recall@5 over the whole bundled KB, using only each entry's own
@@ -56,6 +60,8 @@ class KnowledgeBaseRecallTests(unittest.TestCase):
         missing = []
         for entry in KNOWLEDGE_BASE:
             query = " ".join([entry.get("title", ""), *list(entry.get("keywords") or [])[:4]])
+            for token, example in PLACEHOLDER_EXAMPLES.items():
+                query = query.replace(token, example)
             context = {}
             for field in ("method", "cni", "software", "stage", "distro"):
                 value = first(entry.get(field))

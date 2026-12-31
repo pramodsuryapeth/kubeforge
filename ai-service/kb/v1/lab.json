@@ -1,0 +1,1113 @@
+{
+ "version": 1,
+ "description": "Written by faultlab/learn.py. Do not edit: change faultlab/faults.py and run the lab again.",
+ "entries": [
+  {
+   "id": "lnx-dpkg-statoverride-unknown-user",
+   "title": "dpkg stops: statoverride names a user or group that no longer exists",
+   "keywords": [
+    "in statoverride file",
+    "unknown system user '<word>' in statoverride",
+    "unknown system group '<word>' in statoverride"
+   ],
+   "root_cause": "A package's user or group was removed but its line is still in /var/lib/dpkg/statoverride, so dpkg refuses every install.",
+   "remediation": [
+    {
+     "action": "remove_stale_statoverride",
+     "description": "Back up statoverride and drop only the lines whose user or group does not exist.",
+     "command": "mkdir -p /var/backups/kubeforge && cp -a /var/lib/dpkg/statoverride /var/backups/kubeforge/statoverride.bak && while read -r u g m p; do case \"$u\" in '#'*) ;; *) getent passwd \"$u\" >/dev/null || continue;; esac; case \"$g\" in '#'*) ;; *) getent group \"$g\" >/dev/null || continue;; esac; echo \"$u $g $m $p\"; done < /var/backups/kubeforge/statoverride.bak > /var/lib/dpkg/statoverride",
+     "rollback": "cp -a /var/backups/kubeforge/statoverride.bak /var/lib/dpkg/statoverride"
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "cat /var/lib/dpkg/statoverride"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-tmp-permissions-wrong",
+   "title": "/tmp is not writable for other users",
+   "keywords": [
+    "couldn't create temporary file /tmp/",
+    "couldn't create temporary file <path> for passing config to apt-key"
+   ],
+   "root_cause": "/tmp lost its normal 1777 mode, so programs that drop root privileges (such as apt's _apt user) cannot create temporary files.",
+   "remediation": [
+    {
+     "action": "restore_tmp_mode",
+     "description": "Restore the standard owner and mode of /tmp.",
+     "command": "chown root:root /tmp && chmod 1777 /tmp",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "stat -c '%a %U:%G' /tmp"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-source-malformed",
+   "title": "apt source file is malformed",
+   "keywords": [
+    "malformed entry",
+    "malformed entry <n> in list file",
+    "malformed line <n> in source list",
+    "malformed stanza <n> in source list"
+   ],
+   "root_cause": "A file in /etc/apt/sources.list.d has a line apt cannot parse, which blocks every apt command.",
+   "remediation": [
+    {
+     "action": "disable_malformed_source",
+     "description": "Move only the extra source file named in apt's own error to the backup folder. The main sources.list is never touched.",
+     "command": "mkdir -p /var/backups/kubeforge && F=$(LC_ALL=C apt-get indextargets 2>&1 | grep -i malformed | grep -oE '/etc/apt/sources\\.list\\.d/[A-Za-z0-9._-]+' | sort -u) && [ -n \"$F\" ] && mv -t /var/backups/kubeforge -- $F",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -rn . /etc/apt/sources.list.d/ | head -30"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-signed-by-conflict",
+   "title": "Same apt repository is configured twice with different keys",
+   "keywords": [
+    "conflicting values set for option signed-by"
+   ],
+   "root_cause": "Two source files describe the same repository with different Signed-By keys, often after adding a vendor repository twice, so apt cannot read any source.",
+   "remediation": [
+    {
+     "action": "disable_duplicate_source",
+     "description": "Find the extra .list file whose removal makes the sources readable again and move only that file to the backup folder.",
+     "command": "mkdir -p /var/backups/kubeforge && for f in $(ls -t /etc/apt/sources.list.d/*.list 2>/dev/null); do mv -- \"$f\" /var/backups/kubeforge/; if ! LC_ALL=C apt-get indextargets 2>&1 | grep -qi 'conflicting values set for option signed-by'; then exit 0; fi; mv -- \"/var/backups/kubeforge/$(basename \"$f\")\" \"$f\"; done; exit 1",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -rniE 'signed-by|^deb|^uris' /etc/apt/sources.list /etc/apt/sources.list.d/ | head -30"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-proxy-unreachable",
+   "title": "apt is configured to use a proxy that does not answer",
+   "keywords": [
+    "could not connect to <ip>:<port> (<ip>). - connect (111: connection refused)",
+    "unable to connect to <ip>:<port>:",
+    "acquire::http::proxy"
+   ],
+   "root_cause": "A leftover Acquire proxy setting points to a proxy that is not running, so every package download is refused.",
+   "remediation": [
+    {
+     "action": "disable_dead_apt_proxy",
+     "description": "Test the configured proxy; only when it does not answer, comment out the proxy lines (with a backup).",
+     "command": "mkdir -p /var/backups/kubeforge && P=$(apt-config dump | sed -nE 's/^Acquire::https?::Proxy \"https?:\\/\\/([^\"\\/]+)\\/?\";$/\\1/Ip' | head -1) && [ -n \"$P\" ] && ! timeout 5 bash -c \"exec 3<>/dev/tcp/${P%:*}/${P##*:}\" 2>/dev/null && for f in $(grep -rliE '^[^/#]*Acquire::https?::Proxy' /etc/apt/apt.conf /etc/apt/apt.conf.d 2>/dev/null); do cp -a \"$f\" /var/backups/kubeforge/ && sed -i -E 's|^([^/#]*Acquire::https?::Proxy)|// \\1|I' \"$f\"; done",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "apt-config dump | grep -i proxy"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-cache-full",
+   "title": "No space left for apt's package cache",
+   "keywords": [
+    "you don't have enough free space in /var/cache/apt/archives",
+    "don't have enough free space in <path>"
+   ],
+   "root_cause": "The filesystem holding /var/cache/apt/archives is full, often with old downloaded packages.",
+   "remediation": [
+    {
+     "action": "clean_apt_cache",
+     "description": "Remove downloaded package files that apt can fetch again.",
+     "command": "apt-get clean",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "df -h /var/cache/apt/archives"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-ca-bundle-broken",
+   "title": "System CA certificate bundle is empty or damaged",
+   "keywords": [
+    "error setting certificate file: /etc/ssl/certs/ca-certificates.crt",
+    "error setting certificate verify locations",
+    "curl: (77)",
+    "error adding trust anchors from file"
+   ],
+   "root_cause": "/etc/ssl/certs/ca-certificates.crt is empty, missing or damaged, so no HTTPS certificate can be checked.",
+   "remediation": [
+    {
+     "action": "rebuild_ca_bundle",
+     "description": "Rebuild the CA bundle from the installed ca-certificates package.",
+     "command": "update-ca-certificates --fresh",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /etc/ssl/certs/ca-certificates.crt"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-unmet-dependencies",
+   "title": "A half-installed package blocks apt (unmet dependencies)",
+   "keywords": [
+    "unmet dependencies. try 'apt --fix-broken install'",
+    "try 'apt --fix-broken install' with no packages",
+    "you might want to run 'apt --fix-broken install'"
+   ],
+   "root_cause": "A package was installed with dpkg while its dependencies were missing, and apt refuses new installs until that is repaired.",
+   "remediation": [
+    {
+     "action": "fix_broken_install",
+     "description": "Install the missing dependencies. Stops if apt would have to remove any package.",
+     "command": "DEBIAN_FRONTEND=noninteractive apt-get --fix-broken --no-remove install -y",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "apt-get check 2>&1 | tail -10"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-dpkg-files-list-damaged",
+   "title": "dpkg stops: a package's file list is damaged",
+   "keywords": [
+    "is missing final newline",
+    "files list file for package '<word>' contains empty filename"
+   ],
+   "root_cause": "A file list in /var/lib/dpkg/info was cut off or filled with garbage, usually by a full disk or a power loss while dpkg was writing, so dpkg refuses every install.",
+   "remediation": [
+    {
+     "action": "repair_dpkg_file_list",
+     "description": "Back up each damaged list and rebuild it from its undamaged lines and the package's own checksums and configuration file list. Reinstall the named package later to make the list complete.",
+     "command": "mkdir -p /var/backups/kubeforge/dpkg-info && cd /var/lib/dpkg/info && export LC_ALL=C && n=0 && for f in *.list; do [ -s \"$f\" ] || continue; if [ \"$(tail -c1 \"$f\" | od -An -tx1 | tr -d ' ')\" = 0a ]; then t=; grep -qavP '^/[^\\x00]*$' \"$f\" || continue; else t=$(tail -n1 \"$f\" | tr -d '\\000'); fi; cp -a \"$f\" /var/backups/kubeforge/dpkg-info/ || exit 1; b=${f%.list}; if [ -n \"$t\" ]; then { [ -e \"$t\" ] || [ -h \"$t\" ]; } && ! grep -qxF -- \"$t\" $(ls -- *.list | grep -vxF -- \"$f\") || t=; fi; { echo /.; if [ \"$(tail -c1 \"$f\" | od -An -tx1 | tr -d ' ')\" = 0a ]; then cat \"$f\"; else sed '$d' \"$f\"; fi | grep -aP '^/[^\\x00]+$'; [ -z \"$t\" ] || echo \"$t\"; [ ! -f \"$b.md5sums\" ] || sed -nE 's|^[0-9a-f]{32}  |/|p' \"$b.md5sums\"; [ ! -f \"$b.conffiles\" ] || grep '^/' \"$b.conffiles\"; } | awk '{print; while(sub(/\\/[^\\/]*$/,\"\") && $0!=\"\") print}' | sort -u > \"$f.kubeforge\"; chmod 644 \"$f.kubeforge\" && mv -f -- \"$f.kubeforge\" \"$f\" && n=1; done; [ $n = 1 ] && dpkg-query -S /etc >/dev/null",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "dpkg-query -S /etc 2>&1 | tail -3",
+    "ls -l /var/lib/dpkg/info/*.list | sort -k5n | head -5",
+    "df -h /var/lib/dpkg"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-dpkg-updates-corrupt",
+   "title": "dpkg stops: a damaged file in /var/lib/dpkg/updates",
+   "keywords": [
+    "error: parsing file '/var/lib/dpkg/updates/<n>' near line",
+    "/var/lib/dpkg/updates/<n>"
+   ],
+   "root_cause": "dpkg was interrupted (power loss, full disk) and left an unreadable journal file in /var/lib/dpkg/updates. dpkg reads that folder first, so even 'dpkg --configure -a' fails.",
+   "remediation": [
+    {
+     "action": "set_aside_damaged_dpkg_journal",
+     "description": "Move only the journal files dpkg cannot read to the backup folder, then let dpkg finish the interrupted work.",
+     "command": "mkdir -p /var/backups/kubeforge/dpkg-updates && n=0; while F=$(LC_ALL=C dpkg-query -W 2>&1 >/dev/null | grep -oE \"error: parsing file '/var/lib/dpkg/updates/[0-9]+\" | grep -oE '/var/.*' | head -n1); [ -n \"$F\" ]; do mv -- \"$F\" \"/var/backups/kubeforge/dpkg-updates/$(basename \"$F\").$(date +%s)\" || exit 1; n=1; done; [ $n = 1 ] && DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a </dev/null",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /var/lib/dpkg/updates/",
+    "dpkg --audit 2>&1 | head -10"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-dpkg-status-corrupt",
+   "title": "dpkg's package database (/var/lib/dpkg/status) is damaged",
+   "keywords": [
+    "error: parsing file '/var/lib/dpkg/status' near line",
+    "unable to parse package file /var/lib/dpkg/status",
+    "problem with mergelist /var/lib/dpkg/status",
+    "encountered a section with no package: header"
+   ],
+   "root_cause": "/var/lib/dpkg/status, the list of installed packages, was cut off or overwritten, usually by a full disk or a power loss, so neither apt nor dpkg can work.",
+   "remediation": [
+    {
+     "action": "restore_dpkg_status",
+     "description": "Restore dpkg's previous copy (status-old, else the daily backup), only if it can be read and knows the packages on disk. The damaged file is kept. Changes made after that copy are forgotten, so check recent installs.",
+     "command": "mkdir -p /var/backups/kubeforge && D=/var/lib/dpkg && export LC_ALL=C && { [ ! -s $D/status ] || dpkg-query -W 2>&1 >/dev/null | grep -q \"error: parsing file '$D/status'\"; } || exit 1; L=$(ls $D/info/*.list | wc -l); for s in $D/status-old /var/backups/dpkg.status.0; do [ -s $s ] || continue; T=$(mktemp -d) && mkdir $T/updates $T/info && cp $s $T/status && N=$(dpkg-query --admindir=$T -W -f '${Status}\\n' 2>/dev/null | grep -cvE ' (not-installed|config-files)$'); rm -rf \"$T\"; [ $((N*10)) -ge $((L*9)) ] || continue; { [ ! -e $D/status ] || cp -a $D/status /var/backups/kubeforge/dpkg-status.damaged; } && cp -a $s $D/status.kubeforge && mv -f $D/status.kubeforge $D/status && DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a </dev/null && dpkg-query -W >/dev/null; exit; done; exit 1",
+     "rollback": "cp -a /var/backups/kubeforge/dpkg-status.damaged /var/lib/dpkg/status"
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /var/lib/dpkg/status /var/lib/dpkg/status-old /var/backups/",
+    "dpkg --audit 2>&1 | head -10",
+    "df -h /var/lib/dpkg"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-lists-corrupt",
+   "title": "apt's downloaded package lists are damaged",
+   "keywords": [
+    "unable to parse package file /var/lib/apt/lists/",
+    "problem with mergelist /var/lib/apt/lists/",
+    "encountered a section with no package: header",
+    "lz4f: /var/lib/apt/lists/",
+    "splitting up /var/lib/apt/lists/"
+   ],
+   "root_cause": "Index files in /var/lib/apt/lists are cut off or hold something else (interrupted download, full disk, a login page of a proxy). apt-get update keeps files it thinks are current, so it does not repair them.",
+   "remediation": [
+    {
+     "action": "redownload_apt_lists",
+     "description": "Delete the downloaded index files, which apt can always fetch again, and download them fresh.",
+     "command": "find /var/lib/apt/lists -mindepth 1 -maxdepth 1 ! -name lock ! -name partial ! -name auxfiles -exec rm -rf -- {} + ; rm -f /var/cache/apt/pkgcache.bin /var/cache/apt/srcpkgcache.bin; apt-get update; ls /var/lib/apt/lists/*Release >/dev/null && apt-get check",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "apt-get check 2>&1 | tail -5",
+    "ls -l /var/lib/apt/lists | head -20",
+    "df -h /var/lib/apt"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-directory-missing",
+   "title": "A folder apt needs does not exist",
+   "keywords": [
+    "list directory <path> is missing",
+    "archives directory <path> is missing"
+   ],
+   "root_cause": "The folder for apt's package lists or downloaded packages (or its 'partial' subfolder) was deleted, for example by a disk cleanup, and apt could not create it again.",
+   "remediation": [
+    {
+     "action": "create_apt_directories",
+     "description": "Create the folders apt is configured to use, with apt's normal owner and mode. Stops when a folder is a link to a place that is gone.",
+     "command": "eval \"$(apt-config shell A Dir::Cache::Archives/d L Dir::State::lists/d)\" && [ -n \"$A\" ] && [ -n \"$L\" ] && { [ ! -d \"${A}partial\" ] || [ ! -d \"${L}partial\" ]; } && mkdir -p \"$A\" \"$L\" && for d in \"${A}partial\" \"${L}partial\"; do [ -d \"$d\" ] || { mkdir -m 700 \"$d\" && { ! getent passwd _apt >/dev/null || chown _apt:root \"$d\"; }; } || exit 1; done",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "apt-config shell A Dir::Cache::Archives/d L Dir::State::lists/d",
+    "ls -ld /var/lib/apt/lists /var/lib/apt/lists/partial /var/cache/apt/archives /var/cache/apt/archives/partial"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-extra-repo-no-release",
+   "title": "An added apt repository has nothing for this release",
+   "keywords": [
+    "the repository 'http:<path> <word> release' does not have a release file",
+    "the repository 'http:<path> <word> release' no longer has a release file",
+    "the repository 'https:<path> <word> release' does not have a release file",
+    "the repository 'https:<path> <word> release' no longer has a release file"
+   ],
+   "root_cause": "An extra repository (vendor or PPA) in /etc/apt/sources.list.d does not offer packages for this distribution release, or was shut down, so apt-get update fails.",
+   "remediation": [
+    {
+     "action": "disable_extra_repository",
+     "description": "Move only the extra source files whose address and release apt names in this error to the backup folder. The distribution's own sources are never touched. Software from that repository gets no updates until a correct source is added.",
+     "command": "B=/var/backups/kubeforge/apt-no-release; mkdir -p $B; R=$(LC_ALL=C apt-get update 2>&1 | sed -nE \"s/^E: The repository '(https?:[^ ]+) ([^ ]+) Release' (does not have|no longer has|does no longer have) a Release file.*/\\1 \\2/p\" | sort -u); [ -n \"$R\" ] || exit 1; n=0; for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f \"$f\" ] || continue; case \"${f##*/}\" in debian.sources|ubuntu.sources) continue;; esac; grep -v '^[[:space:]]*#' \"$f\" | grep -qiE '(debian|ubuntu|raspbian|raspberrypi)-archive-keyring|://([a-z0-9.-]+\\.)?(ubuntu\\.com|debian\\.org)[/:]' && continue; W=$(grep -v '^[[:space:]]*#' \"$f\" | tr '[:blank:]' '\\n' | sed 's|/*$||'); if printf '%s\\n' \"$R\" | { while read -r u s; do printf '%s\\n' \"$W\" | grep -qxF -- \"${u%/}\" && printf '%s\\n' \"$W\" | grep -qxF -- \"${s%/}\" && exit 0; done; exit 1; }; then mv -- \"$f\" $B/ && n=1; fi; done; [ $n = 1 ] && [ -z \"$(LC_ALL=C apt-get update 2>&1 | sed -nE \"s/^E: The repository '(https?:[^ ]+) ([^ ]+) Release' (does not have|no longer has|does no longer have) a Release file.*/\\1 \\2/p\" | sort -u)\" ]",
+     "rollback": "mv -n -t /etc/apt/sources.list.d -- /var/backups/kubeforge/apt-no-release/*"
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "cat /etc/os-release",
+    "grep -rnE '^[[:space:]]*(deb|URIs|Suites)' /etc/apt/sources.list /etc/apt/sources.list.d/ | head -30"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-keyring-unreadable",
+   "title": "apt cannot read a repository key file",
+   "keywords": [
+    "are ignored as the file is not readable by user '_apt'",
+    "the key(s) in the keyring <path> are ignored as the file is not readable"
+   ],
+   "root_cause": "A repository key was saved with a strict umask or as a root-only file. apt checks signatures as user _apt, which cannot read it, so it reports the key as missing (NO_PUBKEY).",
+   "remediation": [
+    {
+     "action": "make_apt_keys_readable",
+     "description": "Make the public key files in apt's key folders readable. They hold no secrets. Stops when all are readable, because then the key is really missing.",
+     "command": "F=$(find /etc/apt/keyrings /etc/apt/trusted.gpg.d /usr/share/keyrings -maxdepth 1 \\( -type d ! -perm -o=rx -o -type f \\( -name '*.gpg' -o -name '*.asc' \\) ! -perm -o=r \\) 2>/dev/null); [ -n \"$F\" ] && printf '%s\\n' \"$F\" | while IFS= read -r f; do chmod a+rX -- \"$f\" || exit 1; done",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -ld /etc/apt/keyrings /etc/apt/trusted.gpg.d /usr/share/keyrings",
+    "ls -l /etc/apt/keyrings /etc/apt/trusted.gpg.d"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-shared-library-cache-stale",
+   "title": "Program cannot find a shared library that is installed",
+   "keywords": [
+    "error while loading shared libraries: <word>: cannot open shared object file",
+    "error while loading shared libraries: <word>++.<word>: cannot open shared object file"
+   ],
+   "root_cause": "The library's folder is listed in /etc/ld.so.conf.d, but the linker cache was not rebuilt after the library was added or moved, so programs do not find it.",
+   "remediation": [
+    {
+     "action": "rebuild_linker_cache",
+     "description": "Rebuild the linker cache. Stops when that changes nothing, because then the library is not installed.",
+     "command": "A=$(ldconfig -p 2>/dev/null); ldconfig && [ \"$A\" != \"$(ldconfig -p)\" ]",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "cat /etc/ld.so.conf /etc/ld.so.conf.d/*.conf",
+    "ls -l /etc/ld.so.cache"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-dnf-package-excluded",
+   "title": "Package is blocked by an exclude line in the dnf configuration",
+   "keywords": [
+    "filtered out by exclude filtering"
+   ],
+   "root_cause": "An exclude (excludepkgs) line in /etc/dnf/dnf.conf or in a file in /etc/yum.repos.d hides the package from dnf.",
+   "remediation": [
+    {
+     "action": "remove_package_from_exclude",
+     "description": "Take only the refused packages, as named in dnf's log, off the exclude lines; other excluded packages stay excluded. Such a line is often deliberate (the Kubernetes repository uses it to stop accidental upgrades): then install once with --disableexcludes=all instead.",
+     "command": "P=$(awk '/ Command: /{n=1} /filtered out by exclude filtering/{if(n)p=\"\";n=0;s=$0;if(!sub(/.*for argument: /,\"\",s)){sub(/^.*package /,\"\",s);sub(/ .*/,\"\",s)};p=p\" \"s} END{print p}' /var/log/dnf.log) && [ -n \"$P\" ] || exit 1; mkdir -p /var/backups/kubeforge/dnf-exclude; n=0; T=$(mktemp); for f in /etc/dnf/dnf.conf /etc/yum.repos.d/*.repo; do [ -f \"$f\" ] || continue; awk -v P=\"$P\" 'BEGIN{np=split(P,p,\" \")} function hit(t, r,j){r=t;gsub(/[.+^$(){}|]/,\"\\\\\\\\&\",r);gsub(/\\*/,\".*\",r);gsub(/\\?/,\".\",r);for(j=1;j<=np;j++)if(p[j]~(\"^(\" r \")(-[0-9].*)?$\"))return 1;return 0} function flush( v,m,a,i,keep,h){if(b==\"\")return;v=b;sub(/^[^=]*=/,\"\",v);gsub(/[,\\n\\t]/,\" \",v);m=split(v,a,\" \");keep=\"\";h=0;for(i=1;i<=m;i++){if(hit(a[i]))h=1;else keep=keep\" \"a[i]}if(h){gsub(/\\n/,\"\\n#kubeforge: \",b);b=\"#kubeforge: \" b;if(keep!=\"\")b=b\"\\n#kubeforge-added\\nexcludepkgs=\" substr(keep,2)};print b;b=\"\"} /^(exclude|excludepkgs)[ \\t]*=/{flush();b=$0;next} b!=\"\"&&/^[ \\t]+[^ \\t]/{b=b\"\\n\"$0;next} {flush();print} END{flush()}' \"$f\" > \"$T\" || exit 1; [ \"$(cat \"$T\")\" = \"$(cat \"$f\")\" ] || { cp -a \"$f\" /var/backups/kubeforge/dnf-exclude/ && cat \"$T\" > \"$f\" && n=1; }; done; rm -f \"$T\"; [ $n = 1 ]",
+     "rollback": "sed -i -e '/^#kubeforge-added$/{N;d}' -e 's/^#kubeforge: //' /etc/dnf/dnf.conf /etc/yum.repos.d/*.repo"
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -nE '^(exclude|excludepkgs|includepkgs)' /etc/dnf/dnf.conf /etc/yum.repos.d/*.repo",
+    "grep 'exclude filtering' /var/log/dnf.log | tail -5"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "rocky"
+   ]
+  },
+  {
+   "id": "lnx-dnf-no-enabled-repos",
+   "title": "dnf has no enabled repositories",
+   "keywords": [
+    "there are no enabled repositories in",
+    "there are no enabled repos"
+   ],
+   "root_cause": "Every repository in /etc/yum.repos.d is disabled, or the .repo files were renamed or moved away, so dnf has nowhere to get packages from.",
+   "remediation": [
+    {
+     "action": "enable_distribution_repos",
+     "description": "Bring back a renamed file of the distribution's own repositories if needed and enable only those (BaseOS and AppStream, or Fedora's). Vendor repositories stay as they are. On an offline host this can be deliberate. RHEL needs subscription-manager instead.",
+     "command": "[ -z \"$(dnf -q repolist --enabled 2>/dev/null)\" ] || exit 1; mkdir -p /var/backups/kubeforge/dnf-repos; : > /var/backups/kubeforge/dnf-repos/restored-files; cd /etc/yum.repos.d || exit 1; for id in baseos appstream fedora updates amazonlinux; do grep -qsE \"^\\[$id\\]\" ./*.repo && continue; c=$({ find . -mindepth 2 -maxdepth 2 -type f -print0; find . -maxdepth 1 -type f ! -name '*.repo' -print0; } | xargs -0r grep -lZE \"^\\[$id\\]\" | xargs -0r ls -t | head -n1); [ -n \"$c\" ] || continue; t=/etc/yum.repos.d/$(basename \"$c\" | sed 's/\\.repo.*//').repo; [ -s \"$t\" ] || { cp -a \"$c\" \"$t\" && echo \"$t\" >> /var/backups/kubeforge/dnf-repos/restored-files; }; done; T=$(mktemp); for f in ./*.repo; do [ -f \"$f\" ] || continue; awk '/^\\[/{s=($0~/^\\[(baseos|appstream|fedora|updates|amazonlinux)\\]/)} s&&/^enabled[ \\t]*=/&&tolower($0)!~/=[ \\t]*(1|true|yes|on)[ \\t]*$/{print \"#kubeforge: \" $0 \"\\n#kubeforge-added\\nenabled=1\";next} {print}' \"$f\" > \"$T\" || exit 1; [ \"$(cat \"$T\")\" = \"$(cat \"$f\")\" ] || { cp -a \"$f\" /var/backups/kubeforge/dnf-repos/ && cat \"$T\" > \"$f\"; }; done; rm -f \"$T\"; dnf -q repolist --enabled 2>/dev/null | grep -qE '^(baseos|appstream|fedora|updates|amazonlinux) '",
+     "rollback": "while IFS= read -r f; do mv -f -- \"$f\" /var/backups/kubeforge/dnf-repos/; done < /var/backups/kubeforge/dnf-repos/restored-files; for f in /etc/yum.repos.d/*.repo; do [ ! -f \"$f\" ] || sed -i -e '/^#kubeforge-added$/{N;d}' -e 's/^#kubeforge: //' \"$f\"; done"
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /etc/yum.repos.d/",
+    "grep -nE '^(\\[|enabled)' /etc/yum.repos.d/*.repo | head -40"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "rocky"
+   ]
+  },
+  {
+   "id": "lnx-ca-bundle-broken-rhel",
+   "title": "System CA certificate bundle is empty or damaged (RHEL family)",
+   "keywords": [
+    "error setting certificate file: /etc/pki/tls/certs/ca-bundle.crt",
+    "curl error (77): problem with the ssl ca cert"
+   ],
+   "root_cause": "/etc/pki/tls/certs/ca-bundle.crt is empty, missing or damaged, so no HTTPS certificate can be checked and dnf cannot download.",
+   "remediation": [
+    {
+     "action": "rebuild_ca_trust",
+     "description": "Rebuild the CA bundle with update-ca-trust and restore its link. A replaced file that still holds certificates is left alone.",
+     "command": "B=/etc/pki/tls/certs/ca-bundle.crt; E=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem; update-ca-trust extract && grep -q 'BEGIN CERTIFICATE' $E || exit 1; if ! grep -qs 'BEGIN CERTIFICATE' $B; then mkdir -p /var/backups/kubeforge && { [ ! -e $B ] && [ ! -h $B ] || mv -f $B /var/backups/kubeforge/ca-bundle.crt.damaged; } && ln -s $E $B; fi; grep -q 'BEGIN CERTIFICATE' $B",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -lL /etc/pki/tls/certs/ca-bundle.crt /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "ls -l /etc/pki/tls/certs/ca-bundle.crt"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "rocky"
+   ]
+  },
+  {
+   "id": "lnx-account-file-locked",
+   "title": "User or group cannot be created: a stale lock file blocks the account files",
+   "keywords": [
+    "cannot lock /etc/<word>; try again later",
+    "existing lock file /etc/<word> without a pid",
+    "existing lock file /etc/<word> with an invalid pid",
+    "lock file /etc/<word> already used by pid <n>"
+   ],
+   "root_cause": "A useradd, usermod or passwd run was interrupted and left /etc/passwd.lock, group.lock, shadow.lock or gshadow.lock behind, so every later account change is refused.",
+   "remediation": [
+    {
+     "action": "move_stale_account_lock",
+     "description": "Wait up to a minute for a running account tool. Then move the leftover lock files to the backup folder. Stops when an account tool is still running or the process that wrote the lock is still alive.",
+     "command": "mkdir -p /var/backups/kubeforge || exit 1; busy() { cat /proc/[0-9]*/comm 2>/dev/null | grep -qxE '(user|group)(add|del|mod|mems)|(add|del)(user|group)|(ch)?g?passwd|newusers|chage|chfn|chsh|vipw|vigr|(pw|grp)ck|(pw|grp)(un)?conv|systemd-sysuser|systemd-homed'; }; W=; n=0; while busy; do W=1; n=$((n+1)); [ $n -le 30 ] || exit 1; sleep 2; done; for f in passwd group shadow gshadow subuid subgid; do L=/etc/$f.lock; [ -e \"$L\" ] || continue; P=$(head -c 20 \"$L\" | tr -dc 0-9); if [ -n \"$P\" ] && [ -d \"/proc/$P\" ]; then A=$(ps -o etimes= -p \"$P\" | tr -d ' ') && [ -n \"$A\" ] || exit 1; [ $(($(date +%s) - A)) -gt $(($(stat -c %Y \"$L\") + 1)) ] || exit 1; fi; busy && exit 1; mv --backup=numbered -- \"$L\" /var/backups/kubeforge/ || exit 1; W=1; done; [ -n \"$W\" ]",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /etc/*.lock",
+    "ps -eo pid,lstart,comm | grep -E 'user|group|passwd|vipw'"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-sudoers-permissions",
+   "title": "sudo refuses to work: /etc/sudoers has the wrong mode or owner",
+   "keywords": [
+    "/etc/sudoers is world writable",
+    "/etc/sudoers is group writable",
+    "/etc/sudoers is owned by uid <n>, should be 0",
+    "/etc/sudoers is owned by gid <n>, should be 0",
+    "/etc/sudoers is mode <n>, should be 0440",
+    "/etc/sudoers: bad permissions, should be mode 0440",
+    "/etc/sudoers: wrong owner (uid, gid) should be (0, 0)"
+   ],
+   "root_cause": "The mode or owner of /etc/sudoers was changed, often by a recursive chmod or chown on /etc. sudo does not trust a file others could have edited.",
+   "remediation": [
+    {
+     "action": "restore_sudoers_mode",
+     "description": "Read the rules in /etc/sudoers first, because others may have been able to change them. Then restore owner root and mode 0440. Needs a root login, because sudo itself does not work.",
+     "command": "[ -f /etc/sudoers ] && chown root:root /etc/sudoers && chmod 0440 /etc/sudoers",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "stat -c '%a %U:%G %y' /etc/sudoers",
+    "grep -vE '^[[:space:]]*(#|$)' /etc/sudoers"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-sudoers-syntax",
+   "title": "A file in /etc/sudoers.d has a syntax error",
+   "keywords": [
+    "/etc/sudoers.d/<word>:<n>:<n>: syntax error",
+    "/etc/sudoers.d/<word>: syntax error near line <n>",
+    "parse error in /etc/sudoers.d/<word> near line <n>"
+   ],
+   "root_cause": "A file in /etc/sudoers.d was written without visudo and has a line sudo cannot read. Old sudo versions then refuse every command, newer ones ignore the line.",
+   "remediation": [
+    {
+     "action": "disable_broken_sudoers_file",
+     "description": "Move only the files visudo rejects to the backup folder. Every rule in such a file stops working, so make sure nobody needs it for access. Stops when the error is in /etc/sudoers itself.",
+     "command": "mkdir -p /var/backups/kubeforge && mkdir -p -m 0700 /var/backups/kubeforge/sudoers.d || exit 1; N=0; for d in $(sed -nE 's/^[#@]includedir[[:space:]]+(\\/[^[:space:]]+).*/\\1/p' /etc/sudoers); do for f in \"$d\"/*; do [ -f \"$f\" ] || continue; case \"${f##*/}\" in *.*|*~) continue;; esac; visudo -cf \"$f\" >/dev/null 2>&1 && continue; mv --backup=numbered -- \"$f\" /var/backups/kubeforge/sudoers.d/ || exit 1; N=1; done; done; [ $N = 1 ] || visudo -c >/dev/null 2>&1",
+     "rollback": "mv -n -t /etc/sudoers.d -- /var/backups/kubeforge/sudoers.d/*"
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "visudo -c",
+    "ls -l /etc/sudoers.d"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-sshd-hostkeys-missing",
+   "title": "sshd cannot start: the server has no SSH host keys",
+   "keywords": [
+    "no hostkeys available -- exiting",
+    "could not load host key: <path>"
+   ],
+   "root_cause": "The host key files in /etc/ssh do not exist, usually because the machine was cloned from a cleaned image or they were never generated.",
+   "remediation": [
+    {
+     "action": "generate_ssh_host_keys",
+     "description": "Generate the missing default host keys; existing keys are kept. Clients that knew the old keys will see a changed-key warning. Stops when sshd still finds no key.",
+     "command": "S=$(command -v sshd || echo /usr/sbin/sshd); [ -x \"$S\" ] || exit 1; ssh-keygen -A && ! \"$S\" -t 2>&1 | grep -qi 'no hostkeys available'",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /etc/ssh",
+    "grep -rniE '^[[:space:]]*hostkey' /etc/ssh/sshd_config /etc/ssh/sshd_config.d"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-sshd-hostkeys-permissions",
+   "title": "sshd ignores its host keys: the private key files are readable by others",
+   "keywords": [
+    "permissions <n> for '/etc/ssh/<word>' are too open",
+    "unable to load host key \"/etc/ssh/<word>\": bad permissions"
+   ],
+   "root_cause": "The private host key files are readable by other users, often after a recursive chmod or a copy, so sshd refuses to use them.",
+   "remediation": [
+    {
+     "action": "restrict_host_key_mode",
+     "description": "Set mode 0600 on exactly the host key files sshd names. If other people use this machine, replace the keys later, because they could have been read.",
+     "command": "S=$(command -v sshd || echo /usr/sbin/sshd); [ -x \"$S\" ] || exit 1; too_open() { \"$S\" -t 2>&1 | tr -d '\\r' | sed -nE \"s/^Permissions [0-9]+ for '(\\/.*)' are too open.*/\\1/p\"; }; too_open | while read -r f; do chmod 0600 \"$f\" || exit 1; done && [ -z \"$(too_open)\" ] && ! \"$S\" -t 2>&1 | grep -qi 'no hostkeys available'",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /etc/ssh"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-sshd-privsep-dir-missing",
+   "title": "sshd cannot start: its privilege separation directory is missing",
+   "keywords": [
+    "missing privilege separation directory: <path>",
+    "missing privilege separation directory"
+   ],
+   "root_cause": "sshd needs an empty directory owned by root (/run/sshd on Debian and Ubuntu). /run is emptied at boot, and only the ssh service creates the directory again, so sshd started in another way fails.",
+   "remediation": [
+    {
+     "action": "create_sshd_privsep_dir",
+     "description": "Create the directory sshd names, owned by root with mode 0755.",
+     "command": "S=$(command -v sshd || echo /usr/sbin/sshd); [ -x \"$S\" ] || exit 1; D=$(\"$S\" -t 2>&1 | tr -d '\\r' | sed -nE 's/^Missing privilege separation directory: (\\/[^[:space:]]+).*/\\1/p' | head -1); case \"$D\" in *..*) exit 1;; /run/*|/var/*|/usr/share/*) install -d -m 0755 -o root -g root \"$D\" || exit 1;; ?*) exit 1;; esac; ! \"$S\" -t 2>&1 | grep -qi 'privilege separation'",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -ld /run/sshd"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-sshd-bad-option",
+   "title": "sshd cannot start: unknown option in its configuration",
+   "keywords": [
+    "bad configuration option: <word>",
+    "terminating, <n> bad configuration options"
+   ],
+   "root_cause": "sshd_config has a misspelled option or one this sshd version does not know, so sshd refuses the whole configuration.",
+   "remediation": [
+    {
+     "action": "comment_out_bad_sshd_options",
+     "description": "Comment out exactly the lines sshd names, with a backup. Everything is put back if sshd still rejects the configuration, or if the line looks like the head of a block. Check whether a line was a misspelled security setting that must be written correctly.",
+     "command": "umask 022; mkdir -p /var/backups/kubeforge && B=/var/backups/kubeforge/sshd-bad-option.$(date +%Y%m%d%H%M%S) && mkdir -p -m 0700 \"$B\" || exit 1; keep() { [ -e \"$B$1\" ] || { mkdir -p \"$B${1%/*}\" && cp -p \"$1\" \"$B$1\"; }; }; undo() { (cd \"$B\" && find . -type f -exec sh -c 'cp -p \"$1\" \"/$1\"' _ {} \\;); }; S=$(command -v sshd || echo /usr/sbin/sshd); [ -x \"$S\" ] || exit 1; [ -d /run/sshd ] || mkdir -m 0755 /run/sshd; T=$(printf '\\t'); n=0; while X=$(\"$S\" -t 2>&1 | tr -d '\\r' | sed -nE \"s/^(\\/.*): line ([0-9]+): Bad configuration option: .*/\\2$T\\1/p\" | head -1); [ -n \"$X\" ]; do n=$((n+1)); L=${X%%\"$T\"*}; F=${X#*\"$T\"}; if [ $n -gt 50 ] || ! awk -v l=\"$L\" 'NR==l{b=/^[[:space:]]/} NR>l&&NF&&!/^[[:space:]]*#/{r=(!b&&/^[[:space:]]/);exit} END{exit r}' \"$F\" || ! keep \"$F\" || ! sed -i --follow-symlinks \"${L}s/^/# disabled by kubeforge: /\" \"$F\"; then undo; exit 1; fi; done; \"$S\" -t || { undo; exit 1; }",
+     "rollback": "B=$(ls -dt /var/backups/kubeforge/sshd-bad-option.*/ 2>/dev/null | head -1) && [ -n \"$B\" ] && cd \"$B\" && find . -type f -exec sh -c 'cp -p \"$1\" \"/$1\"' _ {} \\;"
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -rnE '^[[:space:]]*[^#[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-nginx-log-dir-missing",
+   "title": "nginx cannot start: its log folder does not exist",
+   "keywords": [
+    "open() \"/var/log<path>\" failed (2: no such file or directory)"
+   ],
+   "root_cause": "A folder for nginx's error_log or access_log is missing, for example after /var/log was cleaned or is a fresh mount. nginx creates log files but never folders.",
+   "remediation": [
+    {
+     "action": "create_nginx_log_dir",
+     "description": "Create the missing log folders nginx names, only below /var/log.",
+     "command": "umask 022; n=0; while F=$(nginx -t 2>&1 | sed -nE 's/.*\\[emerg\\].* open\\(\\) \"(\\/var\\/log\\/[^\"]+)\" failed \\(2:.*/\\1/p' | head -1); [ -n \"$F\" ]; do n=$((n+1)); D=${F%/*}; [ $n -le 50 ] && [ ! -d \"$D\" ] || exit 1; case \"$F\" in *..*) exit 1;; esac; mkdir -p \"$D\" || exit 1; if command -v restorecon >/dev/null; then restorecon -R \"$D\"; fi; done; nginx -t",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -ld /var/log /var/log/nginx",
+    "grep -rnE '^[[:space:]]*(error|access)_log' /etc/nginx"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-nginx-duplicate-default-server",
+   "title": "nginx cannot start: two sites are the default server for the same port",
+   "keywords": [
+    "a duplicate default server for <ip>:<port> in <path>",
+    "a duplicate default server for"
+   ],
+   "root_cause": "Two server blocks have default_server on the same address and port, often the packaged default site and a new one. nginx allows only one.",
+   "remediation": [
+    {
+     "action": "drop_duplicate_default_server",
+     "description": "Remove the word default_server from the later listen lines nginx names, with a backup. The site read first stays the default. Everything is put back if nginx still rejects the configuration.",
+     "command": "umask 022; mkdir -p /var/backups/kubeforge && B=/var/backups/kubeforge/nginx-default-server.$(date +%Y%m%d%H%M%S) && mkdir -p -m 0700 \"$B\" || exit 1; keep() { [ -e \"$B$1\" ] || { mkdir -p \"$B${1%/*}\" && cp -p \"$1\" \"$B$1\"; }; }; undo() { (cd \"$B\" && find . -type f -exec sh -c 'cp -p \"$1\" \"/$1\"' _ {} \\;); }; T=$(printf '\\t'); n=0; while X=$(nginx -t 2>&1 | sed -nE \"s/.* a duplicate default server for .* in (\\/.*):([0-9]+)\\$/\\2$T\\1/p\" | head -1); [ -n \"$X\" ]; do n=$((n+1)); L=${X%%\"$T\"*}; F=$(realpath \"${X#*\"$T\"}\"); if [ $n -gt 50 ] || ! sed -n \"${L}p\" \"$F\" | grep -qE '[[:space:]]default(_server)?[[:space:];]' || ! keep \"$F\" || ! sed -i -E \"${L}s/[[:space:]]+default(_server)?([[:space:];])/\\2/\" \"$F\"; then undo; exit 1; fi; done; nginx -t || { undo; exit 1; }",
+     "rollback": "B=$(ls -dt /var/backups/kubeforge/nginx-default-server.*/ 2>/dev/null | head -1) && [ -n \"$B\" ] && cd \"$B\" && find . -type f -exec sh -c 'cp -p \"$1\" \"/$1\"' _ {} \\;"
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -rnE 'listen.*default' /etc/nginx"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-nginx-server-names-hash",
+   "title": "nginx cannot start: a server name is too long for its name table",
+   "keywords": [
+    "could not build server_names_hash",
+    "you should increase server_names_hash_bucket_size: <n>"
+   ],
+   "root_cause": "A server_name is longer than server_names_hash_bucket_size allows (often 32 or 64 bytes), so nginx cannot build its table of names.",
+   "remediation": [
+    {
+     "action": "raise_server_names_hash_bucket",
+     "description": "Double server_names_hash_bucket_size until nginx accepts the configuration (at most 1024): in the file that already sets it, otherwise in a small new file in conf.d. Everything is put back if that does not help.",
+     "command": "umask 022; mkdir -p /var/backups/kubeforge && B=/var/backups/kubeforge/nginx-names-hash.$(date +%Y%m%d%H%M%S) && mkdir -p -m 0700 \"$B\" || exit 1; keep() { [ -e \"$B$1\" ] || { mkdir -p \"$B${1%/*}\" && cp -p \"$1\" \"$B$1\"; }; }; undo() { (cd \"$B\" && find . -type f -exec sh -c 'cp -p \"$1\" \"/$1\"' _ {} \\;); }; bad() { nginx -t 2>&1 | grep -q 'could not build server_names_hash'; }; bad || { nginx -t; exit; }; C=$(nginx -V 2>&1 | sed -nE 's/.*--conf-path=([^ ]+).*/\\1/p'); C=$(dirname \"${C:-/etc/nginx/nginx.conf}\"); K='^([[:space:]]*server_names_hash_bucket_size[[:space:]]+)([0-9]+)'; F=$(grep -RlE \"$K\" \"$C\" 2>/dev/null | grep -v '/sites-available/' | grep -E '\\.conf$|/sites-enabled/' | head -1); [ -z \"$F\" ] || F=$(realpath \"$F\"); N=; if [ -n \"$F\" ]; then V=$(sed -nE \"s/$K.*/\\2/p\" \"$F\" | head -1); keep \"$F\" || exit 1; else V=64; F=\"$C/conf.d/00-kubeforge-server-names-hash.conf\"; N=1; [ -d \"$C/conf.d\" ] || exit 1; echo 'server_names_hash_bucket_size 64;' > \"$F\"; fi; while bad && [ \"$V\" -lt 1024 ]; do V=$((V*2)); sed -i -E \"s/$K/\\1$V/\" \"$F\"; done; nginx -t || { undo; [ -z \"$N\" ] || rm -f \"$F\"; exit 1; }",
+     "rollback": "rm -f /etc/nginx/conf.d/00-kubeforge-server-names-hash.conf; B=$(ls -dt /var/backups/kubeforge/nginx-names-hash.*/ 2>/dev/null | head -1) && [ -n \"$B\" ] && cd \"$B\" && find . -type f -exec sh -c 'cp -p \"$1\" \"/$1\"' _ {} \\;"
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -rn server_names_hash /etc/nginx"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-redis-data-dir-missing",
+   "title": "Redis cannot start: its data directory does not exist",
+   "keywords": [
+    ">>> 'dir <path>'\nno such file or directory",
+    "can't chdir to '<path>': no such file or directory"
+   ],
+   "root_cause": "The folder named by 'dir' in the Redis configuration is missing, so Redis stops before it can load or save data.",
+   "remediation": [
+    {
+     "action": "create_redis_data_dir",
+     "description": "Create the folder the configuration names, for the user who owns the configuration file. Stops when the folder belongs to a disk that is not mounted, because Redis would then start empty.",
+     "command": "umask 022; MOUNTS=$({ awk '!/^[[:space:]]*#/ && $2 ~ /^\\/./ {print $2}' /etc/fstab; sed -n 's/^Where=//p' /etc/systemd/system/*.mount; } 2>/dev/null); R=1; for c in $(find /etc -maxdepth 4 -path '*redis*' -name '*.conf' 2>/dev/null); do D=$(sed -nE 's/^[[:space:]]*dir[[:space:]]+(.*[^[:space:]])[[:space:]]*$/\\1/p' \"$c\" | tail -1 | tr -d \"\\\"'\"); case \"$D\" in *..*) continue;; /*) ;; *) continue;; esac; [ -d \"$D\" ] && continue; for m in $MOUNTS; do case \"$D/\" in \"${m%/}\"/*) mountpoint -q \"$m\" || { echo \"$m is not mounted\" >&2; exit 1; };; esac; done; U=$(stat -Lc %U \"$c\"); case \"$U\" in root|UNKNOWN) U=redis;; esac; G=$(id -gn \"$U\") || exit 1; install -d -m 0750 -o \"$U\" -g \"$G\" \"$D\" || exit 1; if command -v restorecon >/dev/null; then restorecon -R \"$D\"; fi; R=0; done; exit $R",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -rnE '^[[:space:]]*dir[[:space:]]' /etc/redis /etc/redis.conf",
+    "cat /etc/fstab"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-postgres-data-dir-permissions",
+   "title": "PostgreSQL cannot start: its data directory is open to other users",
+   "keywords": [
+    "data directory \"<path>\" has invalid permissions",
+    "data directory \"<path>\" has group or world access",
+    "permissions should be u=rwx (0700)"
+   ],
+   "root_cause": "The mode of the PostgreSQL data directory was widened, often by a recursive chmod or a restore. PostgreSQL only starts when other users have no access.",
+   "remediation": [
+    {
+     "action": "restrict_postgres_data_dir",
+     "description": "Set mode 0700 on the stopped data directories whose mode PostgreSQL rejects. Files inside and running servers are not touched.",
+     "command": "H=$(getent passwd postgres | cut -d: -f6); DIRS=$({ sed -nE \"s/^[[:space:]]*data_directory[[:space:]]*=?[[:space:]]*'([^']+)'.*/\\1/p\" /etc/postgresql/*/*/postgresql.conf; grep -rhoE 'PGDATA=[^\"[:space:]]+' /etc/systemd/system /usr/lib/systemd/system /lib/systemd/system /etc/sysconfig/pgsql | cut -d= -f2-; [ -n \"$H\" ] && [ \"$H\" != / ] && find \"$H/\" -maxdepth 3 -name PG_VERSION -printf '%h\\n'; } 2>/dev/null | while read -r d; do [ -f \"$d/PG_VERSION\" ] && [ -f \"$d/global/pg_control\" ] && realpath \"$d\"; done | sort -u); in_use() { I=$(stat -Lc %d:%i \"$1\") || return 0; for p in /proc/[0-9]*; do c=$(stat -Lc %d:%i \"$p/cwd\" 2>/dev/null); [ \"$c\" = \"$I\" ] && return 0; [ -z \"$c\" ] && case \"$(cat \"$p/comm\" 2>/dev/null)\" in postgres*|postmaster*) return 0;; esac; done; return 1; }; [ -n \"$DIRS\" ] || exit 1; printf '%s\\n' \"$DIRS\" | { R=1; while read -r d; do M=$(stat -c %a \"$d\"); V=$(cat \"$d/PG_VERSION\"); K=027; [ \"${V%%.*}\" -ge 11 ] || K=077; [ $((0$M & $K)) -ne 0 ] || continue; in_use \"$d\" && continue; chmod 0700 \"$d\" || exit 1; R=0; done; exit $R; }",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -ld /var/lib/postgresql/*/* /var/lib/pgsql/data /var/lib/pgsql/*/data"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-postgres-stale-pid",
+   "title": "PostgreSQL cannot start: postmaster.pid is left over from a crash",
+   "keywords": [
+    "lock file \"postmaster.pid\" already exists",
+    "is another postmaster (pid <n>) running in data directory"
+   ],
+   "root_cause": "PostgreSQL did not stop cleanly and its old process number now belongs to another program, so the leftover postmaster.pid looks like a running server.",
+   "remediation": [
+    {
+     "action": "move_stale_postmaster_pid",
+     "description": "Move postmaster.pid to the backup folder, only when its process is not PostgreSQL and no process at all works in the data directory. Two servers on one data directory destroy it: approve only if no other machine or container uses the same storage. If the server is simply running already, nothing is changed.",
+     "command": "[ \"$(id -u)\" = 0 ] || exit 1; mkdir -p /var/backups/kubeforge || exit 1; H=$(getent passwd postgres | cut -d: -f6); DIRS=$({ sed -nE \"s/^[[:space:]]*data_directory[[:space:]]*=?[[:space:]]*'([^']+)'.*/\\1/p\" /etc/postgresql/*/*/postgresql.conf; grep -rhoE 'PGDATA=[^\"[:space:]]+' /etc/systemd/system /usr/lib/systemd/system /lib/systemd/system /etc/sysconfig/pgsql | cut -d= -f2-; [ -n \"$H\" ] && [ \"$H\" != / ] && find \"$H/\" -maxdepth 3 -name PG_VERSION -printf '%h\\n'; } 2>/dev/null | while read -r d; do [ -f \"$d/PG_VERSION\" ] && [ -f \"$d/global/pg_control\" ] && realpath \"$d\"; done | sort -u); in_use() { I=$(stat -Lc %d:%i \"$1\") || return 0; for p in /proc/[0-9]*; do c=$(stat -Lc %d:%i \"$p/cwd\" 2>/dev/null); [ \"$c\" = \"$I\" ] && return 0; [ -z \"$c\" ] && case \"$(cat \"$p/comm\" 2>/dev/null)\" in postgres*|postmaster*) return 0;; esac; done; return 1; }; [ -n \"$DIRS\" ] || exit 1; printf '%s\\n' \"$DIRS\" | { R=1; while read -r d; do f=\"$d/postmaster.pid\"; [ -f \"$f\" ] || continue; P=$(head -1 \"$f\" | tr -d '[:space:]'); case \"$P\" in ''|*[!0-9]*) continue;; esac; [ -d \"/proc/$P\" ] || continue; case \"$(cat \"/proc/$P/comm\") $(readlink \"/proc/$P/exe\")\" in *postgres*|*postmaster*) continue;; esac; in_use \"$d\" && continue; [ \"$(head -1 \"$f\" | tr -d '[:space:]')\" = \"$P\" ] || continue; mv --backup=numbered -- \"$f\" /var/backups/kubeforge/ || exit 1; R=0; done; exit $R; }",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "ps -eo pid,user,lstart,args | grep -E 'postgres|postmaster'",
+    "head -1 /var/lib/postgresql/*/*/postmaster.pid /var/lib/pgsql/data/postmaster.pid"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-dev-null-broken",
+   "title": "/dev/null is broken: wrong permissions or an ordinary file",
+   "keywords": [
+    "/dev/null: permission denied",
+    "permission denied: '/dev/null'"
+   ],
+   "root_cause": "/dev/null lost its 0666 mode, or a program running as root replaced it with an ordinary file, so other users cannot write to it.",
+   "remediation": [
+    {
+     "action": "restore_dev_null",
+     "description": "Restore the mode of /dev/null. If it is not the real device, copy what is there to the backup folder and put the device back in one step.",
+     "command": "mkdir -p /var/backups/kubeforge || exit 1; if [ -c /dev/null ] && [ ! -L /dev/null ] && [ \"$(stat -c %t:%T /dev/null)\" = 1:3 ]; then :; else [ ! -d /dev/null ] || exit 1; if [ -e /dev/null ] || [ -L /dev/null ]; then cp -a --backup=numbered /dev/null /var/backups/kubeforge/dev-null || exit 1; fi; mknod -m 0666 /dev/null.kubeforge c 1 3 && mv -fT /dev/null.kubeforge /dev/null || { rm -f /dev/null.kubeforge; exit 1; }; fi; chown root:root /dev/null && chmod 0666 /dev/null && { [ ! -x /usr/sbin/restorecon ] || /usr/sbin/restorecon /dev/null; }",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /dev/null",
+    "stat -c '%F %a %U:%G' /dev/null"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "rocky",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "win-nuget-provider-missing",
+   "title": "NuGet provider is missing for Install-Module",
+   "keywords": [
+    "nuget provider is required to continue",
+    "powershellget requires nuget provider version",
+    "unable to find package provider 'nuget'"
+   ],
+   "root_cause": "PowerShellGet needs the NuGet package provider, and an unattended session cannot answer the install prompt.",
+   "remediation": [
+    {
+     "action": "install_nuget_provider",
+     "description": "Install the NuGet provider for all users without a prompt.",
+     "command": "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope AllUsers | Out-Null",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-PackageProvider -ListAvailable | Select-Object Name,Version | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-update-service-disabled",
+   "title": "Windows Update service is disabled, so features cannot install",
+   "keywords": [
+    "0x80070422",
+    "either because it is disabled or because it has no enabled devices"
+   ],
+   "root_cause": "Feature installation needs the Windows Update service (wuauserv), but it is disabled.",
+   "remediation": [
+    {
+     "action": "enable_wuauserv",
+     "description": "Set the Windows Update service to manual start and start it.",
+     "command": "Set-Service -Name wuauserv -StartupType Manual; Start-Service -Name wuauserv",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-CimInstance Win32_Service -Filter \"Name='wuauserv'\" | Select-Object Name,State,StartMode | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-feature-source-missing",
+   "title": "Windows feature source files are missing",
+   "keywords": [
+    "0x800f081f",
+    "0x800f0906",
+    "the source files could not be found"
+   ],
+   "root_cause": "The component store does not have the feature's files and Windows could not download them.",
+   "remediation": [
+    {
+     "action": "repair_component_store",
+     "description": "Repair the component store from Windows Update, then run the install again. This can take a long time.",
+     "command": "Repair-WindowsImage -Online -RestoreHealth -NoRestart",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-WindowsFeature | Where-Object InstallState -eq 'Removed' | Select-Object Name | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-msi-service-unavailable",
+   "title": "Windows Installer service cannot be accessed",
+   "keywords": [
+    "the windows installer service could not be accessed",
+    "msiexec failed with exit code 1601"
+   ],
+   "root_cause": "The Windows Installer service (msiserver) is disabled or not registered correctly.",
+   "remediation": [
+    {
+     "action": "enable_msiserver",
+     "description": "Set the Windows Installer service back to manual start and start it.",
+     "command": "& sc.exe config msiserver start= demand; if($LASTEXITCODE -ne 0){ throw \"sc.exe exit $LASTEXITCODE\" }; Start-Service -Name msiserver",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-CimInstance Win32_Service -Filter \"Name='msiserver'\" | Select-Object Name,State,StartMode | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-winrm-trustedhosts",
+   "title": "WinRM refuses a computer that is not in TrustedHosts",
+   "keywords": [
+    "must be added to the trustedhosts configuration setting",
+    "if the authentication scheme is different from kerberos"
+   ],
+   "root_cause": "The two computers do not share a domain, so WinRM needs HTTPS or an explicit TrustedHosts entry.",
+   "remediation": [
+    {
+     "action": "configure_winrm_trust",
+     "description": "Connect over WinRM HTTPS (5986), or add the exact target: Set-Item WSMan:\\localhost\\Client\\TrustedHosts -Value '<target-ip>' -Concatenate. Never use '*'.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-Item WSMan:\\localhost\\Client\\TrustedHosts | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-domain-trust-broken",
+   "title": "Computer lost its trust with the domain",
+   "keywords": [
+    "the trust relationship between this workstation and the primary domain failed",
+    "computer account for this workstation trust relationship"
+   ],
+   "root_cause": "The computer account password no longer matches the one in Active Directory, often after restoring a snapshot.",
+   "remediation": [
+    {
+     "action": "repair_secure_channel",
+     "description": "Repair it with a domain account: Test-ComputerSecureChannel -Repair -Credential (Get-Credential).",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Test-ComputerSecureChannel"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-file-in-use",
+   "title": "File is locked by another process",
+   "keywords": [
+    "because it is being used by another process"
+   ],
+   "root_cause": "Another program still has the file open, so it cannot be replaced.",
+   "remediation": [
+    {
+     "action": "stop_process_holding_file",
+     "description": "Find the program that has the file open (Resource Monitor, CPU tab, Associated Handles), close it, and run again.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-Process | Select-Object -First 15 Name,Id,Path | Out-String"
+   ],
+   "verification": "syntax-only"
+  }
+ ]
+}

@@ -1,0 +1,640 @@
+{
+ "version": 1,
+ "description": "Cloud VMs (AWS EC2, Azure) and the Redis / Prometheus exporter installers. Keyed by the exact messages the scripts, kubelet, RKE2, kubeadm and cloud images print. Host fixes are investigate -> targeted fix -> verify procedures; cloud-side changes (security groups, NSGs, NAT) are manual because KubeForge has no cloud API access.",
+ "entries": [
+  {
+   "id": "cloud-node-port-blocked",
+   "title": "Cloud security group blocks node-to-node ports",
+   "keywords": [
+    ":6443: i/o timeout",
+    ":9345: i/o timeout",
+    ":2379: i/o timeout",
+    ":10250: i/o timeout",
+    "failed to get CA certs",
+    "unable to fetch the kubeadm-config configmap"
+   ],
+   "root_cause": "The AWS security group or Azure NSG drops traffic between instances, so joins and etcd time out.",
+   "remediation": [
+    {
+     "action": "manual_review",
+     "description": "Allow 6443, 9345, 2379-2380, 10250, 30000-32767 and CNI ports between nodes in the security group or NSG, then retry.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "stage": [
+    "install",
+    "validation"
+   ],
+   "software": [],
+   "method": [],
+   "evidence_commands": [
+    "ufw status 2>/dev/null || true",
+    "firewall-cmd --state 2>/dev/null || true",
+    "ip -4 -o addr show scope global",
+    "ip -4 route"
+   ],
+   "priority": 0.9
+  },
+  {
+   "id": "cloud-apiserver-cert-public-ip",
+   "title": "API certificate lacks the cloud public IP",
+   "keywords": [
+    "x509: certificate is valid for",
+    "tls: failed to verify certificate",
+    "certificate is not valid for any names",
+    "x509: cannot validate certificate for"
+   ],
+   "root_cause": "The certificate lists the private address; connecting through a public IP fails TLS.",
+   "remediation": [
+    {
+     "action": "manual_review",
+     "description": "Use the private IP, or rebuild with KubeForge so the public IP is a certificate SAN.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "stage": [
+    "install",
+    "validation"
+   ],
+   "software": [],
+   "method": [],
+   "evidence_commands": [
+    "openssl x509 -noout -ext subjectAltName -in /var/lib/rancher/rke2/server/tls/serving-kube-apiserver.crt 2>/dev/null || openssl x509 -noout -ext subjectAltName -in /etc/kubernetes/pki/apiserver.crt 2>/dev/null || true",
+    "ip -4 -o addr show scope global"
+   ],
+   "priority": 0.9
+  },
+  {
+   "id": "cloud-private-subnet-no-egress",
+   "title": "Private subnet has no internet egress",
+   "keywords": [
+    "Failed to connect to github.com",
+    "Failed to connect to get.rke2.io",
+    "Failed to connect to download.docker.com",
+    "Curl error (28)",
+    "private subnet without NAT"
+   ],
+   "root_cause": "Without outbound NAT, downloads from GitHub, mirrors and registries time out.",
+   "remediation": [
+    {
+     "action": "manual_review",
+     "description": "Add outbound NAT for the subnet (AWS or Azure) or a proxy, then retry.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "stage": [
+    "install"
+   ],
+   "software": [],
+   "method": [],
+   "evidence_commands": [
+    "ip -4 route",
+    "getent hosts github.com || true",
+    "curl -sS -o /dev/null -w '%{http_code}\\n' --max-time 8 https://github.com 2>&1 || true"
+   ],
+   "priority": 0.8
+  },
+  {
+   "id": "aws-calico-source-dest-check",
+   "title": "EC2 source/destination check drops pod traffic",
+   "keywords": [
+    "source/destination check",
+    "SourceDestCheck",
+    "EC2 source dest check",
+    "BIRD is not ready: BGP not established"
+   ],
+   "root_cause": "EC2 drops routed pod packets unless encapsulation is used or the check is off.",
+   "remediation": [
+    {
+     "action": "manual_review",
+     "description": "Use VXLAN (allow UDP 4789) or disable source/destination check on each node.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "stage": [
+    "validation"
+   ],
+   "software": [],
+   "cni": [
+    "calico",
+    "canal"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "ip -d link show vxlan.calico 2>/dev/null || true",
+    "ip -d link show tunl0 2>/dev/null || true",
+    "cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true"
+   ],
+   "priority": 0.7
+  },
+  {
+   "id": "azure-calico-ipip-unsupported",
+   "title": "Azure drops Calico IP-in-IP",
+   "keywords": [
+    "IP-in-IP on Azure",
+    "azure ipip",
+    "tunl0 no traffic azure",
+    "Azure does not forward IPIP"
+   ],
+   "root_cause": "Azure networks do not forward IP-in-IP or BGP-routed pod addresses.",
+   "remediation": [
+    {
+     "action": "manual_review",
+     "description": "Switch Calico to VXLAN and allow UDP 4789 between nodes in the NSG.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "stage": [
+    "validation"
+   ],
+   "software": [],
+   "cni": [
+    "calico",
+    "canal"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "ip -d link show tunl0 2>/dev/null || true",
+    "cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/chassis_asset_tag 2>/dev/null || true"
+   ],
+   "priority": 0.7
+  },
+  {
+   "id": "azure-waagent-swap-enabled",
+   "title": "Azure agent re-creates swap at boot",
+   "keywords": [
+    "ResourceDisk.EnableSwap",
+    "waagent",
+    "/mnt/swapfile",
+    "/mnt/resource/swapfile",
+    "Azure agent re-creates swap"
+   ],
+   "root_cause": "With ResourceDisk.EnableSwap=y, waagent recreates swap after every reboot.",
+   "investigate": [
+    {
+     "id": "waagent_swap",
+     "description": "waagent.conf lines that enable swap",
+     "parse": "file_line",
+     "command": "grep -HnE '^[[:space:]]*ResourceDisk\\.EnableSwap[[:space:]]*=[[:space:]]*y' /etc/waagent.conf 2>/dev/null || true",
+     "require": true
+    },
+    {
+     "id": "active_swap",
+     "description": "active swap devices/files",
+     "parse": "lines",
+     "command": "swapon --noheadings --show=NAME 2>/dev/null || true",
+     "value_pattern": "/[A-Za-z0-9._/-]{1,200}"
+    }
+   ],
+   "target_paths": [
+    "^/etc/waagent\\.conf$"
+   ],
+   "remediation": [
+    {
+     "action": "backup_waagent_conf",
+     "for_each_file": "waagent_swap",
+     "description": "Back up waagent.conf",
+     "command": "mkdir -p /var/backups/kubeforge/waagent && cp -a {{file}} /var/backups/kubeforge/waagent/{{basename}}.{{stamp}}",
+     "rollback": "cp -a /var/backups/kubeforge/waagent/{{basename}}.{{stamp}} {{file}}"
+    },
+    {
+     "action": "disable_waagent_swap",
+     "for_each": "waagent_swap",
+     "description": "Set ResourceDisk.EnableSwap=n on the found line",
+     "command": "sed -i '{{line}}s|=[[:space:]]*y.*$|=n|' {{file}}",
+     "rollback": "sed -i '{{line}}s|=n$|=y|' {{file}}"
+    },
+    {
+     "action": "swapoff_device",
+     "for_each": "active_swap",
+     "description": "Turn off the active swap",
+     "command": "swapoff {{value}}",
+     "rollback": "swapon {{value}}"
+    }
+   ],
+   "verify": [
+    {
+     "description": "waagent no longer enables swap",
+     "command": "grep -HnE '^[[:space:]]*ResourceDisk\\.EnableSwap[[:space:]]*=[[:space:]]*y' /etc/waagent.conf 2>/dev/null",
+     "expect": "no_output"
+    },
+    {
+     "description": "no swap is active",
+     "command": "swapon --noheadings --show",
+     "expect": "no_output"
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "stage": [
+    "install",
+    "validation"
+   ],
+   "software": [],
+   "method": [],
+   "evidence_commands": [
+    "grep -n 'ResourceDisk' /etc/waagent.conf 2>/dev/null || true",
+    "swapon --show"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "cloud-init-resets-hostname",
+   "title": "cloud-init resets the hostname at boot",
+   "keywords": [
+    "cloud-init",
+    "preserve_hostname",
+    "hostname reset by cloud-init after reboot"
+   ],
+   "root_cause": "With preserve_hostname false, cloud-init restores the metadata hostname on reboot.",
+   "investigate": [
+    {
+     "id": "cloud_init",
+     "description": "cloud-init is installed",
+     "parse": "lines",
+     "command": "command -v cloud-init 2>/dev/null || true",
+     "value_pattern": "/[A-Za-z0-9._/-]{1,200}",
+     "require": true
+    },
+    {
+     "id": "preserve_false",
+     "description": "cloud-init config that does not preserve the hostname",
+     "parse": "file_line",
+     "command": "grep -HnE '^[[:space:]]*preserve_hostname:[[:space:]]*(false|False)' /etc/cloud/cloud.cfg /etc/cloud/cloud.cfg.d/*.cfg 2>/dev/null || true",
+     "require": true
+    }
+   ],
+   "remediation": [
+    {
+     "action": "preserve_hostname",
+     "description": "Add a cloud-init drop-in with preserve_hostname: true",
+     "command": "mkdir -p /etc/cloud/cloud.cfg.d && printf 'preserve_hostname: true\\n' > /etc/cloud/cloud.cfg.d/99-zz-kubeforge-hostname.cfg",
+     "rollback": "rm -f /etc/cloud/cloud.cfg.d/99-zz-kubeforge-hostname.cfg"
+    }
+   ],
+   "verify": [
+    {
+     "description": "the KubeForge drop-in preserves the hostname",
+     "command": "grep -h 'preserve_hostname' /etc/cloud/cloud.cfg.d/99-zz-kubeforge-hostname.cfg",
+     "expect": "output_contains:preserve_hostname: true"
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "stage": [
+    "install",
+    "validation"
+   ],
+   "software": [],
+   "method": [],
+   "evidence_commands": [
+    "hostnamectl 2>/dev/null || hostname",
+    "grep -Rn preserve_hostname /etc/cloud/ 2>/dev/null || true"
+   ],
+   "priority": 0.8
+  },
+  {
+   "id": "amazon-linux-docker-unsupported-distribution",
+   "title": "get.docker.com rejects Amazon Linux",
+   "keywords": [
+    "Unsupported distribution 'amzn'",
+    "ERROR: Unsupported distribution",
+    "Unsupported distribution 'azurelinux'",
+    "Unsupported distribution 'mariner'",
+    "get-docker.sh"
+   ],
+   "root_cause": "The convenience script does not support amzn; Docker ships in the distro repository.",
+   "investigate": [
+    {
+     "id": "os_id",
+     "description": "the distribution id",
+     "parse": "lines",
+     "command": "sed -n 's/^ID=\"\\{0,1\\}\\([a-z]*\\)\"\\{0,1\\}$/\\1/p' /etc/os-release",
+     "value_pattern": "amzn",
+     "require": true
+    }
+   ],
+   "remediation": [
+    {
+     "action": "install_docker_from_distro",
+     "description": "Install Docker from the Amazon Linux repository and start it",
+     "command": "(command -v dnf >/dev/null && dnf install -y docker || yum install -y docker) && systemctl enable --now docker",
+     "rollback": "systemctl disable --now docker; (command -v dnf >/dev/null && dnf remove -y docker || yum remove -y docker)"
+    }
+   ],
+   "verify": [
+    {
+     "description": "docker is installed and running",
+     "command": "systemctl is-active docker",
+     "expect": "output_contains:active"
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "stage": [
+    "install"
+   ],
+   "software": [
+    "docker",
+    "harbor"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "cat /etc/os-release",
+    "command -v docker || true"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "redis-instance-not-answering",
+   "title": "KubeForge Redis instance unit failed",
+   "keywords": [
+    "did not answer PING on port",
+    "Redis instance",
+    "redis-cache.service",
+    "KubeForge Redis instance unit failed"
+   ],
+   "root_cause": "A redis-<name>.service unit failed, often from data directory ownership.",
+   "investigate": [
+    {
+     "id": "failed_units",
+     "description": "failed KubeForge Redis instance units",
+     "parse": "lines",
+     "command": "systemctl list-units 'redis-*.service' --all --no-legend --plain 2>/dev/null | awk '$3==\"failed\" || $4==\"dead\" {print $1}' | grep -vE '^redis-server\\.service$' || true",
+     "value_pattern": "redis-[A-Za-z0-9_-]{1,32}\\.service",
+     "require": true
+    }
+   ],
+   "remediation": [
+    {
+     "action": "fix_data_ownership",
+     "description": "Fix data directory ownership",
+     "command": "for d in /var/lib/redis-instances/*/; do [ -d \"$d\" ] && chown -R \"$(stat -c %U /etc/redis-instances 2>/dev/null | sed 's/^root$/redis/')\": \"$d\" 2>/dev/null; done; true",
+     "rollback": null
+    },
+    {
+     "action": "restart_instance",
+     "for_each": "failed_units",
+     "description": "Restart the failed instance unit",
+     "command": "systemctl reset-failed {{value}}; systemctl restart {{value}}",
+     "rollback": "systemctl stop {{value}}"
+    }
+   ],
+   "verify": [
+    {
+     "description": "no Redis instance unit is failed",
+     "command": "systemctl list-units 'redis-*.service' --state=failed --no-legend --plain",
+     "expect": "no_output"
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "stage": [
+    "install",
+    "validation"
+   ],
+   "software": [
+    "redis"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "systemctl list-units 'redis-*.service' --all --no-pager",
+    "journalctl -u 'redis-*' -n 60 --no-pager",
+    "ls -la /var/lib/redis-instances 2>/dev/null || true"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "redis-memory-overcommit-disabled",
+   "title": "Redis memory overcommit disabled",
+   "keywords": [
+    "Memory overcommit must be enabled",
+    "vm.overcommit_memory",
+    "overcommit_memory is set to 0",
+    "background save may fail under low memory condition"
+   ],
+   "root_cause": "With vm.overcommit_memory=0, Redis background saves can fail.",
+   "investigate": [
+    {
+     "id": "overcommit",
+     "description": "current vm.overcommit_memory value when it is not 1",
+     "parse": "lines",
+     "command": "sysctl -n vm.overcommit_memory 2>/dev/null | grep -vx 1 || true",
+     "value_pattern": "[02]",
+     "require": true
+    }
+   ],
+   "remediation": [
+    {
+     "action": "persist_overcommit",
+     "description": "Persist vm.overcommit_memory=1",
+     "command": "mkdir -p /etc/sysctl.d && printf 'vm.overcommit_memory = 1\\n' > /etc/sysctl.d/99-zz-kubeforge-redis.conf",
+     "rollback": "rm -f /etc/sysctl.d/99-zz-kubeforge-redis.conf"
+    },
+    {
+     "action": "apply_overcommit",
+     "for_each": "overcommit",
+     "description": "Apply it now",
+     "command": "sysctl -w vm.overcommit_memory=1",
+     "rollback": "sysctl -w vm.overcommit_memory={{value}}"
+    }
+   ],
+   "verify": [
+    {
+     "description": "vm.overcommit_memory is 1",
+     "command": "sysctl -n vm.overcommit_memory",
+     "expect": "output_contains:1"
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "stage": [
+    "install",
+    "validation"
+   ],
+   "software": [
+    "redis"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "sysctl vm.overcommit_memory",
+    "grep -Rn overcommit /etc/sysctl.conf /etc/sysctl.d 2>/dev/null || true"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "redis-remote-without-password",
+   "title": "Remote Redis needs a password",
+   "keywords": [
+    "remote access needs a Redis password",
+    "DENIED Redis is running in protected mode",
+    "protected mode"
+   ],
+   "root_cause": "Remote Redis without requirepass is refused by protected mode.",
+   "remediation": [
+    {
+     "action": "manual_review",
+     "description": "Set a Redis password, or keep the instance local, then install again.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "stage": [
+    "install"
+   ],
+   "software": [
+    "redis"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "ls /etc/redis-instances 2>/dev/null || true"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "node-exporter-not-serving",
+   "title": "Node Exporter unit is not serving metrics",
+   "keywords": [
+    "Node Exporter did not serve metrics",
+    "node-exporter.service",
+    "listen tcp :9100: bind: address already in use"
+   ],
+   "root_cause": "node-exporter.service exited: port taken, wrong architecture or unreadable textfile directory.",
+   "investigate": [
+    {
+     "id": "failed_unit",
+     "description": "the KubeForge Node Exporter unit when it is not active",
+     "parse": "lines",
+     "command": "systemctl is-active node-exporter.service 2>/dev/null | grep -qx active || echo node-exporter.service",
+     "value_pattern": "node-exporter\\.service",
+     "require": true
+    }
+   ],
+   "remediation": [
+    {
+     "action": "fix_textfile_owner",
+     "description": "Fix textfile directory ownership",
+     "command": "[ -d /var/lib/node-exporter/textfile ] && chown -R node_exporter: /var/lib/node-exporter/textfile; true",
+     "rollback": null
+    },
+    {
+     "action": "restart_exporter",
+     "for_each": "failed_unit",
+     "description": "Restart the Node Exporter unit",
+     "command": "systemctl reset-failed {{value}}; systemctl restart {{value}}",
+     "rollback": "systemctl stop {{value}}"
+    }
+   ],
+   "verify": [
+    {
+     "description": "node-exporter.service is active",
+     "command": "systemctl is-active node-exporter.service",
+     "expect": "output_contains:active"
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "stage": [
+    "install",
+    "validation"
+   ],
+   "software": [
+    "node-exporter"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "systemctl status node-exporter.service --no-pager",
+    "journalctl -u node-exporter.service -n 40 --no-pager",
+    "file /usr/local/bin/node_exporter 2>/dev/null || true",
+    "uname -m"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "exporter-release-download-failed",
+   "title": "Exporter release from GitHub not reachable",
+   "keywords": [
+    "github.com/prometheus/node_exporter/releases",
+    "github.com/prometheus-community/windows_exporter/releases",
+    "node_exporter sha256sums.txt",
+    "windows_exporter msi 404"
+   ],
+   "root_cause": "The VM cannot reach github.com, the version does not exist, or the hash did not match.",
+   "remediation": [
+    {
+     "action": "manual_review",
+     "description": "Check the version exists and the VM reaches github.com, then retry.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": [
+    "linux",
+    "windows"
+   ],
+   "stage": [
+    "install"
+   ],
+   "software": [
+    "node-exporter",
+    "windows-exporter"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "curl -sS -o /dev/null -w '%{http_code}\\n' --max-time 8 https://github.com 2>&1 || true"
+   ],
+   "priority": 1.0
+  },
+  {
+   "id": "windows-exporter-service-stopped",
+   "title": "windows_exporter service is stopped",
+   "keywords": [
+    "windows_exporter did not serve metrics",
+    "Cannot start service windows_exporter",
+    "service windows_exporter"
+   ],
+   "root_cause": "The service is installed but stopped after a crash or a manual start type.",
+   "remediation": [
+    {
+     "action": "start_windows_exporter",
+     "description": "Set windows_exporter to automatic and start it",
+     "command": "Set-Service -Name windows_exporter -StartupType Automatic; Start-Service -Name windows_exporter; (Get-Service windows_exporter).Status",
+     "rollback": "Stop-Service -Name windows_exporter"
+    }
+   ],
+   "risk_level": "low",
+   "os": "windows",
+   "stage": [
+    "install",
+    "validation"
+   ],
+   "software": [
+    "windows-exporter"
+   ],
+   "method": [],
+   "evidence_commands": [
+    "Get-Service windows_exporter -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Out-String",
+    "Get-WinEvent -LogName Application -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object ProviderName -like '*exporter*' | Format-List TimeCreated,Message | Out-String"
+   ],
+   "priority": 1.0
+  }
+ ]
+}

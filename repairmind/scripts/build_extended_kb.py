@@ -35,7 +35,7 @@ def entry(entry_id, title, keywords, root_cause, steps, risk="medium", os="linux
 
 CURATED = [
     entry("kubelet-service-not-running", "kubelet service is inactive",
-          ["kubelet", "systemctl status kubelet", "inactive (dead)", "node NotReady"],
+          ["kubelet", "systemctl status kubelet", "inactive (dead)", "node NotReady", "the kubelet isn't running or healthy"],
           "The kubelet is the node agent. When its systemd unit is stopped or disabled the node never registers with the API server.",
           [step("start_service", "Start and enable kubelet", "systemctl enable --now kubelet", "systemctl disable --now kubelet")],
           "low", stage=["preflight", "validation"], evidence=["systemctl status kubelet --no-pager"]),
@@ -163,12 +163,12 @@ CURATED = [
                 "bash -c 'apt-get update -qq && apt-get install -y -qq conntrack'")],
           "low", distro=["ubuntu", "debian"], evidence=["command -v conntrack"]),
     entry("metrics-server-not-ready", "Metrics Server is not ready",
-          ["metrics-server", "error calling the API server", "FailedToGetCPU"],
+          ["metrics-server", "error calling the API server", "FailedToGetCPU", "metrics api not available"],
           "Metrics Server needs the API server aggregation layer and a reachable kubelet endpoint.",
           [step("manual_review", "Check API server reachability and aggregation layer before retrying")],
           "high", stage=["validation"], evidence=["kubectl -n kube-system get pods -l k8s-app=metrics-server"]),
     entry("yum-dnf-lock-held", "DNF/YUM metadata lock is held",
-          ["dnf lock", "yum lock", "another app is currently holding the yum lock"],
+          ["dnf lock", "yum lock", "another app is currently holding the yum lock", "waiting for process with pid <n> to finish"],
           "A stale package-manager lock prevents package installs needed by the installer.",
           [step("clear_stale_lock", "Remove a stale DNF lock after checking no package manager is running",
                 "bash -c 'pgrep -x dnf >/dev/null || pgrep -x yum >/dev/null || rm -f /var/run/dnf.pid /var/run/yum.pid'")],
@@ -312,7 +312,8 @@ for software, (service, port) in SOFTWARE.items():
         ),
         entry(
             f"{software}-port-conflict", f"{software} port is already in use",
-            [software, "address already in use", "port in use", "already in use by pid", "tcp port is already in use", "bind failed"] + ([str(port)] if port else []),
+            [software, "address already in use", "port in use", "already in use by pid", "tcp port is already in use", "bind failed"] + ([str(port)] if port else [])
+            + (["bind() to <ip>:<port> failed (98: address already in use)"] if software == "nginx" else []),
             f"Another process owns the port required by {software}, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
             [step("manual_review", f"The configured {software} port is already in use. Change the Listen port to a free one in the install form (or tell KubeForge which port to use), then re-run.")],
             "high", os=["linux", "windows"], software=[software], stage=["install"], evidence=["ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true"], priority=0.92,
@@ -326,7 +327,7 @@ for software, (service, port) in SOFTWARE.items():
         ),
         entry(
             f"{software}-disk-headroom-low", f"Not enough disk headroom for {software}",
-            [software, "no space left on device", "insufficient disk", "headroom"],
+            [software, "no space left on device", "insufficient disk", "headroom is required"],
             f"The {software} installer needs free space for its artifact and extracted files.",
             [step("manual_review", "Free disk space in the install and log directories before retrying")],
             "medium", software=[software], stage=["install"], priority=0.92, evidence=["df -h", "du -sh /var/cache/apt /var/log 2>/dev/null || true"],

@@ -1,0 +1,487 @@
+{
+  "version": 1,
+  "description": "Windows software-install failures, keyed by the exact messages the KubeForge Windows scripts and Windows itself print. Each entry names read-only evidence; executable fixes are reversible or additive only.",
+  "entries": [
+    {
+      "id": "win-tomcat-java-missing",
+      "title": "Java is missing or too old for Tomcat (Windows)",
+      "keywords": ["java is not installed", "install a compatible jdk", "is below required java", "java.exe", "java -version", "jre_home", "unsupported class file major version"],
+      "root_cause": "Tomcat needs a JDK on the PATH. The script found no java.exe, or found a Java major version older than the Tomcat branch requires.",
+      "remediation": [
+        {
+          "action": "install_jdk",
+          "description": "Install the Eclipse Temurin 21 LTS JDK with winget (satisfies every supported Tomcat branch) and put it on the machine PATH",
+          "command": "$w=Get-Command winget.exe -ErrorAction SilentlyContinue; if(!$w){ throw 'winget is not available on this host; install a JDK 21 MSI manually' }; & $w.Source install --id EclipseAdoptium.Temurin.21.JDK -e --silent --accept-package-agreements --accept-source-agreements --scope machine; if($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189){ throw \"winget exit $LASTEXITCODE\" }; $j=Get-ChildItem 'C:\\Program Files\\Eclipse Adoptium' -Directory -Filter 'jdk-21*' -ErrorAction Stop | Sort-Object Name -Descending | Select-Object -First 1; [Environment]::SetEnvironmentVariable('JAVA_HOME',$j.FullName,'Machine'); \"JAVA_HOME=$($j.FullName)\"",
+          "rollback": "winget uninstall --id EclipseAdoptium.Temurin.21.JDK -e --silent"
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": ["tomcat"],
+      "evidence_commands": [
+        "Get-Command java.exe -ErrorAction SilentlyContinue | Select-Object Source,Version | Format-List | Out-String",
+        "[Environment]::GetEnvironmentVariable('JAVA_HOME','Machine')",
+        "Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object Source | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-tomcat-service-install-failed",
+      "title": "Tomcat Windows service could not be registered",
+      "keywords": ["service.bat failed for", "neither the java_home nor the jre_home environment variable is defined", "service.bat install", "tomcat10.exe", "tomcat9.exe", "prunsrv"],
+      "root_cause": "service.bat registers Tomcat with procrun and needs JAVA_HOME (or JRE_HOME) set machine-wide. A JDK installed only on the PATH, or an old JAVA_HOME pointing at a removed JDK, makes the registration fail.",
+      "remediation": [
+        {
+          "action": "set_java_home",
+          "description": "Point the machine JAVA_HOME at the JDK that java.exe resolves to (only when it is unset or points at a missing folder)",
+          "command": "$cur=[Environment]::GetEnvironmentVariable('JAVA_HOME','Machine'); if($cur -and (Test-Path -LiteralPath (Join-Path $cur 'bin\\java.exe'))){ \"JAVA_HOME already valid: $cur\"; return }; $j=(Get-Command java.exe -ErrorAction Stop).Source; $h=Split-Path (Split-Path $j -Parent) -Parent; [Environment]::SetEnvironmentVariable('JAVA_HOME',$h,'Machine'); \"JAVA_HOME=$h\"",
+          "rollback": "[Environment]::SetEnvironmentVariable('JAVA_HOME',$null,'Machine')"
+        }
+      ],
+      "risk_level": "low",
+      "os": "windows",
+      "stage": [],
+      "software": ["tomcat"],
+      "evidence_commands": [
+        "[Environment]::GetEnvironmentVariable('JAVA_HOME','Machine')",
+        "Get-Command java.exe -ErrorAction SilentlyContinue | Select-Object Source | Out-String",
+        "Get-Service -Name 'Tomcat*' -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-service-start-failed",
+      "title": "A Windows service installed but would not start",
+      "keywords": ["cannot start service", "cannot be started due to the following error", "did not listen on port", "service did not respond to the start", "error 1053", "error 1067", "the service terminated unexpectedly", "start-service", "is not started"],
+      "root_cause": "The product installed, but its Windows service failed to start: usually a bad config value, a missing runtime, a port already in use, or a service account without access to its data folder. The System event log (7000/7009/7023/7024/7031/7034) records why.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Read the Service Control Manager events and the product log collected as evidence, correct the cause, then re-run the install",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';StartTime=(Get-Date).AddHours(-2)} -MaxEvents 15 -ErrorAction SilentlyContinue | Select-Object TimeCreated,Id,Message | Format-List | Out-String",
+        "Get-Service | Where-Object { $_.StartType -eq 'Automatic' -and $_.Status -ne 'Running' } | Select-Object Name,Status | Format-Table -AutoSize | Out-String",
+        "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object LocalPort,OwningProcess | Sort-Object LocalPort | Format-Table -AutoSize | Out-String"
+      ],
+      "priority": 0.9
+    },
+    {
+      "id": "win-http-sys-port-in-use",
+      "title": "Port is held by HTTP.sys (PID 4 / System)",
+      "keywords": ["already in use by pid 4", "owningprocess 4", "http.sys", "pid 4", "system process is using port", "an attempt was made to access a socket in a way forbidden"],
+      "root_cause": "PID 4 is the kernel HTTP.sys listener. IIS (W3SVC/WAS), WinRM, SSRS, or a urlacl reservation owns the port, so NGINX/Tomcat cannot bind it. Stopping those services is a choice the operator must make.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Choose another port for the new site, or stop/reconfigure the service that owns the HTTP.sys listener (see evidence)",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "windows",
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "netsh http show servicestate view=requestq | Select-String -Pattern 'Process IDs|Registered URLs|HTTP://|HTTPS://' | Out-String",
+        "Get-Service W3SVC,WAS,WinRM,ReportServer -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-iis-feature-missing",
+      "title": "IIS Web Server role is missing or could not be verified",
+      "keywords": ["iis feature installation could not be verified", "required windows command is unavailable: install-windowsfeature", "the term 'install-windowsfeature' is not recognized", "web-server", "iis-webserverrole", "get-website", "webadministration"],
+      "root_cause": "The IIS role is not installed. On Windows client editions Install-WindowsFeature does not exist, so the role must be enabled with Enable-WindowsOptionalFeature instead.",
+      "remediation": [
+        {
+          "action": "install_iis_role",
+          "description": "Install the IIS Web Server role with the cmdlet this Windows edition supports",
+          "command": "if(Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue){ $r=Install-WindowsFeature -Name Web-Server,Web-Mgmt-Console,Web-Scripting-Tools -ErrorAction Stop; \"Success=$($r.Success) Restart=$($r.RestartNeeded)\" } else { $r=Enable-WindowsOptionalFeature -Online -All -NoRestart -FeatureName IIS-WebServerRole,IIS-WebServer,IIS-ManagementConsole,IIS-ManagementScriptingTools -ErrorAction Stop; \"RestartNeeded=$($r.RestartNeeded)\" }",
+          "rollback": "if(Get-Command Uninstall-WindowsFeature -ErrorAction SilentlyContinue){ Uninstall-WindowsFeature -Name Web-Server } else { Disable-WindowsOptionalFeature -Online -NoRestart -FeatureName IIS-WebServerRole }"
+        }
+      ],
+      "risk_level": "low",
+      "os": "windows",
+      "stage": [],
+      "software": ["iis"],
+      "evidence_commands": [
+        "(Get-CimInstance Win32_OperatingSystem).Caption",
+        "Get-WindowsFeature -Name Web-Server -ErrorAction SilentlyContinue | Select-Object Name,InstallState | Out-String",
+        "Get-WindowsOptionalFeature -Online -FeatureName IIS-WebServerRole -ErrorAction SilentlyContinue | Select-Object FeatureName,State | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-iis-site-not-started",
+      "title": "IIS site exists but is stopped",
+      "keywords": ["final verification failed: site", "is not started", "the object identifier does not represent a valid object", "w3svc", "was service", "start-website", "0x80070420"],
+      "root_cause": "The site was created, but the World Wide Web Publishing Service (W3SVC) or Windows Process Activation Service (WAS) is stopped or disabled, so IIS cannot start any site.",
+      "remediation": [
+        {
+          "action": "start_iis_services",
+          "description": "Set WAS and W3SVC to Automatic and start them",
+          "command": "foreach($n in 'WAS','W3SVC'){ Set-Service -Name $n -StartupType Automatic -ErrorAction Stop; Start-Service -Name $n -ErrorAction Stop }; Get-Service WAS,W3SVC | Select-Object Name,Status | Format-Table -AutoSize | Out-String",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "windows",
+      "stage": [],
+      "software": ["iis"],
+      "evidence_commands": [
+        "Get-Service WAS,W3SVC -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String",
+        "Import-Module WebAdministration -ErrorAction SilentlyContinue; Get-Website | Select-Object Name,State,PhysicalPath | Format-Table -AutoSize | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-iis-duplicate-site",
+      "title": "IIS site or binding already exists",
+      "keywords": ["cannot create a file when that file already exists", "0x800700b7", "duplicate configured iis binding", "new-website", "binding already exists"],
+      "root_cause": "A site with the same name, or a binding on the same port and host header, already exists in IIS. Replacing an existing site could take a live website offline.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Rename the site or change its port/host header in the install form, or remove the old site deliberately in IIS Manager",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "windows",
+      "stage": [],
+      "software": ["iis"],
+      "evidence_commands": [
+        "Import-Module WebAdministration -ErrorAction SilentlyContinue; Get-WebBinding | Select-Object ItemXPath,protocol,bindingInformation | Format-Table -AutoSize | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-reboot-pending",
+      "title": "Windows needs a restart before the install can continue",
+      "keywords": ["exit code 3010", "returned exit code 3010", "restart is required", "a restart is required to complete", "reboot required", "restartneeded", "pending reboot", "1641", "requires a restart"],
+      "root_cause": "A Windows feature or installer finished but needs a restart (3010/1641). Further installs fail or misbehave until the host restarts. KubeForge never restarts a host without an explicit human decision.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Restart the host at a convenient time, wait for it to come back, then re-run the install",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "windows",
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending'",
+        "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired'",
+        "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-docker-engine-not-running",
+      "title": "Docker engine service is not running",
+      "keywords": ["open //./pipe/docker_engine", "pipe/docker_engine", "the system cannot find the file specified. in the default daemon configuration", "is the docker daemon running", "error during connect", "docker daemon is not running"],
+      "root_cause": "The docker CLI cannot reach the engine's named pipe: the docker (or com.docker.service) Windows service is stopped or set to Manual.",
+      "remediation": [
+        {
+          "action": "start_docker_service",
+          "description": "Set the Docker engine service to Automatic and start it",
+          "command": "$s=Get-Service -Name docker,com.docker.service -ErrorAction SilentlyContinue | Select-Object -First 1; if(!$s){ throw 'No Docker engine service is installed' }; Set-Service -Name $s.Name -StartupType Automatic -ErrorAction Stop; Start-Service -Name $s.Name -ErrorAction Stop; (Get-Service -Name $s.Name).Status.ToString()",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "windows",
+      "stage": [],
+      "software": ["docker"],
+      "evidence_commands": [
+        "Get-Service -Name docker,com.docker.service -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String",
+        "Get-WinEvent -LogName Application -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match 'docker' } | Select-Object TimeCreated,Message | Format-List | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-docker-containers-feature-missing",
+      "title": "Windows Containers feature is not enabled",
+      "keywords": ["containers feature", "the containers feature is not enabled", "hcs", "hcsshim", "windows feature containers", "containers windows feature"],
+      "root_cause": "Docker on Windows Server needs the Containers feature (and Hyper-V for Hyper-V isolation). Enabling it requires a restart afterwards.",
+      "remediation": [
+        {
+          "action": "enable_containers_feature",
+          "description": "Enable the Containers feature (a restart is required before Docker can use it)",
+          "command": "if(Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue){ $r=Install-WindowsFeature -Name Containers -ErrorAction Stop; \"Success=$($r.Success) Restart=$($r.RestartNeeded)\" } else { $r=Enable-WindowsOptionalFeature -Online -All -NoRestart -FeatureName Containers -ErrorAction Stop; \"RestartNeeded=$($r.RestartNeeded)\" }",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": ["docker"],
+      "evidence_commands": [
+        "Get-WindowsFeature -Name Containers,Hyper-V -ErrorAction SilentlyContinue | Select-Object Name,InstallState | Out-String",
+        "Get-WindowsOptionalFeature -Online -FeatureName Containers -ErrorAction SilentlyContinue | Select-Object FeatureName,State | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-vcredist-missing",
+      "title": "Microsoft Visual C++ runtime is missing",
+      "keywords": ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "api-ms-win-crt", "visual c++ redistributable", "the code execution cannot proceed", "0xc000007b", "side-by-side configuration is incorrect"],
+      "root_cause": "MySQL, PostgreSQL and NGINX binaries for Windows link against the Visual C++ 2015-2022 runtime. Fresh Server Core and minimal images do not ship it.",
+      "remediation": [
+        {
+          "action": "install_vcredist",
+          "description": "Download and silently install the Visual C++ 2015-2022 x64 redistributable from Microsoft",
+          "command": "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $f=Join-Path $env:TEMP 'vc_redist.x64.exe'; Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $f -ErrorAction Stop; $p=Start-Process -FilePath $f -ArgumentList '/install','/quiet','/norestart' -Wait -PassThru; if($p.ExitCode -notin 0,1638,3010){ throw \"vc_redist exit $($p.ExitCode)\" }; \"vc_redist exit $($p.ExitCode)\"",
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64' -ErrorAction SilentlyContinue | Select-Object Installed,Version | Out-String",
+        "Test-Path \"$env:WINDIR\\System32\\vcruntime140.dll\""
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-msi-fatal-1603",
+      "title": "Windows Installer fatal error 1603",
+      "keywords": ["1603", "fatal error during installation", "msiexec exit code 1603", "installation success or error status: 1603"],
+      "root_cause": "1603 is the generic MSI failure. The real cause is in the verbose MSI log: commonly a missing VC++ runtime, a pending reboot, an existing older version, or a folder the installer account cannot write.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Read the 'Return value 3' section of the MSI log collected as evidence; KubeForge applies the matching specific fix when the cause is recognised",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "Get-ChildItem -Path $env:TEMP,'C:\\Windows\\Temp' -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 3 | ForEach-Object { $_.FullName; Select-String -LiteralPath $_.FullName -Pattern 'Return value 3' -Context 12,2 -ErrorAction SilentlyContinue | Select-Object -First 1 | Out-String }",
+        "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending'"
+      ],
+      "priority": 0.85
+    },
+    {
+      "id": "win-pg-installer-failed",
+      "title": "PostgreSQL (EDB) installer failed",
+      "keywords": ["edb installer exit code", "postgresql installer", "bitrock", "install-postgresql.log", "problem running post-install step", "1638"],
+      "root_cause": "The EnterpriseDB installer returned an error. 1638 means another version is already installed; other codes are explained in %TEMP%\\install-postgresql.log (often the VC++ runtime, a non-empty data folder, or the service account).",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Read the installer log collected as evidence; a different major version already installed needs an explicit version choice",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": ["postgresql"],
+      "evidence_commands": [
+        "Get-ChildItem -Path $env:TEMP -Filter '*postgres*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 40 } | Out-String",
+        "Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-pg-initdb-failed",
+      "title": "PostgreSQL initdb failed on Windows",
+      "keywords": ["initdb failed with exit code", "initdb: error", "could not create directory", "directory exists but is not empty", "data directory exists but is not an initialized postgresql cluster", "initdb.exe"],
+      "root_cause": "initdb could not create the cluster: the data folder is not empty, or the account running the install cannot write it. Deleting a data folder could destroy a database, so this stays a human decision.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Point the instance at an empty data folder, or confirm the existing folder is safe to clear, then re-run",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "windows",
+      "stage": [],
+      "software": ["postgresql"],
+      "evidence_commands": [
+        "Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-pg-connection-failed",
+      "title": "PostgreSQL service is installed but not accepting connections",
+      "keywords": ["postgresql admin connection failed", "final admin connection test failed", "final application-user test failed", "could not connect to server", "connection refused", "is the server running on host"],
+      "root_cause": "The PostgreSQL service is stopped (often after a failed first start) or still starting when the script connected.",
+      "remediation": [
+        {
+          "action": "start_postgresql",
+          "description": "Start any stopped PostgreSQL services and wait for them to run",
+          "command": "$s=Get-Service -Name 'postgresql*' -ErrorAction Stop; $s | Where-Object { $_.Status -ne 'Running' } | ForEach-Object { Start-Service -Name $_.Name -ErrorAction Stop }; Start-Sleep -Seconds 5; Get-Service -Name 'postgresql*' | Select-Object Name,Status | Format-Table -AutoSize | Out-String",
+          "rollback": null
+        }
+      ],
+      "risk_level": "low",
+      "os": "windows",
+      "stage": [],
+      "software": ["postgresql"],
+      "evidence_commands": [
+        "Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType | Format-Table -AutoSize | Out-String",
+        "Get-NetTCPConnection -State Listen -LocalPort 5432 -ErrorAction SilentlyContinue | Select-Object LocalAddress,OwningProcess | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-mysql-service-exists",
+      "title": "A MySQL service already exists on this host",
+      "keywords": ["mysql service(s) already exist", "pass -version to target a series", "mysql80", "mysql already installed"],
+      "root_cause": "The host already runs a MySQL service. The script refuses to guess which version series to manage.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Pick the MySQL version that matches the existing service in the install form, or uninstall the old service first",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": ["mysql"],
+      "evidence_commands": [
+        "Get-CimInstance Win32_Service -Filter \"Name like 'MySQL%'\" -ErrorAction SilentlyContinue | Select-Object Name,State,PathName | Format-List | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-not-elevated",
+      "title": "The install ran without administrator rights",
+      "keywords": ["run powershell as administrator", "run this script from an elevated powershell session", "requires elevation", "access is denied", "unauthorizedaccessexception", "new-netfirewallrule : access is denied"],
+      "root_cause": "The WinRM account is not a local administrator (or UAC remote token filtering strips its rights), so installs, firewall rules and service changes are denied.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Use an account in the local Administrators group for this host in the Vault (for a local account, LocalAccountTokenFilterPolicy=1 is also needed)",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "high",
+      "os": "windows",
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "whoami /groups | Select-String -Pattern 'S-1-5-32-544|Mandatory Label' | Out-String",
+        "Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' -Name LocalAccountTokenFilterPolicy -ErrorAction SilentlyContinue | Out-String"
+      ],
+      "priority": 0.95
+    },
+    {
+      "id": "win-nginx-config-invalid",
+      "title": "NGINX configuration test failed (Windows)",
+      "keywords": ["nginx configuration validation failed", "nginx: [emerg]", "nginx -t", "unknown directive", "test failed", "web root contains unsafe nginx configuration"],
+      "root_cause": "nginx -t rejected the generated configuration: usually a path with spaces or backslashes, an invalid server_name, or a port another instance already declares.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Fix the value named in the [emerg] line (path, server_name or port) in the install form, then re-run",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": ["nginx"],
+      "evidence_commands": [
+        "Get-ChildItem -Path 'C:\\ProgramData\\KubeForge\\nginx' -Recurse -Filter 'error.log' -ErrorAction SilentlyContinue | Select-Object -First 2 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 30 } | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-nginx-not-healthy",
+      "title": "NGINX started but is not answering on its port",
+      "keywords": ["nginx health check failed on port", "nginx process did not become healthy", "unable to connect to the remote server", "the underlying connection was closed"],
+      "root_cause": "nginx.exe exited after start (bad config, port taken by HTTP.sys or another service) or Windows Firewall blocks the local probe.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Check error.log and the port owner collected as evidence; choose a free port or stop the conflicting listener",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": ["nginx"],
+      "evidence_commands": [
+        "Get-Process nginx -ErrorAction SilentlyContinue | Select-Object Id,StartTime,Path | Format-Table -AutoSize | Out-String",
+        "Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object LocalPort,OwningProcess | Sort-Object LocalPort | Format-Table -AutoSize | Out-String",
+        "Get-ChildItem -Path 'C:\\ProgramData\\KubeForge\\nginx' -Recurse -Filter 'error.log' -ErrorAction SilentlyContinue | Select-Object -First 2 | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 30 } | Out-String"
+      ],
+      "priority": 1.0
+    },
+    {
+      "id": "win-robocopy-failed",
+      "title": "Website files could not be copied",
+      "keywords": ["website copy failed with robocopy exit code", "robocopy", "error 5 (0x00000005)", "access is denied. copying"],
+      "root_cause": "robocopy exit codes 8 and above mean files were not copied: the source folder is missing, the destination is locked by a running site, or the account cannot write it.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Confirm the source folder exists and the destination is writable (stop the site that locks it if needed), then re-run",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": ["nginx", "iis"],
+      "evidence_commands": [],
+      "priority": 0.9
+    },
+    {
+      "id": "win-disk-space-low",
+      "title": "Not enough free disk space (Windows)",
+      "keywords": ["insufficient free space", "insufficient free storage", "required with 20% headroom", "required incl. 20% headroom", "there is not enough space on the disk", "0x80070070"],
+      "root_cause": "The target drive has less free space than the product needs plus 20% headroom. Freeing space means deleting someone's files, so KubeForge leaves the choice to a human.",
+      "remediation": [
+        {
+          "action": "manual_review",
+          "description": "Free space on the drive shown in the evidence (or pick a data folder on another drive), then re-run",
+          "command": null,
+          "rollback": null
+        }
+      ],
+      "risk_level": "medium",
+      "os": "windows",
+      "stage": [],
+      "software": [],
+      "evidence_commands": [
+        "Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}},@{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}} | Format-Table -AutoSize | Out-String"
+      ],
+      "priority": 1.0
+    }
+  ]
+}

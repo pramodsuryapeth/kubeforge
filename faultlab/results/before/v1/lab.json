@@ -1,0 +1,390 @@
+{
+ "version": 1,
+ "description": "Written by faultlab/learn.py. Do not edit: change faultlab/faults.py and run the lab again.",
+ "entries": [
+  {
+   "id": "lnx-dpkg-statoverride-unknown-user",
+   "title": "dpkg stops: statoverride names a user or group that no longer exists",
+   "keywords": [
+    "in statoverride file",
+    "unknown system user '<word>' in statoverride",
+    "unknown system group '<word>' in statoverride"
+   ],
+   "root_cause": "A package's user or group was removed but its line is still in /var/lib/dpkg/statoverride, so dpkg refuses every install.",
+   "remediation": [
+    {
+     "action": "remove_stale_statoverride",
+     "description": "Back up statoverride and drop only the lines whose user or group does not exist.",
+     "command": "mkdir -p /var/backups/kubeforge && cp -a /var/lib/dpkg/statoverride /var/backups/kubeforge/statoverride.bak && while read -r u g m p; do case \"$u\" in '#'*) ;; *) getent passwd \"$u\" >/dev/null || continue;; esac; case \"$g\" in '#'*) ;; *) getent group \"$g\" >/dev/null || continue;; esac; echo \"$u $g $m $p\"; done < /var/backups/kubeforge/statoverride.bak > /var/lib/dpkg/statoverride",
+     "rollback": "cp -a /var/backups/kubeforge/statoverride.bak /var/lib/dpkg/statoverride"
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "cat /var/lib/dpkg/statoverride"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-tmp-permissions-wrong",
+   "title": "/tmp is not writable for other users",
+   "keywords": [
+    "couldn't create temporary file /tmp/",
+    "couldn't create temporary file <path> for passing config to apt-key"
+   ],
+   "root_cause": "/tmp lost its normal 1777 mode, so programs that drop root privileges (such as apt's _apt user) cannot create temporary files.",
+   "remediation": [
+    {
+     "action": "restore_tmp_mode",
+     "description": "Restore the standard owner and mode of /tmp.",
+     "command": "chown root:root /tmp && chmod 1777 /tmp",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "stat -c '%a %U:%G' /tmp"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-source-malformed",
+   "title": "apt source file is malformed",
+   "keywords": [
+    "malformed entry",
+    "malformed entry <n> in list file",
+    "malformed line <n> in source list",
+    "malformed stanza <n> in source list"
+   ],
+   "root_cause": "A file in /etc/apt/sources.list.d has a line apt cannot parse, which blocks every apt command.",
+   "remediation": [
+    {
+     "action": "disable_malformed_source",
+     "description": "Move only the extra source file named in apt's own error to the backup folder. The main sources.list is never touched.",
+     "command": "mkdir -p /var/backups/kubeforge && F=$(LC_ALL=C apt-get indextargets 2>&1 | grep -i malformed | grep -oE '/etc/apt/sources\\.list\\.d/[A-Za-z0-9._-]+' | sort -u) && [ -n \"$F\" ] && mv -t /var/backups/kubeforge -- $F",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -rn . /etc/apt/sources.list.d/ | head -30"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-signed-by-conflict",
+   "title": "Same apt repository is configured twice with different keys",
+   "keywords": [
+    "conflicting values set for option signed-by"
+   ],
+   "root_cause": "Two source files describe the same repository with different Signed-By keys, often after adding a vendor repository twice, so apt cannot read any source.",
+   "remediation": [
+    {
+     "action": "disable_duplicate_source",
+     "description": "Find the extra .list file whose removal makes the sources readable again and move only that file to the backup folder.",
+     "command": "mkdir -p /var/backups/kubeforge && for f in $(ls -t /etc/apt/sources.list.d/*.list 2>/dev/null); do mv -- \"$f\" /var/backups/kubeforge/; if ! LC_ALL=C apt-get indextargets 2>&1 | grep -qi 'conflicting values set for option signed-by'; then exit 0; fi; mv -- \"/var/backups/kubeforge/$(basename \"$f\")\" \"$f\"; done; exit 1",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "grep -rniE 'signed-by|^deb|^uris' /etc/apt/sources.list /etc/apt/sources.list.d/ | head -30"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-proxy-unreachable",
+   "title": "apt is configured to use a proxy that does not answer",
+   "keywords": [
+    "could not connect to <ip>:<port> (<ip>). - connect (111: connection refused)",
+    "unable to connect to <ip>:<port>:",
+    "acquire::http::proxy"
+   ],
+   "root_cause": "A leftover Acquire proxy setting points to a proxy that is not running, so every package download is refused.",
+   "remediation": [
+    {
+     "action": "disable_dead_apt_proxy",
+     "description": "Test the configured proxy; only when it does not answer, comment out the proxy lines (with a backup).",
+     "command": "mkdir -p /var/backups/kubeforge && P=$(apt-config dump | sed -nE 's/^Acquire::https?::Proxy \"https?:\\/\\/([^\"\\/]+)\\/?\";$/\\1/Ip' | head -1) && [ -n \"$P\" ] && ! timeout 5 bash -c \"exec 3<>/dev/tcp/${P%:*}/${P##*:}\" 2>/dev/null && for f in $(grep -rliE '^[^/#]*Acquire::https?::Proxy' /etc/apt/apt.conf /etc/apt/apt.conf.d 2>/dev/null); do cp -a \"$f\" /var/backups/kubeforge/ && sed -i -E 's|^([^/#]*Acquire::https?::Proxy)|// \\1|I' \"$f\"; done",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "linux",
+   "evidence_commands": [
+    "apt-config dump | grep -i proxy"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-cache-full",
+   "title": "No space left for apt's package cache",
+   "keywords": [
+    "you don't have enough free space in /var/cache/apt/archives",
+    "don't have enough free space in <path>"
+   ],
+   "root_cause": "The filesystem holding /var/cache/apt/archives is full, often with old downloaded packages.",
+   "remediation": [
+    {
+     "action": "clean_apt_cache",
+     "description": "Remove downloaded package files that apt can fetch again.",
+     "command": "apt-get clean",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "df -h /var/cache/apt/archives"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-ca-bundle-broken",
+   "title": "System CA certificate bundle is empty or damaged",
+   "keywords": [
+    "error setting certificate file: /etc/ssl/certs/ca-certificates.crt",
+    "error setting certificate verify locations",
+    "curl: (77)",
+    "error adding trust anchors from file"
+   ],
+   "root_cause": "/etc/ssl/certs/ca-certificates.crt is empty, missing or damaged, so no HTTPS certificate can be checked.",
+   "remediation": [
+    {
+     "action": "rebuild_ca_bundle",
+     "description": "Rebuild the CA bundle from the installed ca-certificates package.",
+     "command": "update-ca-certificates --fresh",
+     "rollback": null
+    }
+   ],
+   "risk_level": "low",
+   "os": "linux",
+   "evidence_commands": [
+    "ls -l /etc/ssl/certs/ca-certificates.crt"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "lnx-apt-unmet-dependencies",
+   "title": "A half-installed package blocks apt (unmet dependencies)",
+   "keywords": [
+    "unmet dependencies. try 'apt --fix-broken install'",
+    "try 'apt --fix-broken install' with no packages",
+    "you might want to run 'apt --fix-broken install'"
+   ],
+   "root_cause": "A package was installed with dpkg while its dependencies were missing, and apt refuses new installs until that is repaired.",
+   "remediation": [
+    {
+     "action": "fix_broken_install",
+     "description": "Install the missing dependencies. Stops if apt would have to remove any package.",
+     "command": "DEBIAN_FRONTEND=noninteractive apt-get --fix-broken --no-remove install -y",
+     "rollback": null
+    }
+   ],
+   "risk_level": "medium",
+   "os": "linux",
+   "evidence_commands": [
+    "apt-get check 2>&1 | tail -10"
+   ],
+   "verification": "lab-proven",
+   "proven_on": [
+    "debian",
+    "ubuntu"
+   ]
+  },
+  {
+   "id": "win-nuget-provider-missing",
+   "title": "NuGet provider is missing for Install-Module",
+   "keywords": [
+    "nuget provider is required to continue",
+    "powershellget requires nuget provider version",
+    "unable to find package provider 'nuget'"
+   ],
+   "root_cause": "PowerShellGet needs the NuGet package provider, and an unattended session cannot answer the install prompt.",
+   "remediation": [
+    {
+     "action": "install_nuget_provider",
+     "description": "Install the NuGet provider for all users without a prompt.",
+     "command": "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope AllUsers | Out-Null",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-PackageProvider -ListAvailable | Select-Object Name,Version | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-update-service-disabled",
+   "title": "Windows Update service is disabled, so features cannot install",
+   "keywords": [
+    "0x80070422",
+    "either because it is disabled or because it has no enabled devices"
+   ],
+   "root_cause": "Feature installation needs the Windows Update service (wuauserv), but it is disabled.",
+   "remediation": [
+    {
+     "action": "enable_wuauserv",
+     "description": "Set the Windows Update service to manual start and start it.",
+     "command": "Set-Service -Name wuauserv -StartupType Manual; Start-Service -Name wuauserv",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-CimInstance Win32_Service -Filter \"Name='wuauserv'\" | Select-Object Name,State,StartMode | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-feature-source-missing",
+   "title": "Windows feature source files are missing",
+   "keywords": [
+    "0x800f081f",
+    "0x800f0906",
+    "the source files could not be found"
+   ],
+   "root_cause": "The component store does not have the feature's files and Windows could not download them.",
+   "remediation": [
+    {
+     "action": "repair_component_store",
+     "description": "Repair the component store from Windows Update, then run the install again. This can take a long time.",
+     "command": "Repair-WindowsImage -Online -RestoreHealth -NoRestart",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-WindowsFeature | Where-Object InstallState -eq 'Removed' | Select-Object Name | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-msi-service-unavailable",
+   "title": "Windows Installer service cannot be accessed",
+   "keywords": [
+    "the windows installer service could not be accessed",
+    "msiexec failed with exit code 1601"
+   ],
+   "root_cause": "The Windows Installer service (msiserver) is disabled or not registered correctly.",
+   "remediation": [
+    {
+     "action": "enable_msiserver",
+     "description": "Set the Windows Installer service back to manual start and start it.",
+     "command": "& sc.exe config msiserver start= demand; if($LASTEXITCODE -ne 0){ throw \"sc.exe exit $LASTEXITCODE\" }; Start-Service -Name msiserver",
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-CimInstance Win32_Service -Filter \"Name='msiserver'\" | Select-Object Name,State,StartMode | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-winrm-trustedhosts",
+   "title": "WinRM refuses a computer that is not in TrustedHosts",
+   "keywords": [
+    "must be added to the trustedhosts configuration setting",
+    "if the authentication scheme is different from kerberos"
+   ],
+   "root_cause": "The two computers do not share a domain, so WinRM needs HTTPS or an explicit TrustedHosts entry.",
+   "remediation": [
+    {
+     "action": "configure_winrm_trust",
+     "description": "Connect over WinRM HTTPS (5986), or add the exact target: Set-Item WSMan:\\localhost\\Client\\TrustedHosts -Value '<target-ip>' -Concatenate. Never use '*'.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-Item WSMan:\\localhost\\Client\\TrustedHosts | Out-String"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-domain-trust-broken",
+   "title": "Computer lost its trust with the domain",
+   "keywords": [
+    "the trust relationship between this workstation and the primary domain failed",
+    "computer account for this workstation trust relationship"
+   ],
+   "root_cause": "The computer account password no longer matches the one in Active Directory, often after restoring a snapshot.",
+   "remediation": [
+    {
+     "action": "repair_secure_channel",
+     "description": "Repair it with a domain account: Test-ComputerSecureChannel -Repair -Credential (Get-Credential).",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Test-ComputerSecureChannel"
+   ],
+   "verification": "syntax-only"
+  },
+  {
+   "id": "win-file-in-use",
+   "title": "File is locked by another process",
+   "keywords": [
+    "because it is being used by another process"
+   ],
+   "root_cause": "Another program still has the file open, so it cannot be replaced.",
+   "remediation": [
+    {
+     "action": "stop_process_holding_file",
+     "description": "Find the program that has the file open (Resource Monitor, CPU tab, Associated Handles), close it, and run again.",
+     "command": null,
+     "rollback": null
+    }
+   ],
+   "risk_level": "high",
+   "os": "windows",
+   "evidence_commands": [
+    "Get-Process | Select-Object -First 15 Name,Id,Path | Out-String"
+   ],
+   "verification": "syntax-only"
+  }
+ ]
+}

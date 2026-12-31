@@ -1,0 +1,3019 @@
+{
+ "at": "2026-12-30T11:03:29Z",
+ "targets": [
+  "Server 2016",
+  "Server 2019"
+ ],
+ "powershell": "5.1",
+ "texts": 185,
+ "ok": 184,
+ "with_problems": 1,
+ "different_commands": 195,
+ "not_in_dictionary": {
+  "winget": [
+   "windows.json:win-tomcat-java-missing:remediation[0].rollback line 1"
+  ],
+  "get-website": [
+   "windows.json:win-iis-site-not-started:evidence_commands[1] line 1",
+   "windows/IISInstallation.ps1 line 292",
+   "windows/IISInstallation.ps1 line 319",
+   "windows/IISInstallation.ps1 line 367",
+   "windows/IISInstallation.ps1 line 368"
+  ],
+  "get-webbinding": [
+   "windows.json:win-iis-duplicate-site:evidence_commands[0] line 1",
+   "windows/IISInstallation.ps1 line 309",
+   "windows/IISInstallation.ps1 line 369",
+   "failureInvestigator.ts:227 line 1"
+  ],
+  "docker": [
+   "windows/DockerInstallation.ps1 line 184",
+   "windows/DockerInstallation.ps1 line 262"
+  ],
+  "new-website": [
+   "windows/IISInstallation.ps1 line 295"
+  ],
+  "new-webbinding": [
+   "windows/IISInstallation.ps1 line 315"
+  ],
+  "start-website": [
+   "windows/IISInstallation.ps1 line 323"
+  ],
+  "remove-website": [
+   "windows/IISUninstall.ps1 line 19"
+  ],
+  "install-addsforest": [
+   "windows/KerberosDC.ps1 line 71"
+  ],
+  "clear-host": [
+   "windows/MySQLInstallation.ps1 line 331"
+  ],
+  "java": [
+   "windows/TomcatInstallation.ps1 line 46"
+  ],
+  ".\\service.bat": [
+   "windows/TomcatInstallation.ps1 line 94"
+  ]
+ },
+ "linux_only": {
+  "cloud.json:exporter-release-download-failed:evidence_commands[0]": "curl -sS -o /dev/null -w '%{http_code}\\n' --max-time 8 https://github.com 2>&1 || true",
+  "extended.json:nginx-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:tomcat-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:wildfly-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:mysql-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:mariadb-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:postgres-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:redis-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:elasticsearch-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:harbor-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:docker-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:jenkins-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:rabbitmq-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:mongodb-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:grafana-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "extended.json:prometheus-port-conflict:evidence_commands[0]": "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true",
+  "monitoring.json:prometheus-config-rejected:evidence_commands[0]": "tail -n 40 /var/log/prometheus-automation/prometheus-*.log 2>/dev/null | tail -n 40 || true",
+  "monitoring.json:grafana-admin-password-not-set:evidence_commands[0]": "ls -l /var/lib/grafana/grafana.db 2>/dev/null || true"
+ },
+ "items": [
+  {
+   "id": "cloud.json:windows-exporter-service-stopped:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Service",
+    "Set-Service",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "cloud.json:windows-exporter-service-stopped:remediation[0].rollback",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Stop-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "cloud.json:windows-exporter-service-stopped:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "cloud.json:windows-exporter-service-stopped:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-WinEvent",
+    "Out-String",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "entries.json:win-script-downloaded-not-executed:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ChildItem",
+    "Select-Object",
+    "Test-Path",
+    "Unblock-File"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "entries.json:win-script-downloaded-not-executed:remediation[1].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Command"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "entries.json:win-execution-policy-blocked:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ChildItem",
+    "Test-Path",
+    "Unblock-File"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "entries.json:win-execution-policy-blocked:remediation[1].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ExecutionPolicy",
+    "Set-ExecutionPolicy"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "entries.json:win-scheduled-task-failed:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Unregister-ScheduledTask"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "entries.json:win-download-transient-failure:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Start-Sleep"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "entries.json:kerberos-dc-ad-module-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Import-Module",
+    "Install-WindowsFeature"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "entries.json:win-msi-installer-busy:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Date",
+    "Start-Sleep"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "extended.json:windows-service-not-running:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Service",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "extended.json:iis-binding-conflict:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "findstr",
+    "netstat"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "extended.json:kerberos-dns-forward-record-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "nslookup"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-nuget-provider-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Install-PackageProvider",
+    "Out-Null"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-nuget-provider-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-PackageProvider",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-update-service-disabled:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Set-Service",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-update-service-disabled:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-feature-source-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Repair-WindowsImage"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-feature-source-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-WindowsFeature",
+    "Out-String",
+    "Select-Object",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-msi-service-unavailable:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "sc.exe",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-msi-service-unavailable:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-winrm-trustedhosts:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Item",
+    "Out-String"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-domain-trust-broken:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Test-ComputerSecureChannel"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "lab.json:win-file-in-use:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Process",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:prometheus-windows-task-stopped:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Enable-ScheduledTask",
+    "Out-Null",
+    "Start-ScheduledTask"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:prometheus-windows-task-stopped:remediation[0].rollback",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Stop-ScheduledTask"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:prometheus-windows-task-stopped:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-ScheduledTask",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:prometheus-windows-task-stopped:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-ScheduledTaskInfo",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:prometheus-windows-task-stopped:evidence_commands[2]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:grafana-windows-service-stopped:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Set-Service",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:grafana-windows-service-stopped:remediation[0].rollback",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Stop-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:grafana-windows-service-stopped:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "monitoring.json:grafana-windows-service-stopped:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "procedures/core.json:win-service-start-failed:investigate[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Get-Service",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "procedures/core.json:win-service-start-failed:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Service",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "procedures/core.json:win-service-start-failed:verify[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Get-Service",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-java-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ChildItem",
+    "Get-Command",
+    "Select-Object",
+    "Sort-Object"
+   ],
+   "run_time_names": [
+    {
+     "line": 1,
+     "command": "$w.Source"
+    }
+   ]
+  },
+  {
+   "id": "windows.json:win-tomcat-java-missing:remediation[0].rollback",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 1,
+     "command": "winget"
+    }
+   ],
+   "commands_used": [
+    "winget"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-java-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-Command",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-java-missing:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-java-missing:evidence_commands[2]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Command",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-service-install-failed:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Command",
+    "Join-Path",
+    "Split-Path",
+    "Test-Path"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-service-install-failed:remediation[0].rollback",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-service-install-failed:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-service-install-failed:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Command",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-tomcat-service-install-failed:evidence_commands[2]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-service-start-failed:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-Date",
+    "Get-WinEvent",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-service-start-failed:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-service-start-failed:evidence_commands[2]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-NetTCPConnection",
+    "Out-String",
+    "Select-Object",
+    "Sort-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-http-sys-port-in-use:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "netsh",
+    "Out-String",
+    "Select-String"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-http-sys-port-in-use:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-feature-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Enable-WindowsOptionalFeature",
+    "Get-Command",
+    "Install-WindowsFeature"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-feature-missing:remediation[0].rollback",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Disable-WindowsOptionalFeature",
+    "Get-Command",
+    "Uninstall-WindowsFeature"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-feature-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-feature-missing:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-WindowsFeature",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-feature-missing:evidence_commands[2]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-WindowsOptionalFeature",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-site-not-started:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object",
+    "Set-Service",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-site-not-started:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-site-not-started:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 1,
+     "command": "Get-Website"
+    }
+   ],
+   "commands_used": [
+    "Format-Table",
+    "Get-Website",
+    "Import-Module",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-iis-duplicate-site:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 1,
+     "command": "Get-WebBinding"
+    }
+   ],
+   "commands_used": [
+    "Format-Table",
+    "Get-WebBinding",
+    "Import-Module",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-reboot-pending:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Test-Path"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-reboot-pending:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Test-Path"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-reboot-pending:evidence_commands[2]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-docker-engine-not-running:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Service",
+    "Select-Object",
+    "Set-Service",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-docker-engine-not-running:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-docker-engine-not-running:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-WinEvent",
+    "Out-String",
+    "Select-Object",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-docker-containers-feature-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Enable-WindowsOptionalFeature",
+    "Get-Command",
+    "Install-WindowsFeature"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-docker-containers-feature-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-WindowsFeature",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-docker-containers-feature-missing:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-WindowsOptionalFeature",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-vcredist-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Invoke-WebRequest",
+    "Join-Path",
+    "Start-Process"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-vcredist-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ItemProperty",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-vcredist-missing:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Test-Path"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-msi-fatal-1603:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Out-String",
+    "Select-Object",
+    "Select-String",
+    "Sort-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-msi-fatal-1603:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Test-Path"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-pg-installer-failed:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-Content",
+    "Out-String",
+    "Select-Object",
+    "Sort-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-pg-installer-failed:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-pg-initdb-failed:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-pg-connection-failed:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object",
+    "Start-Service",
+    "Start-Sleep",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-pg-connection-failed:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-pg-connection-failed:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-NetTCPConnection",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-mysql-service-exists:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-CimInstance",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-not-elevated:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Out-String",
+    "Select-String",
+    "whoami"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-not-elevated:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ItemProperty",
+    "Out-String"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-nginx-config-invalid:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-Content",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-nginx-not-healthy:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Process",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-nginx-not-healthy:evidence_commands[1]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-NetTCPConnection",
+    "Out-String",
+    "Select-Object",
+    "Sort-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-nginx-not-healthy:evidence_commands[2]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-Content",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows.json:win-disk-space-low:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-PSDrive",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows/DockerInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 184,
+     "command": "docker"
+    },
+    {
+     "line": 262,
+     "command": "docker"
+    }
+   ],
+   "commands_used": [
+    "Add-AuditEvent",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "docker",
+    "ForEach-Object",
+    "Get-CimInstance",
+    "Get-Command",
+    "Get-Content",
+    "Get-Date",
+    "Get-Item",
+    "Get-NetFirewallProfile",
+    "Get-NetIPAddress",
+    "Get-Volume",
+    "Invoke-RestMethod",
+    "Invoke-TrackedScript",
+    "Invoke-WebRequest",
+    "Join-Path",
+    "Move-Item",
+    "New-Item",
+    "Out-Null",
+    "Out-String",
+    "Repair-DockerBootstrap",
+    "Save-Status",
+    "Select-Object",
+    "Set-Content",
+    "Start-Transcript",
+    "Stop-Transcript",
+    "Test-Path",
+    "Where-Object",
+    "Write-Host",
+    "Write-Warning"
+   ],
+   "run_time_names": [
+    {
+     "line": 77,
+     "command": "$Action"
+    },
+    {
+     "line": 242,
+     "command": "$dockerScript"
+    }
+   ]
+  },
+  {
+   "id": "windows/DockerUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfPaths",
+    "Remove-KfSymlinks"
+   ],
+   "run_time_names": [
+    {
+     "line": 9,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/GrafanaInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Add-Content",
+    "Audit",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "Fail",
+    "Get-Content",
+    "Get-Date",
+    "Get-FileHash",
+    "Get-ItemProperty",
+    "Get-NetFirewallRule",
+    "Get-NetTCPConnection",
+    "Get-Process",
+    "Get-PSDrive",
+    "Get-Service",
+    "Invoke-GrafanaApi",
+    "Invoke-RestMethod",
+    "Invoke-WebRequest",
+    "Join-Path",
+    "New-Item",
+    "New-NetFirewallRule",
+    "New-Object",
+    "Out-Null",
+    "Remove-Item",
+    "Restart-Service",
+    "Select-Object",
+    "Set-Content",
+    "Set-Service",
+    "Split-Path",
+    "Start-Process",
+    "Start-Sleep",
+    "Start-Transcript",
+    "Stop-Transcript",
+    "Test-Path",
+    "Where-Object",
+    "Write-Host",
+    "Write-Warning"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows/GrafanaUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-ChildItem",
+    "Get-ItemProperty",
+    "Get-Service",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfFirewallRules",
+    "Remove-KfPaths",
+    "Remove-KfService",
+    "Split-Path",
+    "Start-Process",
+    "Stop-Service",
+    "Test-Path",
+    "Where-Object",
+    "Write-KfLog"
+   ],
+   "run_time_names": [
+    {
+     "line": 11,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/IISInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 292,
+     "command": "Get-Website"
+    },
+    {
+     "line": 295,
+     "command": "New-Website"
+    },
+    {
+     "line": 309,
+     "command": "Get-WebBinding"
+    },
+    {
+     "line": 315,
+     "command": "New-WebBinding"
+    },
+    {
+     "line": 319,
+     "command": "Get-Website"
+    },
+    {
+     "line": 323,
+     "command": "Start-Website"
+    },
+    {
+     "line": 367,
+     "command": "Get-Website"
+    },
+    {
+     "line": 368,
+     "command": "Get-Website"
+    },
+    {
+     "line": 369,
+     "command": "Get-WebBinding"
+    }
+   ],
+   "commands_used": [
+    "Add-Content",
+    "Add-StepAudit",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "Enable-WindowsOptionalFeature",
+    "Ensure-Symlink",
+    "Get-CimInstance",
+    "Get-Command",
+    "Get-ConfigValue",
+    "Get-Content",
+    "Get-Date",
+    "Get-IPv4",
+    "Get-Item",
+    "Get-NetFirewallPortFilter",
+    "Get-NetFirewallProfile",
+    "Get-NetFirewallRule",
+    "Get-NetIPAddress",
+    "Get-Service",
+    "Get-WebBinding",
+    "Get-Website",
+    "Get-WindowsFeature",
+    "Get-WindowsOptionalFeature",
+    "Import-Module",
+    "Install-WindowsFeature",
+    "Invoke-RestMethod",
+    "Invoke-Tracked",
+    "Invoke-WebRequest",
+    "Join-Path",
+    "New-Item",
+    "New-NetFirewallRule",
+    "New-Object",
+    "New-WebBinding",
+    "New-Website",
+    "Out-Null",
+    "Out-String",
+    "Save-Status",
+    "Select-Object",
+    "Send-BackendSummary",
+    "Set-Content",
+    "Set-ItemProperty",
+    "Set-Service",
+    "Set-StepResult",
+    "Split-Path",
+    "Start-Service",
+    "Start-Website",
+    "Test-Administrator",
+    "Test-IISInstalled",
+    "Test-Path",
+    "Where-Object",
+    "Write-Host",
+    "Write-Log"
+   ],
+   "run_time_names": [
+    {
+     "line": 55,
+     "command": "$Action"
+    }
+   ]
+  },
+  {
+   "id": "windows/IISUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 19,
+     "command": "Remove-Website"
+    }
+   ],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Import-Module",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfFirewallRules",
+    "Remove-KfPaths",
+    "Remove-KfSymlinks",
+    "Remove-Website",
+    "Write-KfLog"
+   ],
+   "run_time_names": [
+    {
+     "line": 9,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/KerberosDC.ps1",
+   "status": "unknown command",
+   "problems": [
+    {
+     "kind": "unknown command",
+     "line": 97,
+     "what": "ssh",
+     "message": "ssh does not exist (Server 2016)"
+    },
+    {
+     "kind": "unknown command",
+     "line": 99,
+     "what": "scp",
+     "message": "scp does not exist (Server 2016)"
+    },
+    {
+     "kind": "unknown command",
+     "line": 102,
+     "what": "ssh",
+     "message": "ssh does not exist (Server 2016)"
+    }
+   ],
+   "not_in_dictionary": [
+    {
+     "line": 71,
+     "command": "Install-ADDSForest"
+    }
+   ],
+   "commands_used": [
+    "ConvertTo-Json",
+    "ConvertTo-SecureString",
+    "Copy-Item",
+    "Get-CimInstance",
+    "Get-Date",
+    "Get-Item",
+    "Import-Module",
+    "Install-ADDSForest",
+    "Install-WindowsFeature",
+    "Invoke-Command",
+    "Invoke-RestMethod",
+    "Join-Path",
+    "New-Item",
+    "New-PSSession",
+    "Out-Null",
+    "Remove-PSSession",
+    "scp",
+    "Set-Content",
+    "Split-Path",
+    "ssh",
+    "Start-Transcript",
+    "Stop-Transcript",
+    "Test-Path",
+    "Write-Status"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows/KerberosDCUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfFirewallRules",
+    "Remove-KfPaths",
+    "Remove-KfSymlinks"
+   ],
+   "run_time_names": [
+    {
+     "line": 9,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/KerberosWorker.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "Get-CimInstance",
+    "Get-Command",
+    "Get-Content",
+    "Get-Date",
+    "Get-Item",
+    "Get-NetIPAddress",
+    "Get-Volume",
+    "Join-Path",
+    "Move-Item",
+    "New-Item",
+    "Out-Null",
+    "Save-WorkerStatus",
+    "Select-Object",
+    "Set-Content",
+    "Start-Transcript",
+    "Stop-Transcript",
+    "Test-Path",
+    "Test-StepCompleted",
+    "Where-Object",
+    "Write-Output",
+    "Write-Warning"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows/KerberosWorkerUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-Item",
+    "Remove-KfPaths",
+    "Remove-KfSymlinks",
+    "Write-KfLog"
+   ],
+   "run_time_names": [
+    {
+     "line": 9,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/MySQLInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 331,
+     "command": "Clear-Host"
+    }
+   ],
+   "commands_used": [
+    "Clear-Host",
+    "Convert-SecureStringToPlainText",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "ConvertTo-SecureString",
+    "Fail-Run",
+    "Find-MysqldBySeries",
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-CimInstance",
+    "Get-ConfiguredPort",
+    "Get-Content",
+    "Get-Date",
+    "Get-Item",
+    "Get-ItemProperty",
+    "Get-MysqldVersion",
+    "Get-MySQLServices",
+    "Get-NetTCPConnection",
+    "Get-OsRecommendation",
+    "Get-Scalar",
+    "Get-Secret",
+    "Get-ServiceConfigPath",
+    "Get-ServiceExecutablePath",
+    "icacls.exe",
+    "Invoke-MySQL",
+    "Invoke-RestMethod",
+    "Invoke-Step",
+    "Join-Path",
+    "Measure-Object",
+    "New-ClientCnf",
+    "New-Item",
+    "Out-Null",
+    "Out-String",
+    "Read-Choice",
+    "Read-Host",
+    "Remove-Item",
+    "Save-RunAudit",
+    "sc.exe",
+    "Select-Object",
+    "Select-Version",
+    "Set-Content",
+    "Sort-Object",
+    "Split-Path",
+    "Start-Process",
+    "Start-Service",
+    "Start-Sleep",
+    "Start-Transcript",
+    "Stop-Transcript",
+    "Test-Path",
+    "Test-PortFree",
+    "Test-StrongPassword",
+    "Wait-ForPort",
+    "Where-Object",
+    "Write-Fail",
+    "Write-Host",
+    "Write-Info",
+    "Write-Ok",
+    "Write-Skip",
+    "Write-Warn"
+   ],
+   "run_time_names": [
+    {
+     "line": 256,
+     "command": "$MysqldPath"
+    },
+    {
+     "line": 309,
+     "command": "$script:MysqlExe"
+    },
+    {
+     "line": 476,
+     "command": "$mysqldPath"
+    },
+    {
+     "line": 485,
+     "command": "$mysqldPath"
+    }
+   ]
+  },
+  {
+   "id": "windows/MySQLUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-CimInstance",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfPaths",
+    "Remove-KfService",
+    "Remove-KfSymlinks",
+    "Select-Object",
+    "Where-Object"
+   ],
+   "run_time_names": [
+    {
+     "line": 8,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/NginxInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Add-Content",
+    "Assert-Admin",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "Copy-Item",
+    "Deploy-Website",
+    "Expand-Archive",
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-CimInstance",
+    "Get-Command",
+    "Get-Content",
+    "Get-Date",
+    "Get-FreeBytes",
+    "Get-Item",
+    "Get-NetFirewallProfile",
+    "Get-NetFirewallRule",
+    "Get-NetTCPConnection",
+    "Get-Process",
+    "Get-Service",
+    "Invoke-HealthCheck",
+    "Invoke-RestMethod",
+    "Invoke-WebRequest",
+    "Join-Path",
+    "New-Item",
+    "New-NetFirewallRule",
+    "New-Object",
+    "Out-Null",
+    "Remove-Item",
+    "Resolve-Path",
+    "robocopy",
+    "Select-Object",
+    "Select-String",
+    "Set-Content",
+    "Set-SafeSymlink",
+    "Set-WindowsFirewall",
+    "Split-Path",
+    "Start-Process",
+    "Start-Sleep",
+    "Test-Path",
+    "Test-PortAvailable",
+    "Where-Object",
+    "Write-Audit",
+    "Write-Error",
+    "Write-Host",
+    "Write-Log",
+    "Write-Status"
+   ],
+   "run_time_names": [
+    {
+     "line": 245,
+     "command": "$instanceExe"
+    }
+   ]
+  },
+  {
+   "id": "windows/NginxUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "ForEach-Object",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Get-Process",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfFirewallRules",
+    "Remove-KfPaths",
+    "Remove-KfSymlinks",
+    "Stop-Process",
+    "Where-Object",
+    "Write-KfLog"
+   ],
+   "run_time_names": [
+    {
+     "line": 9,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/PostgreSQLInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Add-Content",
+    "Audit",
+    "Callback",
+    "Cfg",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "EnsureLink",
+    "FindPsql",
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-CimInstance",
+    "Get-Command",
+    "Get-Content",
+    "Get-Date",
+    "Get-Item",
+    "Get-NetFirewallPortFilter",
+    "Get-NetFirewallProfile",
+    "Get-NetFirewallRule",
+    "Get-NetIPAddress",
+    "Get-Service",
+    "GetEnvSecret",
+    "GetIPv4",
+    "GetServices",
+    "Invoke-RestMethod",
+    "Invoke-WebRequest",
+    "IsAdmin",
+    "Join-Path",
+    "Log",
+    "New-Item",
+    "New-NetFirewallRule",
+    "New-Object",
+    "Out-Null",
+    "Out-String",
+    "Psql",
+    "Remove-Item",
+    "Result",
+    "RunStep",
+    "SaveStatus",
+    "Select-Object",
+    "Set-Content",
+    "Split-Path",
+    "Start-Process",
+    "Start-Service",
+    "Test-Path",
+    "Where-Object",
+    "Write-Host"
+   ],
+   "run_time_names": [
+    {
+     "line": 33,
+     "command": "$action"
+    },
+    {
+     "line": 87,
+     "command": "$exe"
+    },
+    {
+     "line": 169,
+     "command": "$initdb"
+    },
+    {
+     "line": 188,
+     "command": "$pgctl"
+    }
+   ]
+  },
+  {
+   "id": "windows/PostgreSQLUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfFirewallRules",
+    "Remove-KfPaths",
+    "Remove-KfServicesByPrefix",
+    "Remove-KfSymlinks"
+   ],
+   "run_time_names": [
+    {
+     "line": 8,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/Preflight.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "Emit",
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-CimInstance",
+    "Get-Command",
+    "Get-NetTCPConnection",
+    "Get-Process",
+    "Get-Service",
+    "Join-Path",
+    "Select-Object",
+    "Select-String",
+    "Start-Sleep",
+    "Test-MsiBusy",
+    "Test-Path",
+    "Where-Object",
+    "Write-Output"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows/PrometheusInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Add-Content",
+    "Audit",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "Copy-Item",
+    "Expand-Archive",
+    "Fail",
+    "ForEach-Object",
+    "Get-Content",
+    "Get-Date",
+    "Get-FileHash",
+    "Get-Http",
+    "Get-NetFirewallRule",
+    "Get-NetTCPConnection",
+    "Get-Process",
+    "Get-PSDrive",
+    "Get-ScheduledTask",
+    "Get-Service",
+    "Invoke-RestMethod",
+    "Invoke-WebRequest",
+    "Join-Path",
+    "Move-Item",
+    "New-Item",
+    "New-NetFirewallRule",
+    "New-Object",
+    "New-ScheduledTaskAction",
+    "New-ScheduledTaskPrincipal",
+    "New-ScheduledTaskSettingsSet",
+    "New-ScheduledTaskTrigger",
+    "New-TimeSpan",
+    "Out-Null",
+    "Register-ScheduledTask",
+    "Remove-Item",
+    "Select-Object",
+    "Set-Content",
+    "Start-ScheduledTask",
+    "Start-Sleep",
+    "Start-Transcript",
+    "Stop-OurPrometheus",
+    "Stop-Process",
+    "Stop-ScheduledTask",
+    "Stop-Transcript",
+    "Test-Path",
+    "Unregister-ScheduledTask",
+    "Where-Object",
+    "Write-Host",
+    "Write-Warning"
+   ],
+   "run_time_names": [
+    {
+     "line": 149,
+     "command": "$promtool"
+    }
+   ]
+  },
+  {
+   "id": "windows/PrometheusUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Get-Process",
+    "Get-ScheduledTask",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfFirewallRules",
+    "Remove-KfPaths",
+    "Start-Sleep",
+    "Stop-Process",
+    "Stop-ScheduledTask",
+    "Test-Path",
+    "Unregister-ScheduledTask",
+    "Where-Object",
+    "Write-KfLog"
+   ],
+   "run_time_names": [
+    {
+     "line": 11,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/TomcatInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 46,
+     "command": "java"
+    },
+    {
+     "line": 94,
+     "command": ".\\service.bat"
+    }
+   ],
+   "commands_used": [
+    ".\\service.bat",
+    "Add-Content",
+    "Audit",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "Copy-Item",
+    "Expand-Archive",
+    "Fail",
+    "ForEach-Object",
+    "Get-Command",
+    "Get-Content",
+    "Get-Date",
+    "Get-Item",
+    "Get-NetFirewallPortFilter",
+    "Get-NetFirewallRule",
+    "Get-NetTCPConnection",
+    "Get-PSDrive",
+    "Get-Service",
+    "Invoke-RestMethod",
+    "Invoke-WebRequest",
+    "java",
+    "Join-Path",
+    "New-Item",
+    "New-NetFirewallRule",
+    "Out-Null",
+    "Out-String",
+    "Pop-Location",
+    "Push-Location",
+    "Remove-Item",
+    "Resolve-Path",
+    "Restart-Service",
+    "Set-Content",
+    "Start-Service",
+    "Start-Sleep",
+    "Start-Transcript",
+    "Stop-Transcript",
+    "Test-Path",
+    "Where-Object",
+    "Write-Host",
+    "Write-Warning"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows/TomcatUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-KfConfig",
+    "Get-KfValue",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfFirewallRules",
+    "Remove-KfPaths",
+    "Remove-KfServicesByPrefix",
+    "Remove-KfSymlinks"
+   ],
+   "run_time_names": [
+    {
+     "line": 8,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "windows/UninstallCommon.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Add-Content",
+    "ConvertFrom-Json",
+    "Get-Content",
+    "Get-Date",
+    "Get-Item",
+    "Get-KfValue",
+    "Get-NetFirewallRule",
+    "Get-Service",
+    "Join-Path",
+    "New-Item",
+    "New-Object",
+    "Out-Null",
+    "Read-Host",
+    "Remove-Item",
+    "Remove-NetFirewallRule",
+    "sc.exe",
+    "Stop-Service",
+    "Test-Path",
+    "Where-Object",
+    "Write-Host",
+    "Write-KfLog"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows/WindowsExporterInstallation.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Add-Content",
+    "Audit",
+    "ConvertFrom-Json",
+    "ConvertTo-Json",
+    "Fail",
+    "Get-Content",
+    "Get-Date",
+    "Get-FileHash",
+    "Get-NetFirewallRule",
+    "Get-NetTCPConnection",
+    "Get-Process",
+    "Get-PSDrive",
+    "Get-Service",
+    "Invoke-RestMethod",
+    "Invoke-WebRequest",
+    "Join-Path",
+    "New-Item",
+    "New-NetFirewallRule",
+    "Out-Null",
+    "Remove-Item",
+    "Select-Object",
+    "Set-Content",
+    "Start-Process",
+    "Start-Service",
+    "Start-Sleep",
+    "Start-Transcript",
+    "Stop-Transcript",
+    "Test-Path",
+    "Where-Object",
+    "Write-Host",
+    "Write-Warning"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "windows/WindowsExporterUninstall.ps1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Complete-KfUninstall",
+    "Get-ItemProperty",
+    "Get-Service",
+    "Initialize-KfUninstall",
+    "Join-Path",
+    "Remove-KfFirewallRules",
+    "Remove-KfPaths",
+    "Remove-KfService",
+    "Start-Process",
+    "Where-Object",
+    "Write-KfLog"
+   ],
+   "run_time_names": [
+    {
+     "line": 9,
+     "command": "(Join-Path $PSScriptRoot 'UninstallCommon.ps1')"
+    }
+   ]
+  },
+  {
+   "id": "evidenceCatalog.ts:116",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "evidenceCatalog.ts:117",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-WinEvent",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "evidenceCatalog.ts:118",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-NetTCPConnection",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:6",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:7",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "whoami"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:8",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Date"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:9",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ExecutionPolicy"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:178",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-Command",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:179",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:180",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Command",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:188",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:189",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:196",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:203",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Test-Path"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:204",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:212",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:213",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-WindowsFeature",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:214",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-WindowsOptionalFeature",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:221",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:227",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [
+    {
+     "line": 1,
+     "command": "Get-WebBinding"
+    }
+   ],
+   "commands_used": [
+    "Format-Table",
+    "Get-WebBinding",
+    "Import-Module",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:233",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ItemProperty",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:239",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-Content",
+    "Out-String",
+    "Select-Object",
+    "Sort-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:245",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:252",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:253",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-NetTCPConnection",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:260",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-CimInstance",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:266",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Out-String",
+    "Select-String",
+    "whoami"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:272",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "ForEach-Object",
+    "Get-ChildItem",
+    "Get-Content",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:279",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Process",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:280",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-NetTCPConnection",
+    "Out-String",
+    "Select-Object",
+    "Sort-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:293",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-PSDrive",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:299",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-Date",
+    "Get-WinEvent",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:338",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-ChildItem",
+    "Get-Content",
+    "Select-Object",
+    "Sort-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:348",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-ScheduledTaskInfo",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:349",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:356",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-ChildItem",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:366",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:367",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:455",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-NetTCPConnection",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:457",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "netsh",
+    "Out-String",
+    "Select-String"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:470:0",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Command",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:470:1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Service",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:493",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-Process",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:498",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-ChildItem",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:503",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-ExecutionPolicy",
+    "Out-String"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:508",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-ScheduledTask",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:519",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "whoami"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:520",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-List",
+    "Get-ScheduledTask",
+    "Out-String"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:521",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:532:0",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:532:1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:538",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:544",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Format-Table",
+    "Get-WindowsFeature",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:550",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:556:0",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:556:1",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:562",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "failureInvestigator.ts:568",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Content"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-tls12-disabled:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "New-Item",
+    "Out-Null",
+    "Set-ItemProperty",
+    "Test-Path"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-tls12-disabled:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-nuget-provider-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Install-PackageProvider",
+    "Out-Null"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-nuget-provider-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-PackageProvider",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-update-service-disabled:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Set-Service",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-update-service-disabled:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-feature-source-missing:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Repair-WindowsImage"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-feature-source-missing:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-WindowsFeature",
+    "Out-String",
+    "Select-Object",
+    "Where-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-msi-service-unavailable:remediation[0].command",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "sc.exe",
+    "Start-Service"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-msi-service-unavailable:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-CimInstance",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-winrm-trustedhosts:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Item",
+    "Out-String"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-domain-trust-broken:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Test-ComputerSecureChannel"
+   ],
+   "run_time_names": []
+  },
+  {
+   "id": "faults.py:win-file-in-use:evidence_commands[0]",
+   "status": "OK",
+   "problems": [],
+   "not_in_dictionary": [],
+   "commands_used": [
+    "Get-Process",
+    "Out-String",
+    "Select-Object"
+   ],
+   "run_time_names": []
+  }
+ ]
+}
