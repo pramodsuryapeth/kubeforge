@@ -176,3 +176,13 @@ class RejectRequest(ScopedRequest):
 class DynamicOutcomeRequest(ScopedRequest):
     id: str = Field(default="", min_length=1, max_length=120)
     success: bool
+
+
+class CommandSearchRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=300)
+    system: str = Field(default="", pattern="^(|linux|windows|kubernetes)$")
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class CommandExplainRequest(BaseModel):
+    command: str = Field(min_length=1, max_length=4000)

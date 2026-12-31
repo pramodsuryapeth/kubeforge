@@ -1,0 +1,3 @@
+plain word search, no training:
+hidden all   112 first 45% in3 62% in5 66%
+kaggle test  500 first 28% in3 42% in5 50%

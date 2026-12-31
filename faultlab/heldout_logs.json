@@ -1,0 +1,821 @@
+[
+ {
+  "key": "dpkg-list-cut@ubuntu",
+  "os": "ubuntu",
+  "trigger": "dpkg --configure -a; apt-get install -y zip",
+  "expected": "lnx-dpkg-files-list-damaged",
+  "exit_code": 100,
+  "stdout": "Reading package lists...\nBuilding dependency tree...\nReading state information...\nThe following additional packages will be installed:\n  unzip\nThe following NEW packages will be installed:\n  unzip zip\n0 upgraded, 2 newly installed, 0 to remove and 3 not upgraded.\nNeed to get 350 kB of archives.\nAfter this operation, 933 kB of additional disk space will be used.\nGet:1 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 unzip amd64 6.0-28ubuntu4.1 [174 kB]\nGet:2 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 zip amd64 3.0-13ubuntu0.3 [176 kB]\nFetched 350 kB in 2s (182 kB/s)\nSelecting previously unselected package unzip.\n(Reading database ... \n(Reading database ... 5%\n(Reading database ... 10%\n(Reading database ... 15%\n(Reading database ... 20%\n(Reading database ... 25%\n(Reading database ... 30%\n(Reading database ... 35%\n(Reading database ... 40%\n(Reading database ... 45%\n(Reading database ... 50%\n(Reading database ... 55%\n(Reading database ... 60%\n(Reading database ... 65%\n(Reading database ... 70%\n(Reading database ... 75%\n(Reading database ... 80%\ndpkg: unrecoverable fatal error, aborting:\n files list file for package 'gzip' is missing final newline\n",
+  "stderr": "debconf: delaying package configuration, since apt-utils is not installed\nE: Sub-process /usr/bin/dpkg returned an error code (2)\n"
+ },
+ {
+  "key": "dpkg-list-cut@debian",
+  "os": "debian",
+  "trigger": "dpkg --configure -a; apt-get install -y zip",
+  "expected": "lnx-dpkg-files-list-damaged",
+  "exit_code": 100,
+  "stdout": "Reading package lists...\nBuilding dependency tree...\nReading state information...\nThe following additional packages will be installed:\n  unzip\nThe following NEW packages will be installed:\n  unzip zip\n0 upgraded, 2 newly installed, 0 to remove and 0 not upgraded.\nNeed to get 397 kB of archives.\nAfter this operation, 1020 kB of additional disk space will be used.\nGet:1 http://deb.debian.org/debian-security bookworm-security/main amd64 unzip amd64 6.0-28+deb12u1 [167 kB]\nGet:2 http://deb.debian.org/debian-security bookworm-security/main amd64 zip amd64 3.0-13+deb12u1 [230 kB]\nFetched 397 kB in 0s (1297 kB/s)\nSelecting previously unselected package unzip.\n(Reading database ... \n(Reading database ... 5%\n(Reading database ... 10%\n(Reading database ... 15%\n(Reading database ... 20%\n(Reading database ... 25%\n(Reading database ... 30%\n(Reading database ... 35%\n(Reading database ... 40%\n(Reading database ... 45%\n(Reading database ... 50%\n(Reading database ... 55%\n(Reading database ... 60%\n(Reading database ... 65%\n(Reading database ... 70%\n(Reading database ... 75%\n(Reading database ... 80%\n(Reading database ... 85%\n(Reading database ... 90%\n(Reading database ... 95%\ndpkg: unrecoverable fatal error, aborting:\n files list file for package 'gzip' is missing final newline\n",
+  "stderr": "debconf: delaying package configuration, since apt-utils is not installed\nE: Sub-process /usr/bin/dpkg returned an error code (2)\n"
+ },
+ {
+  "key": "dpkg-updates@ubuntu",
+  "os": "ubuntu",
+  "trigger": "dpkg --configure -a",
+  "expected": "lnx-dpkg-updates-corrupt",
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "dpkg: error: parsing file '/var/lib/dpkg/updates/0045' near line 0:\n end of file after field name ''\n"
+ },
+ {
+  "key": "dpkg-updates@debian",
+  "os": "debian",
+  "trigger": "dpkg --configure -a",
+  "expected": "lnx-dpkg-updates-corrupt",
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "dpkg: error: parsing file '/var/lib/dpkg/updates/0045' near line 0:\n end of file after field name ''\n"
+ },
+ {
+  "key": "dpkg-status@ubuntu",
+  "os": "ubuntu",
+  "trigger": "dpkg --audit",
+  "expected": "lnx-dpkg-status-corrupt",
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "dpkg: error: parsing file '/var/lib/dpkg/status' near line 39 package 'adduser':\n newline in field name '???'\n"
+ },
+ {
+  "key": "dpkg-status@debian",
+  "os": "debian",
+  "trigger": "dpkg --audit",
+  "expected": "lnx-dpkg-status-corrupt",
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "dpkg: error: parsing file '/var/lib/dpkg/status' near line 39 package 'adduser':\n newline in field name '???'\n"
+ },
+ {
+  "key": "apt-lists@ubuntu",
+  "os": "ubuntu",
+  "trigger": "apt-get install -y zip",
+  "expected": "lnx-apt-lists-corrupt",
+  "exit_code": 100,
+  "stdout": "Reading package lists...\n",
+  "stderr": "E: LZ4F: /var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages.lz4 Read error (18446744073709551603: ERROR_frameType_unknown)\nE: The package lists or status file could not be parsed or opened.\n"
+ },
+ {
+  "key": "apt-lists@debian",
+  "os": "debian",
+  "trigger": "apt-get install -y zip",
+  "expected": "lnx-apt-lists-corrupt",
+  "exit_code": 100,
+  "stdout": "Reading package lists...\n",
+  "stderr": "E: LZ4F: /var/lib/apt/lists/deb.debian.org_debian_dists_bookworm_main_binary-amd64_Packages.lz4 Read error (18446744073709551603: ERROR_frameType_unknown)\nE: The package lists or status file could not be parsed or opened.\n"
+ },
+ {
+  "key": "apt-no-release@ubuntu",
+  "os": "ubuntu",
+  "trigger": "apt-get update",
+  "expected": "lnx-apt-extra-repo-no-release",
+  "exit_code": 100,
+  "stdout": "Ign:1 http://deb.debian.org/debian lab-suite-7 InRelease\nErr:2 http://deb.debian.org/debian lab-suite-7 Release\n  404  Not Found [IP: 151.101.66.132 80]\nHit:3 http://security.ubuntu.com/ubuntu noble-security InRelease\nHit:4 http://archive.ubuntu.com/ubuntu noble InRelease\nHit:5 http://archive.ubuntu.com/ubuntu noble-updates InRelease\nHit:6 http://archive.ubuntu.com/ubuntu noble-backports InRelease\nReading package lists...\n",
+  "stderr": "E: The repository 'http://deb.debian.org/debian lab-suite-7 Release' does not have a Release file.\n"
+ },
+ {
+  "key": "apt-no-release@debian",
+  "os": "debian",
+  "trigger": "apt-get update",
+  "expected": "lnx-apt-extra-repo-no-release",
+  "exit_code": 100,
+  "stdout": "Hit:1 http://deb.debian.org/debian bookworm InRelease\nHit:2 http://deb.debian.org/debian bookworm-updates InRelease\nHit:3 http://deb.debian.org/debian-security bookworm-security InRelease\nIgn:4 http://deb.debian.org/debian lab-suite-7 InRelease\nErr:5 http://deb.debian.org/debian lab-suite-7 Release\n  404  Not Found [IP: 151.101.2.132 80]\nReading package lists...\n",
+  "stderr": "E: The repository 'http://deb.debian.org/debian lab-suite-7 Release' does not have a Release file.\n"
+ },
+ {
+  "key": "apt-key-unreadable@ubuntu",
+  "os": "ubuntu",
+  "trigger": "apt-get update -qq",
+  "expected": "lnx-apt-keyring-unreadable",
+  "exit_code": 100,
+  "stdout": "",
+  "stderr": "W: GPG error: http://archive.ubuntu.com/ubuntu jammy InRelease: The following signatures couldn't be verified because the public key is not available: NO_PUBKEY 871920D1991BC93C\nE: The repository 'http://archive.ubuntu.com/ubuntu jammy InRelease' is not signed.\n"
+ },
+ {
+  "key": "apt-key-unreadable@debian",
+  "os": "debian",
+  "trigger": "apt-get update -qq",
+  "expected": "lnx-apt-keyring-unreadable",
+  "exit_code": 100,
+  "stdout": "",
+  "stderr": "W: GPG error: http://deb.debian.org/debian trixie InRelease: The following signatures couldn't be verified because the public key is not available: NO_PUBKEY 6ED0E7B82643E131 NO_PUBKEY 78DBA3BC47EF2265 NO_PUBKEY 762F67A0B2C39DE4\nE: The repository 'http://deb.debian.org/debian trixie InRelease' is not signed.\n"
+ },
+ {
+  "key": "apt-no-lists@ubuntu",
+  "os": "ubuntu",
+  "trigger": "apt-get install -y zip",
+  "expected": "inst-apt-stale-index",
+  "exit_code": 100,
+  "stdout": "Reading package lists...\nBuilding dependency tree...\nReading state information...\n",
+  "stderr": "E: Unable to locate package zip\n"
+ },
+ {
+  "key": "apt-no-lists@debian",
+  "os": "debian",
+  "trigger": "apt-get install -y zip",
+  "expected": "inst-apt-stale-index",
+  "exit_code": 100,
+  "stdout": "Reading package lists...\nBuilding dependency tree...\nReading state information...\n",
+  "stderr": "E: Unable to locate package zip\n"
+ },
+ {
+  "key": "ld-cache@ubuntu",
+  "os": "ubuntu",
+  "trigger": "curl --version",
+  "expected": "lnx-shared-library-cache-stale",
+  "exit_code": 127,
+  "stdout": "",
+  "stderr": "curl: error while loading shared libraries: libcurl.so.4: cannot open shared object file: No such file or directory\n"
+ },
+ {
+  "key": "ld-cache@debian",
+  "os": "debian",
+  "trigger": "curl --version",
+  "expected": "lnx-shared-library-cache-stale",
+  "exit_code": 127,
+  "stdout": "",
+  "stderr": "curl: error while loading shared libraries: libcurl.so.4: cannot open shared object file: No such file or directory\n"
+ },
+ {
+  "key": "ld-cache@rocky",
+  "os": "rocky",
+  "trigger": "curl --version",
+  "expected": "lnx-shared-library-cache-stale",
+  "exit_code": 127,
+  "stdout": "",
+  "stderr": "curl: error while loading shared libraries: libcurl.so.4: cannot open shared object file: No such file or directory\n"
+ },
+ {
+  "key": "group-lock@ubuntu",
+  "os": "ubuntu",
+  "trigger": "groupadd appgroup",
+  "expected": "lnx-account-file-locked",
+  "exit_code": 10,
+  "stdout": "",
+  "stderr": "groupadd: existing lock file /etc/group.lock without a PID\ngroupadd: cannot lock /etc/group; try again later.\n"
+ },
+ {
+  "key": "group-lock@debian",
+  "os": "debian",
+  "trigger": "groupadd appgroup",
+  "expected": "lnx-account-file-locked",
+  "exit_code": 10,
+  "stdout": "",
+  "stderr": "groupadd: existing lock file /etc/group.lock without a PID\ngroupadd: cannot lock /etc/group; try again later.\n"
+ },
+ {
+  "key": "group-lock@rocky",
+  "os": "rocky",
+  "trigger": "groupadd appgroup",
+  "expected": "lnx-account-file-locked",
+  "exit_code": 10,
+  "stdout": "",
+  "stderr": "groupadd: existing lock file /etc/group.lock without a PID\ngroupadd: cannot lock /etc/group; try again later.\n"
+ },
+ {
+  "key": "shadow-lock@ubuntu",
+  "os": "ubuntu",
+  "trigger": "useradd -m deployer",
+  "expected": "lnx-account-file-locked",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "useradd: existing lock file /etc/shadow.lock without a PID\nuseradd: cannot lock /etc/shadow; try again later.\n"
+ },
+ {
+  "key": "shadow-lock@debian",
+  "os": "debian",
+  "trigger": "useradd -m deployer",
+  "expected": "lnx-account-file-locked",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "useradd: existing lock file /etc/shadow.lock without a PID\nuseradd: cannot lock /etc/shadow; try again later.\n"
+ },
+ {
+  "key": "shadow-lock@rocky",
+  "os": "rocky",
+  "trigger": "useradd -m deployer",
+  "expected": "lnx-account-file-locked",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "useradd: existing lock file /etc/shadow.lock without a PID\nuseradd: cannot lock /etc/shadow; try again later.\n"
+ },
+ {
+  "key": "sudoers-owner@ubuntu",
+  "os": "ubuntu",
+  "trigger": "sudo -n id",
+  "expected": "lnx-sudoers-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "sudo: /etc/sudoers is owned by uid 1000, should be 0\nsudo: error initializing audit plugin sudoers_audit\n"
+ },
+ {
+  "key": "sudoers-owner@debian",
+  "os": "debian",
+  "trigger": "sudo -n id",
+  "expected": "lnx-sudoers-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "sudo: /etc/sudoers is owned by uid 1000, should be 0\nsudo: no valid sudoers sources found, quitting\nsudo: error initializing audit plugin sudoers_audit\n"
+ },
+ {
+  "key": "sudoers-owner@rocky",
+  "os": "rocky",
+  "trigger": "sudo -n id",
+  "expected": "lnx-sudoers-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "sudo: /etc/sudoers is owned by uid 1000, should be 0\nsudo: error initializing audit plugin sudoers_audit\n"
+ },
+ {
+  "key": "sudoers-syntax@ubuntu",
+  "os": "ubuntu",
+  "trigger": "visudo -c",
+  "expected": "lnx-sudoers-syntax",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/etc/sudoers.d/90-deploy:1:17: syntax error\ndeploy ALL=(ALL NOPASSWD ALL\n                ^~~~~~~~\n"
+ },
+ {
+  "key": "sudoers-syntax@debian",
+  "os": "debian",
+  "trigger": "visudo -c",
+  "expected": "lnx-sudoers-syntax",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/etc/sudoers.d/90-deploy:1:17: syntax error\ndeploy ALL=(ALL NOPASSWD ALL\n                ^~~~~~~~\n"
+ },
+ {
+  "key": "sudoers-syntax@rocky",
+  "os": "rocky",
+  "trigger": "visudo -c",
+  "expected": "lnx-sudoers-syntax",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "/etc/sudoers.d/90-deploy:1:17: syntax error\ndeploy ALL=(ALL NOPASSWD ALL\n                ^~~~~~~~\n"
+ },
+ {
+  "key": "sshd-no-keys@ubuntu",
+  "os": "ubuntu",
+  "trigger": "/usr/sbin/sshd -D -e -p 2222",
+  "expected": "lnx-sshd-hostkeys-missing",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "sshd: no hostkeys available -- exiting.\n"
+ },
+ {
+  "key": "sshd-no-keys@debian",
+  "os": "debian",
+  "trigger": "/usr/sbin/sshd -D -e -p 2222",
+  "expected": "lnx-sshd-hostkeys-missing",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "sshd: no hostkeys available -- exiting.\n"
+ },
+ {
+  "key": "sshd-no-keys@rocky",
+  "os": "rocky",
+  "trigger": "/usr/sbin/sshd -D -e -p 2222",
+  "expected": "lnx-sshd-hostkeys-missing",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "sshd: no hostkeys available -- exiting.\n"
+ },
+ {
+  "key": "sshd-key-mode@ubuntu",
+  "os": "ubuntu",
+  "trigger": "/usr/sbin/sshd -D -e -p 2222",
+  "expected": "lnx-sshd-hostkeys-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_rsa_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_ecdsa_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_ed25519_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\nsshd: no hostkeys available -- exiting.\n"
+ },
+ {
+  "key": "sshd-key-mode@debian",
+  "os": "debian",
+  "trigger": "/usr/sbin/sshd -D -e -p 2222",
+  "expected": "lnx-sshd-hostkeys-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_rsa_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_ecdsa_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_ed25519_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\nsshd: no hostkeys available -- exiting.\n"
+ },
+ {
+  "key": "sshd-key-mode@rocky",
+  "os": "rocky",
+  "trigger": "/usr/sbin/sshd -D -e -p 2222",
+  "expected": "lnx-sshd-hostkeys-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_rsa_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_ecdsa_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nPermissions 0666 for '/etc/ssh/ssh_host_ed25519_key' are too open.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\nsshd: no hostkeys available -- exiting.\n"
+ },
+ {
+  "key": "sshd-option@ubuntu",
+  "os": "ubuntu",
+  "trigger": "/usr/sbin/sshd -t",
+  "expected": "lnx-sshd-bad-option",
+  "exit_code": 255,
+  "stdout": "",
+  "stderr": "/etc/ssh/sshd_config: line 132: Bad configuration option: PermitRootLogn\n/etc/ssh/sshd_config: terminating, 1 bad configuration options\n"
+ },
+ {
+  "key": "sshd-option@debian",
+  "os": "debian",
+  "trigger": "/usr/sbin/sshd -t",
+  "expected": "lnx-sshd-bad-option",
+  "exit_code": 255,
+  "stdout": "",
+  "stderr": "/etc/ssh/sshd_config: line 123: Bad configuration option: PermitRootLogn\n/etc/ssh/sshd_config: terminating, 1 bad configuration options\n"
+ },
+ {
+  "key": "sshd-option@rocky",
+  "os": "rocky",
+  "trigger": "/usr/sbin/sshd -t",
+  "expected": "lnx-sshd-bad-option",
+  "exit_code": 255,
+  "stdout": "",
+  "stderr": "/etc/ssh/sshd_config: line 131: Bad configuration option: PermitRootLogn\n/etc/ssh/sshd_config: terminating, 1 bad configuration options\n"
+ },
+ {
+  "key": "nginx-log-dir@ubuntu",
+  "os": "ubuntu",
+  "trigger": "nginx -t",
+  "expected": "lnx-nginx-log-dir-missing",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\n2026/12/30 10:49:56 [emerg] 14#14: open() \"/var/log/nginx/shop/access.log\" failed (2: No such file or directory)\nnginx: configuration file /etc/nginx/nginx.conf test failed\n"
+ },
+ {
+  "key": "nginx-log-dir@debian",
+  "os": "debian",
+  "trigger": "nginx -t",
+  "expected": "lnx-nginx-log-dir-missing",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\n2026/12/30 10:49:57 [emerg] 13#13: open() \"/var/log/nginx/shop/access.log\" failed (2: No such file or directory)\nnginx: configuration file /etc/nginx/nginx.conf test failed\n"
+ },
+ {
+  "key": "nginx-log-dir@rocky",
+  "os": "rocky",
+  "trigger": "nginx -t",
+  "expected": "lnx-nginx-log-dir-missing",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: [emerg] open() \"/var/log/nginx/shop/access.log\" failed (2: No such file or directory)\nnginx: configuration file /etc/nginx/nginx.conf test failed\n"
+ },
+ {
+  "key": "nginx-duplicate@ubuntu",
+  "os": "ubuntu",
+  "trigger": "nginx",
+  "expected": "lnx-nginx-duplicate-default-server",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026/12/30 10:49:58 [emerg] 13#13: a duplicate default server for 0.0.0.0:8088 in /etc/nginx/conf.d/two.conf:1\n"
+ },
+ {
+  "key": "nginx-duplicate@debian",
+  "os": "debian",
+  "trigger": "nginx",
+  "expected": "lnx-nginx-duplicate-default-server",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026/12/30 10:49:58 [emerg] 13#13: a duplicate default server for 0.0.0.0:8088 in /etc/nginx/conf.d/two.conf:1\n"
+ },
+ {
+  "key": "nginx-duplicate@rocky",
+  "os": "rocky",
+  "trigger": "nginx",
+  "expected": "lnx-nginx-duplicate-default-server",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "nginx: [emerg] a duplicate default server for 0.0.0.0:8088 in /etc/nginx/conf.d/two.conf:1\n"
+ },
+ {
+  "key": "nginx-hash@ubuntu",
+  "os": "ubuntu",
+  "trigger": "nginx",
+  "expected": "lnx-nginx-server-names-hash",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026/12/30 10:49:59 [emerg] 19#19: could not build server_names_hash, you should increase server_names_hash_bucket_size: 64\n"
+ },
+ {
+  "key": "nginx-hash@debian",
+  "os": "debian",
+  "trigger": "nginx",
+  "expected": "lnx-nginx-server-names-hash",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026/12/30 10:50:00 [emerg] 19#19: could not build server_names_hash, you should increase server_names_hash_bucket_size: 64\n"
+ },
+ {
+  "key": "nginx-hash@rocky",
+  "os": "rocky",
+  "trigger": "nginx",
+  "expected": "lnx-nginx-server-names-hash",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "nginx: [emerg] could not build server_names_hash, you should increase server_names_hash_bucket_size: 64\n"
+ },
+ {
+  "key": "redis-dir@ubuntu",
+  "os": "ubuntu",
+  "trigger": "timeout 3 redis-server /etc/redis/redis.conf --daemonize no --logfile ''",
+  "expected": "lnx-redis-data-dir-missing",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "\n*** FATAL CONFIG FILE ERROR (Redis 7.0.15) ***\nReading the configuration file, at line 2277\n>>> 'dir /data/redis'\nNo such file or directory\n"
+ },
+ {
+  "key": "redis-dir@debian",
+  "os": "debian",
+  "trigger": "timeout 3 redis-server /etc/redis/redis.conf --daemonize no --logfile ''",
+  "expected": "lnx-redis-data-dir-missing",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "\n*** FATAL CONFIG FILE ERROR (Redis 7.0.15) ***\nReading the configuration file, at line 2277\n>>> 'dir /data/redis'\nNo such file or directory\n"
+ },
+ {
+  "key": "pg-mode@ubuntu",
+  "os": "ubuntu",
+  "trigger": "PGB=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | tail -1); PGB=${PGB:-/usr/bin}; su postgres -s /bin/bash -c \"$PGB/postgres -D /srv/pg/data -k /tmp\"",
+  "expected": "lnx-postgres-data-dir-permissions|postgres-data-directory-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026-12-30 10:50:03.788 UTC [41] FATAL:  data directory \"/srv/pg/data\" has invalid permissions\n2026-12-30 10:50:03.788 UTC [41] DETAIL:  Permissions should be u=rwx (0700) or u=rwx,g=rx (0750).\n"
+ },
+ {
+  "key": "pg-mode@debian",
+  "os": "debian",
+  "trigger": "PGB=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | tail -1); PGB=${PGB:-/usr/bin}; su postgres -s /bin/bash -c \"$PGB/postgres -D /srv/pg/data -k /tmp\"",
+  "expected": "lnx-postgres-data-dir-permissions|postgres-data-directory-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026-12-30 10:50:05.414 UTC [41] FATAL:  data directory \"/srv/pg/data\" has invalid permissions\n2026-12-30 10:50:05.414 UTC [41] DETAIL:  Permissions should be u=rwx (0700) or u=rwx,g=rx (0750).\n"
+ },
+ {
+  "key": "pg-mode@rocky",
+  "os": "rocky",
+  "trigger": "PGB=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | tail -1); PGB=${PGB:-/usr/bin}; su postgres -s /bin/bash -c \"$PGB/postgres -D /srv/pg/data -k /tmp\"",
+  "expected": "lnx-postgres-data-dir-permissions|postgres-data-directory-permissions",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026-12-30 10:50:05.432 UTC [38] FATAL:  data directory \"/srv/pg/data\" has invalid permissions\n2026-12-30 10:50:05.432 UTC [38] DETAIL:  Permissions should be u=rwx (0700) or u=rwx,g=rx (0750).\n"
+ },
+ {
+  "key": "pg-pid@ubuntu",
+  "os": "ubuntu",
+  "trigger": "PGB=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | tail -1); PGB=${PGB:-/usr/bin}; su postgres -s /bin/bash -c \"$PGB/postgres -D /srv/pg/data -k /tmp\"",
+  "expected": "lnx-postgres-stale-pid",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026-12-30 10:50:06.361 UTC [47] FATAL:  lock file \"postmaster.pid\" already exists\n2026-12-30 10:50:06.361 UTC [47] HINT:  Is another postmaster (PID 33) running in data directory \"/srv/pg/data\"?\n"
+ },
+ {
+  "key": "pg-pid@debian",
+  "os": "debian",
+  "trigger": "PGB=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | tail -1); PGB=${PGB:-/usr/bin}; su postgres -s /bin/bash -c \"$PGB/postgres -D /srv/pg/data -k /tmp\"",
+  "expected": "lnx-postgres-stale-pid",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026-12-30 10:50:08.012 UTC [47] FATAL:  lock file \"postmaster.pid\" already exists\n2026-12-30 10:50:08.012 UTC [47] HINT:  Is another postmaster (PID 33) running in data directory \"/srv/pg/data\"?\n"
+ },
+ {
+  "key": "pg-pid@rocky",
+  "os": "rocky",
+  "trigger": "PGB=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | tail -1); PGB=${PGB:-/usr/bin}; su postgres -s /bin/bash -c \"$PGB/postgres -D /srv/pg/data -k /tmp\"",
+  "expected": "lnx-postgres-stale-pid",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "2026-12-30 10:50:09.962 UTC [43] FATAL:  lock file \"postmaster.pid\" already exists\n2026-12-30 10:50:09.962 UTC [43] HINT:  Is another postmaster (PID 30) running in data directory \"/srv/pg/data\"?\n"
+ },
+ {
+  "key": "dev-null@ubuntu",
+  "os": "ubuntu",
+  "trigger": "su nobody -s /bin/bash -c 'ls /etc 2>/dev/null'",
+  "expected": "lnx-dev-null-broken",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "bash: line 1: /dev/null: Permission denied\n"
+ },
+ {
+  "key": "dev-null@debian",
+  "os": "debian",
+  "trigger": "su nobody -s /bin/bash -c 'ls /etc 2>/dev/null'",
+  "expected": "lnx-dev-null-broken",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "bash: line 1: /dev/null: Permission denied\n"
+ },
+ {
+  "key": "dev-null@rocky",
+  "os": "rocky",
+  "trigger": "su nobody -s /bin/bash -c 'ls /etc 2>/dev/null'",
+  "expected": "lnx-dev-null-broken",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "bash: line 1: /dev/null: Permission denied\n"
+ },
+ {
+  "key": "dnf-exclude@rocky",
+  "os": "rocky",
+  "trigger": "dnf install -y git",
+  "expected": "lnx-dnf-package-excluded",
+  "exit_code": 1,
+  "stdout": "Rocky Linux 9 - BaseOS                          3.9 kB/s | 4.3 kB     00:01    \nRocky Linux 9 - AppStream                       5.3 kB/s | 4.8 kB     00:00    \nAll matches were filtered out by exclude filtering for argument: git\n",
+  "stderr": "Error: Unable to find a match: git\n"
+ },
+ {
+  "key": "dnf-no-repos@rocky",
+  "os": "rocky",
+  "trigger": "dnf install -y zip",
+  "expected": "lnx-dnf-no-enabled-repos",
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "Error: There are no enabled repositories in \"/etc/yum.repos.d\", \"/etc/yum/repos.d\", \"/etc/distro.repos.d\".\n"
+ },
+ {
+  "key": "rpm-ca@rocky",
+  "os": "rocky",
+  "trigger": "curl -sS https://rockylinux.org",
+  "expected": "lnx-ca-bundle-broken-rhel",
+  "exit_code": 77,
+  "stdout": "",
+  "stderr": "curl: (77) error setting certificate file: /etc/pki/tls/certs/ca-bundle.crt\n"
+ },
+ {
+  "key": "unknown-git@ubuntu",
+  "os": "ubuntu",
+  "trigger": "python3 -c \"import sys; sys.stderr.write('fatal: refusing to merge unrelated histories\\n'); sys.exit(128)\"",
+  "expected": null,
+  "exit_code": 128,
+  "stdout": "",
+  "stderr": "fatal: refusing to merge unrelated histories\n"
+ },
+ {
+  "key": "unknown-git@debian",
+  "os": "debian",
+  "trigger": "python3 -c \"import sys; sys.stderr.write('fatal: refusing to merge unrelated histories\\n'); sys.exit(128)\"",
+  "expected": null,
+  "exit_code": 128,
+  "stdout": "",
+  "stderr": "fatal: refusing to merge unrelated histories\n"
+ },
+ {
+  "key": "unknown-git@rocky",
+  "os": "rocky",
+  "trigger": "python3 -c \"import sys; sys.stderr.write('fatal: refusing to merge unrelated histories\\n'); sys.exit(128)\"",
+  "expected": null,
+  "exit_code": 128,
+  "stdout": "",
+  "stderr": "fatal: refusing to merge unrelated histories\n"
+ },
+ {
+  "key": "unknown-python-module@ubuntu",
+  "os": "ubuntu",
+  "trigger": "python3 -c 'import requestz'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nModuleNotFoundError: No module named 'requestz'\n"
+ },
+ {
+  "key": "unknown-python-module@debian",
+  "os": "debian",
+  "trigger": "python3 -c 'import requestz'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nModuleNotFoundError: No module named 'requestz'\n"
+ },
+ {
+  "key": "unknown-python-module@rocky",
+  "os": "rocky",
+  "trigger": "python3 -c 'import requestz'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nModuleNotFoundError: No module named 'requestz'\n"
+ },
+ {
+  "key": "unknown-python-syntax@ubuntu",
+  "os": "ubuntu",
+  "trigger": "python3 -c 'print(1'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "  File \"<string>\", line 1\n    print(1\n         ^\nSyntaxError: '(' was never closed\n"
+ },
+ {
+  "key": "unknown-python-syntax@debian",
+  "os": "debian",
+  "trigger": "python3 -c 'print(1'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "  File \"<string>\", line 1\n    print(1\n         ^\nSyntaxError: '(' was never closed\n"
+ },
+ {
+  "key": "unknown-python-syntax@rocky",
+  "os": "rocky",
+  "trigger": "python3 -c 'print(1'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "  File \"<string>\", line 1\n    print(1\n           ^\nSyntaxError: unexpected EOF while parsing\n"
+ },
+ {
+  "key": "unknown-crash@ubuntu",
+  "os": "ubuntu",
+  "trigger": "bash -c 'kill -ABRT $$'",
+  "expected": null,
+  "exit_code": 134,
+  "stdout": "",
+  "stderr": ""
+ },
+ {
+  "key": "unknown-crash@debian",
+  "os": "debian",
+  "trigger": "bash -c 'kill -ABRT $$'",
+  "expected": null,
+  "exit_code": 134,
+  "stdout": "",
+  "stderr": ""
+ },
+ {
+  "key": "unknown-crash@rocky",
+  "os": "rocky",
+  "trigger": "bash -c 'kill -ABRT $$'",
+  "expected": null,
+  "exit_code": 134,
+  "stdout": "",
+  "stderr": ""
+ },
+ {
+  "key": "unknown-div@ubuntu",
+  "os": "ubuntu",
+  "trigger": "python3 -c '1/0'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nZeroDivisionError: division by zero\n"
+ },
+ {
+  "key": "unknown-div@debian",
+  "os": "debian",
+  "trigger": "python3 -c '1/0'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nZeroDivisionError: division by zero\n"
+ },
+ {
+  "key": "unknown-div@rocky",
+  "os": "rocky",
+  "trigger": "python3 -c '1/0'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nZeroDivisionError: division by zero\n"
+ },
+ {
+  "key": "damaged-archive@ubuntu",
+  "os": "ubuntu",
+  "trigger": "tar xzf /tmp/a.tgz -C /tmp",
+  "expected": "inst-download-failed",
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "\ngzip: stdin: not in gzip format\ntar: Child returned status 1\ntar: Error is not recoverable: exiting now\n"
+ },
+ {
+  "key": "damaged-archive@debian",
+  "os": "debian",
+  "trigger": "tar xzf /tmp/a.tgz -C /tmp",
+  "expected": "inst-download-failed",
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "\ngzip: stdin: not in gzip format\ntar: Child returned status 1\ntar: Error is not recoverable: exiting now\n"
+ },
+ {
+  "key": "damaged-archive@rocky",
+  "os": "rocky",
+  "trigger": "tar xzf /tmp/a.tgz -C /tmp",
+  "expected": "inst-download-failed",
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "\ngzip: stdin: not in gzip format\ntar: Child returned status 1\ntar: Error is not recoverable: exiting now\n"
+ },
+ {
+  "key": "unknown-jq@ubuntu",
+  "os": "ubuntu",
+  "trigger": "echo '{a:1}' | jq .",
+  "expected": null,
+  "exit_code": 5,
+  "stdout": "",
+  "stderr": "jq: parse error: Invalid numeric literal at line 1, column 3\n"
+ },
+ {
+  "key": "unknown-jq@debian",
+  "os": "debian",
+  "trigger": "echo '{a:1}' | jq .",
+  "expected": null,
+  "exit_code": 4,
+  "stdout": "",
+  "stderr": "parse error: Invalid numeric literal at line 1, column 3\n"
+ },
+ {
+  "key": "unknown-jq@rocky",
+  "os": "rocky",
+  "trigger": "echo '{a:1}' | jq .",
+  "expected": null,
+  "exit_code": 4,
+  "stdout": "",
+  "stderr": "parse error: Invalid numeric literal at line 1, column 3\n"
+ },
+ {
+  "key": "unknown-readonly@ubuntu",
+  "os": "ubuntu",
+  "trigger": "touch /proc/sys/labfile",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "touch: cannot touch '/proc/sys/labfile': No such file or directory\n"
+ },
+ {
+  "key": "unknown-readonly@debian",
+  "os": "debian",
+  "trigger": "touch /proc/sys/labfile",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "touch: cannot touch '/proc/sys/labfile': No such file or directory\n"
+ },
+ {
+  "key": "unknown-readonly@rocky",
+  "os": "rocky",
+  "trigger": "touch /proc/sys/labfile",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "touch: cannot touch '/proc/sys/labfile': No such file or directory\n"
+ },
+ {
+  "key": "unknown-useradd-exists@ubuntu",
+  "os": "ubuntu",
+  "trigger": "useradd root",
+  "expected": null,
+  "exit_code": 9,
+  "stdout": "",
+  "stderr": "useradd: user 'root' already exists\n"
+ },
+ {
+  "key": "unknown-useradd-exists@debian",
+  "os": "debian",
+  "trigger": "useradd root",
+  "expected": null,
+  "exit_code": 9,
+  "stdout": "",
+  "stderr": "useradd: user 'root' already exists\n"
+ },
+ {
+  "key": "unknown-useradd-exists@rocky",
+  "os": "rocky",
+  "trigger": "useradd root",
+  "expected": null,
+  "exit_code": 9,
+  "stdout": "",
+  "stderr": "useradd: user 'root' already exists\n"
+ },
+ {
+  "key": "unknown-kill@ubuntu",
+  "os": "ubuntu",
+  "trigger": "bash -c 'kill 999999'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "bash: line 1: kill: (999999) - No such process\n"
+ },
+ {
+  "key": "unknown-kill@debian",
+  "os": "debian",
+  "trigger": "bash -c 'kill 999999'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "bash: line 1: kill: (999999) - No such process\n"
+ },
+ {
+  "key": "unknown-kill@rocky",
+  "os": "rocky",
+  "trigger": "bash -c 'kill 999999'",
+  "expected": null,
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "bash: line 1: kill: (999999) - No such process\n"
+ }
+]

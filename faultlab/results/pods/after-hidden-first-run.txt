@@ -1,0 +1,12 @@
+all 8 outputs              inventory-api  232 failures | exact 221 (95%) | right direction   0 | no answer   0 | wrong  11
+     bug-crash {('exact', 'pod-app-crash'): 5, ('wrong', 'container-runtime-not-running'): 1}
+     dep-database {('wrong', 'coredns-upstream-failing'): 10}
+     [('inv-bug-crash-from-2.3.1-20261203T115609Z-f5ab', 'container-runtime-not-running'), ('inv-dep-redis-down+nBBBB-20261203T051524Z-d2d1', 'coredns-upstream-failing'), ('inv-dep-redis-down-20261202T133154Z-55d4', 'coredns-upstream-failing'), ('inv-dep-redis-down-20261202T185209Z-5631', 'coredns-upstream-failing'), ('inv-dep-redis-down-20261202T185739Z-4011', 'coredns-upstream-failing'), ('inv-dep-redis-down-20261202T214239Z-7827', 'coredns-upstream-failing')]
+only pod, logs, endpoints  inventory-api  232 failures | exact 137 (59%) | right direction  84 | no answer   0 | wrong  11
+     bug-crash {('exact', 'pod-app-crash'): 5, ('wrong', 'container-runtime-not-running'): 1}
+     bug-memory-leak {('near', 'pod-out-of-memory'): 6}
+     dep-database {('wrong', 'coredns-upstream-failing'): 10}
+     image-missing-tag {('near', 'pod-image-not-found'): 25}
+     image-wrong-name {('near', 'pod-image-not-found'): 27}
+     mem-lowered-limit {('near', 'pod-out-of-memory'): 26}
+     [('inv-bug-crash-from-2.3.1-20261203T115609Z-f5ab', 'container-runtime-not-running'), ('inv-bug-leak300-from-2.3.0-20261202T160739Z-0966', 'pod-out-of-memory'), ('inv-bug-leak300-from-2.3.0-20261202T160909Z-cb25', 'pod-out-of-memory'), ('inv-bug-leak300-from-2.3.1-20261202T144555Z-ac6a', 'pod-out-of-memory'), ('inv-bug-leak300-from-2.3.1-20261203T002309Z-5f9e', 'pod-out-of-memory'), ('inv-bug-leak300-from-2.3.1-20261203T135224Z-41bd', 'pod-out-of-memory')]

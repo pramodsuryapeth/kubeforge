@@ -1,4 +1,19 @@
 import crypto from 'crypto';
+/**
+ * Read-only details of the FIRST pod that is not healthy, for the AI's pod
+ * reader (ai-service/app/pods.py): one pod at a time, so signs of different
+ * pods are never mixed. $n = namespace, $p = pod.
+ */
+const FIRST_UNHEALTHY_POD = `kubectl get pods -A --no-headers 2>/dev/null | awk '{split($3,r,"/"); if ($4!="Completed" && (r[1]!=r[2] || $4!="Running")) {print $1,$2; exit}}' | while read -r n p; do `;
+/** Application logs may print credentials: masked on the host, before the text is sent or stored anywhere. */
+const MASK_SECRETS = `sed -E -e 's/(bearer|basic) +[A-Za-z0-9._~+\\/=-]{8,}/\\1 ****/Ig' -e 's/((password|passwd|pwd|secret|token|api[_-]?key|credential)[A-Za-z_]*[^A-Za-z0-9]{1,4})[^[:space:],;"&]+/\\1****/Ig' -e 's#://[^/@[:space:]]+@#://****@#g'`;
+export const UNHEALTHY_POD_EVIDENCE = [
+  `${FIRST_UNHEALTHY_POD}kubectl describe pod -n "$n" "$p" 2>&1 | grep -E '^(Name|Namespace|Status):|(State|Reason|Message|Exit Code|Ready|Restart Count|Image|Limits|memory):|Warning |Killing ' | tail -60; done || true`,
+  `${FIRST_UNHEALTHY_POD}(kubectl logs -n "$n" "$p" --previous --all-containers --tail=30 2>/dev/null || kubectl logs -n "$n" "$p" --all-containers --tail=30 2>&1) | ${MASK_SECRETS}; done || true`,
+  `${FIRST_UNHEALTHY_POD}kubectl get endpoints -n "$n" 2>&1 | head -40; done || true`,
+  `${FIRST_UNHEALTHY_POD}kubectl get rs -n "$n" -o custom-columns='REVISION:.metadata.annotations.deployment\\.kubernetes\\.io/revision,OWNER:.metadata.ownerReferences[0].name,IMAGE:.spec.template.spec.containers[0].image,MEMORY:.spec.template.spec.containers[0].resources.limits.memory' 2>&1 | head -40; done || true`,
+];
+
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
 const DEFAULT_LINUX_EVIDENCE = ['uname -a', 'date -u', 'id', 'df -h', 'uptime'];
@@ -153,7 +168,7 @@ const PLAYBOOKS = [
   {
     key: 'cluster-pod-not-healthy', label: 'Pods are unhealthy after provisioning',
     patterns: [/\d+ pod\(s\) not healthy/i, /pods? (are|is) not healthy/i],
-    evidence: ['kubectl get pods -A -o wide 2>&1 | head -60 || true', 'kubectl get events -A --sort-by=.lastTimestamp 2>&1 | tail -40 || true'],
+    evidence: ['kubectl get pods -A -o wide 2>&1 | head -60 || true', ...UNHEALTHY_POD_EVIDENCE, 'kubectl get events -A --sort-by=.lastTimestamp 2>&1 | tail -40 || true'],
   },
   {
     key: 'cluster-service-networking-failed', label: 'Service networking check failed',
@@ -438,8 +453,10 @@ const PLAYBOOKS = [
   },
   {
     key: 'inst-insufficient-disk', label: 'Not enough free disk space',
-    patterns: [/insufficient (free )?(space|storage)/i, /no space left on device/i, /headroom/i],
+    // Not the bare word "headroom": scripts print it in every healthy storage check.
+    patterns: [/insufficient (free )?(space|storage)/i, /no space left on device/i, /headroom is required/i],
     evidence: ['df -h', 'du -sh /var/cache/apt /var/log 2>/dev/null || true'],
+    windowsEvidence: ["Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize | Out-String"],
   },
   {
     key: 'inst-port-in-use', label: 'Configured port is already in use',
@@ -463,8 +480,9 @@ const PLAYBOOKS = [
     // manually-run vendor script is still interpreted correctly. Do not match a
     // bare "already exists": that phrase appears in many benign reuse lines
     // ("service account already exists", "WildFly ... already exists; reusing it")
-    // and would hide the actual failure.
-    patterns: [/KF_ALREADY_INSTALLED/i, /\balready (installed|present)\b/i],
+    // and would hide the actual failure. "already present on machine" is the
+    // kubelet's normal line for a cached container image.
+    patterns: [/KF_ALREADY_INSTALLED/i, /\balready (installed|present)\b(?! on machine)/i],
     evidence: ['command -v nginx || true', 'systemctl is-active nginx 2>/dev/null || true'],
     windowsEvidence: ['Get-Command nginx.exe -ErrorAction SilentlyContinue | Select-Object Source | Format-Table -AutoSize | Out-String', "Get-Service -Name 'nginx*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String"],
   },
@@ -477,11 +495,13 @@ const PLAYBOOKS = [
     key: 'inst-pg-datadir-not-empty', label: 'PostgreSQL data directory is not empty',
     patterns: [/initdb: error/i, /data directory (exists|is not empty)/i, /postmaster\.pid/i],
     evidence: ['ls -la /var/lib/postgresql 2>/dev/null || true'],
+    windowsEvidence: ["Get-Service -Name 'postgresql*' -ErrorAction SilentlyContinue | Select-Object Name,Status | Format-Table -AutoSize | Out-String"],
   },
   {
     key: 'inst-download-failed', label: 'Software download failed',
     patterns: [/download failed/i, /downloaded archive is empty/i, /checksum mismatch/i, /connection timed out/i, /extraction failed/i, /unexpected end of file/i],
     evidence: ['date -u', 'df -h', 'getent hosts archive.apache.org || true'],
+    windowsEvidence: ['Get-Date -Format o', "Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize | Out-String"],
   },
   {
     // Another MSI / Windows Update servicing operation holds the global
@@ -622,6 +642,14 @@ interface FailureInput {
   [key: string]: unknown;
 }
 
+/** A Windows host never gets Linux commands: without Windows evidence of its own, a playbook falls back to the defaults. */
+function evidenceFor(playbook: any, os: string): string[] {
+  if (os !== 'windows') return (playbook && playbook.evidence) || DEFAULT_LINUX_EVIDENCE;
+  if (playbook && playbook.windowsEvidence) return playbook.windowsEvidence;
+  const isWindowsPlaybook = playbook && (playbook.os === 'windows' || /^(win|kerberos-dc)-/.test(playbook.key));
+  return (isWindowsPlaybook && playbook.evidence) || DEFAULT_WINDOWS_EVIDENCE;
+}
+
 function investigate(failure: FailureInput = {}) {
   const input = failure || {};
   // Callers use both names: diff/preflight issues carry `key`, provisioning and
@@ -641,11 +669,7 @@ function investigate(failure: FailureInput = {}) {
   const playbook = candidates.find((p) => p.patterns.some((pattern) => pattern.test(haystack)));
   const key = input.trustedKey ? canonicalKey : ((playbook && playbook.key) || canonicalKey || null);
   const os = input.os === 'windows' ? 'windows' : 'linux';
-  const defaults = os === 'windows' ? DEFAULT_WINDOWS_EVIDENCE : DEFAULT_LINUX_EVIDENCE;
-  const playbookEvidence = playbook
-    ? ((os === 'windows' && playbook.windowsEvidence) ? playbook.windowsEvidence : playbook.evidence)
-    : null;
-  const evidenceCommands = fillPlaceholders(playbookEvidence || defaults, input).filter(Boolean);
+  const evidenceCommands = fillPlaceholders(evidenceFor(playbook, os), input).filter(Boolean);
   const fingerprint = signatures.length
     ? crypto.createHash('sha1').update(`${key || 'unknown'}:${signatures.slice(0, 3).join('|')}`).digest('hex').slice(0, 16)
     : null;

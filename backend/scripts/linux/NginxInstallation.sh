@@ -23,6 +23,28 @@ cleanup(){
   fi
 }
 trap cleanup EXIT
+# Writes stdin to $1 only when the content differs. Returns 0 when it wrote, 1 when unchanged.
+# Re-runs must not rewrite identical files: an unchanged file means no restart.
+# Content comparison uses sha256sum (coreutils): cmp (diffutils) is missing on
+# minimal RHEL-family images, which made every file look changed.
+same_file(){ [[ -f "$1" && -f "$2" ]] && [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; }
+put_file(){ local p="$1" m="${2:-0644}" t; t="$(mktemp)"; cat > "$t"; if same_file "$t" "$p"; then rm -f "$t"; return 1; fi; install -D -m "$m" "$t" "$p"; rm -f "$t"; return 0; }
+# True when the running service started before one of these files was written: an earlier run stopped between
+# writing and restarting. Without this, a retry would see identical files and never apply them.
+stale_service(){
+  local svc="$1" started f; shift
+  if [[ "$(systemctl show -p NeedDaemonReload "$svc" 2>/dev/null)" == *=yes ]]; then systemctl daemon-reload; return 0; fi
+  started="$(systemctl show -p ActiveEnterTimestamp "$svc" 2>/dev/null | cut -d= -f2-)"; [[ -n "$started" ]] || return 1
+  started="$(date -d "$started" +%s 2>/dev/null)" || return 1
+  for f in "$@"; do if [[ -e "$f" ]] && (( $(stat -c %Y "$f") > started )); then return 0; fi; done
+  return 1
+}
+# chmod only when the mode differs (chmod updates ctime even when it is a no-op).
+ensure_mode(){ local m="$1" p; shift; for p in "$@"; do [[ "$(stat -c %a "$p")" == "${m#0}" ]] || chmod "$m" "$p"; done; }
+# Current mode of a file, or the default for a new one, so a rewrite keeps it.
+mode_of(){ stat -c %a "$1" 2>/dev/null || echo "$2"; }
+# True when every file of website source $1 is already identical under $2.
+site_in_sync(){ local f; while IFS= read -r -d '' f; do same_file "$1/$f" "$2/$f" || return 1; done < <(cd "$1" && find . -type f -print0); }
 [[ $EUID -eq 0 ]] || fail "Run with sudo: sudo $0 [config.json] [website-folder]"
 [[ -f "$CONFIG" ]] || fail "Config file not found: $CONFIG"
 [[ -r /etc/os-release ]] || fail "Cannot identify Linux distribution."
@@ -32,7 +54,9 @@ PKG=""
 for p in apt-get dnf yum zypper pacman; do command -v "$p" >/dev/null && { PKG="$p"; break; }; done
 [[ -n "$PKG" ]] || fail "Unsupported package manager. Supported: apt, dnf, yum, zypper, pacman."
 # jq is the only JSON helper; install it from the OS repository if absent.
+JQ_PRESENT=yes
 if ! command -v jq >/dev/null; then
+  JQ_PRESENT=no
   case "$PKG" in
     apt-get) apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y jq ;;
     dnf) dnf install -y jq ;;
@@ -43,12 +67,13 @@ if ! command -v jq >/dev/null; then
 fi
 command -v jq >/dev/null || fail "jq is required to read JSON configuration."
 jq -e '.instances | type=="array" and length>0' "$CONFIG" >/dev/null || fail "Config must contain a non-empty instances array."
-mkdir -p "$LOG_DIR" "$STATE_DIR"; chmod 750 "$LOG_DIR" "$STATE_DIR"
+mkdir -p "$LOG_DIR" "$STATE_DIR"; ensure_mode 750 "$LOG_DIR" "$STATE_DIR"
 LOG="$LOG_DIR/nginx-$STAMP.log"; AUDIT="$LOG_DIR/nginx-$STAMP.jsonl"; STATUS="$STATE_DIR/status.json"
 touch "$LOG" "$AUDIT"; chmod 640 "$LOG" "$AUDIT"
 status running "Prechecks started."; audit run_started "config=$CONFIG"
 log "OS: ${PRETTY_NAME:-$ID}; package manager: $PKG"
 audit platform_detected "${PRETTY_NAME:-$ID};$PKG"
+[[ "$JQ_PRESENT" == yes ]] && audit jq_install_skipped "jq already installed"
 
 # Validate configuration before installing or changing services.
 jq -e '
@@ -99,6 +124,12 @@ owned_by_kubeforge() {
 # and make instance startup fail. Only touched when KubeForge installed NGINX.
 quiet_distro_service() {
   if systemctl list-unit-files nginx.service >/dev/null 2>&1 && systemctl cat nginx.service >/dev/null 2>&1; then
+    # Already stopped and disabled by an earlier run: nothing to change.
+    if ! systemctl is-enabled --quiet nginx.service 2>/dev/null && ! systemctl is-active --quiet nginx.service 2>/dev/null; then
+      log "Distro default nginx.service already stopped and disabled; already done; skipping."
+      audit distro_service_disable_skipped "nginx.service already stopped and disabled"
+      return 0
+    fi
     systemctl disable --now nginx.service >/dev/null 2>&1 || true
     log "Stopped and disabled the distro default nginx.service (KubeForge runs nginx-<instance>.service units)."
     audit distro_service_disabled nginx.service
@@ -110,7 +141,8 @@ NGINX="$(command -v nginx || true)"
 if [[ -n "$NGINX" ]] && owned_by_kubeforge; then
   log "NGINX at $NGINX was installed by an earlier KubeForge run; reusing it."
   audit nginx_reused "$NGINX"
-  touch "$OWNED_MARKER"
+  audit nginx_install_skipped "already installed by KubeForge"
+  [[ -f "$OWNED_MARKER" ]] || touch "$OWNED_MARKER"
   quiet_distro_service
 elif [[ -z "$NGINX" ]]; then
   log "Installing NGINX from the operating-system repository."
@@ -165,7 +197,10 @@ for ((i=0;i<COUNT;i++)); do
   SERVICE="nginx-$NAME.service"; PREFIX="/var/lib/nginx-instances/$NAME"
   CONF_DIR="/etc/nginx-instances/$NAME"; CONF="$CONF_DIR/nginx.conf"
   LOG_PATH="/var/log/nginx-instances/$NAME"; UNIT="/etc/systemd/system/$SERVICE"
-  mkdir -p "$ROOT" "$PREFIX" "$CONF_DIR" "$LOG_PATH"; chmod 755 "$ROOT"; chmod 750 "$PREFIX" "$CONF_DIR" "$LOG_PATH"
+  mkdir -p "$ROOT" "$PREFIX" "$CONF_DIR" "$LOG_PATH"; ensure_mode 755 "$ROOT"; ensure_mode 750 "$PREFIX" "$CONF_DIR" "$LOG_PATH"
+  # Any change to this instance's config or unit sets changed=1, which is the
+  # only thing that restarts an already-running instance.
+  changed=0; unit_changed=0
   # Do not take over an occupied port unless this exact managed unit already owns it.
   if command -v ss >/dev/null && ss -H -ltn "sport = :$PORT" 2>/dev/null | grep . >/dev/null; then
     systemctl cat "$SERVICE" >/dev/null 2>&1 || fail "Port $PORT is already in use by another process."
@@ -173,11 +208,17 @@ for ((i=0;i<COUNT;i++)); do
   if [[ -f "$ROOT/index.html" && "$OVERWRITE" != true ]]; then
     log "Website already exists at $ROOT; preserving existing files."
     audit website_deploy_skipped "instance=$NAME;root=$ROOT"
+  elif [[ "$OVERWRITE" == true ]] && site_in_sync "$SITE_SOURCE" "$ROOT"; then
+    log "Website at $ROOT already matches $SITE_SOURCE; already done; skipping."
+    audit website_deploy_skipped "instance=$NAME;root=$ROOT;identical"
   else
     if [[ "$OVERWRITE" != true ]] && find "$ROOT" -mindepth 1 -maxdepth 1 -print -quit | grep . >/dev/null; then
       fail "Web root $ROOT is non-empty but has no index.html. Set overwrite_website=true only after backing up/reviewing its contents."
     fi
     cp -a "$SITE_SOURCE/." "$ROOT/"
+    # cp -a also copies the source folder's mode onto the web root; restore it
+    # now so the next run does not have to chmod it back.
+    ensure_mode 755 "$ROOT"
     log "Deployed website to $ROOT"; audit website_deployed "instance=$NAME;root=$ROOT"
   fi
   if [[ "$ENABLE_LINK" == true ]]; then
@@ -186,12 +227,14 @@ for ((i=0;i<COUNT;i++)); do
     mkdir -p "$(dirname "$DEST_LINK")"
     if [[ -L "$DEST_LINK" ]]; then
       [[ "$(readlink -f "$DEST_LINK")" == "$(readlink -f "$SOURCE_LINK")" ]] || fail "Symlink destination points elsewhere: $DEST_LINK"
-      log "Correct symlink exists; skipping $DEST_LINK."
+      log "Correct symlink exists; skipping $DEST_LINK."; audit symlink_skipped "$DEST_LINK already correct"
     elif [[ -e "$DEST_LINK" ]]; then fail "Symlink destination exists and is not a symlink: $DEST_LINK"
     else ln -s "$SOURCE_LINK" "$DEST_LINK"; audit symlink_created "$DEST_LINK -> $SOURCE_LINK"; fi
   fi
-  if [[ ! -f "$CONF" ]]; then
-    cat > "$CONF" <<EOF
+  # Rendered every run and written only when it differs, so a changed port or
+  # web root on a re-run is applied and an unchanged config is left alone.
+  conf_existed=no; [[ -f "$CONF" ]] && conf_existed=yes
+  if put_file "$CONF" "$(mode_of "$CONF" 644)" <<EOF
 user $WORKER;
 worker_processes auto;
 pid $PREFIX/nginx.pid;
@@ -212,11 +255,13 @@ http {
   }
 }
 EOF
-    audit nginx_config_created "instance=$NAME;port=$PORT;root=$ROOT"
-  else log "Existing config $CONF preserved."; audit nginx_config_preserved "$CONF"; fi
+  then
+    changed=1
+    if [[ "$conf_existed" == yes ]]; then log "Config $CONF updated."; audit nginx_config_updated "instance=$NAME;port=$PORT;root=$ROOT"
+    else audit nginx_config_created "instance=$NAME;port=$PORT;root=$ROOT"; fi
+  else log "Existing config $CONF already up to date; already done; skipping."; audit nginx_config_skipped "$CONF unchanged"; fi
   "$NGINX" -t -c "$CONF" -p "$PREFIX/"
-  if [[ ! -f "$UNIT" ]]; then
-    cat > "$UNIT" <<EOF
+  if put_file "$UNIT" "$(mode_of "$UNIT" 644)" <<EOF
 [Unit]
 Description=NGINX website instance $NAME
 After=network.target
@@ -232,17 +277,24 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
-    audit systemd_unit_created "$SERVICE"
-  else log "Existing unit $SERVICE preserved."; audit systemd_unit_preserved "$SERVICE"; fi
-  systemctl daemon-reload
-  systemctl enable --now "$SERVICE"
+  then changed=1; unit_changed=1; audit systemd_unit_created "$SERVICE"
+  else log "Existing unit $SERVICE already up to date; already done; skipping."; audit systemd_unit_skipped "$SERVICE unchanged"; fi
+  if (( unit_changed )); then systemctl daemon-reload; else audit daemon_reload_skipped "$SERVICE unit unchanged"; fi
+  if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then audit service_enable_skipped "$SERVICE already enabled"
+  else systemctl enable "$SERVICE"; fi
+  if (( ! changed )) && stale_service "$SERVICE" "$CONF" "$UNIT"; then changed=1; fi
+  if ! systemctl is-active --quiet "$SERVICE"; then systemctl start "$SERVICE"
+  elif (( changed )); then log "Restarting $SERVICE to apply the changed configuration."; systemctl restart "$SERVICE"
+  else log "$SERVICE already active with current configuration; already done; skipping restart."; audit service_restart_skipped "$SERVICE configuration unchanged"; fi
   systemctl is-active --quiet "$SERVICE" || fail "NGINX service did not become active: $SERVICE"
   # Firewall is opt-in and only modified if an already-active supported firewall exists.
   if [[ "$REMOTE" == true ]]; then
     if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-      firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1 || { firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; }
+      if firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1; then log "Firewall already allows $PORT/tcp; already done; skipping."; audit firewall_skipped "firewalld:$PORT/tcp already allowed"
+      else firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; fi
     elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep 'Status: active' >/dev/null; then
-      ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null || { ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; }
+      if ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null; then log "Firewall already allows $PORT/tcp; already done; skipping."; audit firewall_skipped "ufw:$PORT/tcp already allowed"
+      else ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; fi
     else log "No supported active firewall detected; leaving firewall unchanged."; audit firewall_skipped "inactive or unsupported"; fi
   else audit firewall_skipped "remote_access=false"; fi
   # Local HTTP smoke test; do not mistake an unavailable curl binary for a failed install.

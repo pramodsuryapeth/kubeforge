@@ -112,7 +112,7 @@ function plan(id: string, values: any = {}, os = 'linux'): PreflightPlan {
       case 'mysql': add(f.value, f.key, f.label, 'mysqld?\\.service'); break;
       case 'harbor':
         if (f.key === 'https_port' && !(v.https === true || v.https === 'true')) break;
-        add(f.value, f.key, f.label, '');
+        add(f.value, f.key, f.label, 'kubeforge-harbor');
         break;
       default: add(f.value, f.key, f.label, '');
     }

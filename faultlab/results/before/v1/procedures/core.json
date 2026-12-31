@@ -1,0 +1,353 @@
+{
+  "version": 1,
+  "description": "Investigate -> targeted fix -> verify procedures, overlaid on existing entries by id.",
+  "procedures": [
+    {
+      "id": "swap-enabled",
+      "investigate": [
+        {
+          "id": "active_swap",
+          "description": "active swap devices/files",
+          "parse": "lines",
+          "command": "swapon --noheadings --show=NAME 2>/dev/null || true",
+          "value_pattern": "/[A-Za-z0-9._/-]{1,200}",
+          "require_group": "swap"
+        },
+        {
+          "id": "fstab_swap",
+          "description": "active swap lines in /etc/fstab",
+          "parse": "file_line",
+          "command": "grep -HnE '^[[:space:]]*[^#[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+swap[[:space:]]' /etc/fstab 2>/dev/null || true",
+          "require_group": "swap"
+        },
+        {
+          "id": "swap_units",
+          "description": "generated swap units (e.g. zram)",
+          "parse": "lines",
+          "command": "systemctl list-units --type=swap --state=active --no-legend --plain 2>/dev/null | awk '{print $1}' | grep -E '^dev-zram[0-9]+\\.swap$' || true",
+          "value_pattern": "dev-zram[0-9]+\\.swap"
+        }
+      ],
+      "target_paths": [
+        "^/etc/fstab$"
+      ],
+      "remediation": [
+        {
+          "action": "swapoff_device",
+          "for_each": "active_swap",
+          "description": "Turn off exactly the swap that is active",
+          "command": "swapoff {{value}}",
+          "rollback": "swapon {{value}}"
+        },
+        {
+          "action": "mask_swap_unit",
+          "for_each": "swap_units",
+          "description": "Stop the zram swap unit from coming back",
+          "command": "systemctl mask --now {{value}}",
+          "rollback": "systemctl unmask {{value}}"
+        },
+        {
+          "action": "backup_fstab",
+          "for_each_file": "fstab_swap",
+          "description": "Back up /etc/fstab",
+          "command": "mkdir -p /var/backups/kubeforge/fstab && cp -a {{file}} /var/backups/kubeforge/fstab/{{basename}}.{{stamp}}",
+          "rollback": "cp -a /var/backups/kubeforge/fstab/{{basename}}.{{stamp}} {{file}}"
+        },
+        {
+          "action": "disable_fstab_swap",
+          "for_each": "fstab_swap",
+          "description": "Comment out exactly the swap line that was found (spaces or tabs)",
+          "command": "sed -i '{{line}}s|^|# disabled by KubeForge (kubernetes needs swap off): |' {{file}}",
+          "rollback": "sed -i '{{line}}s|^# disabled by KubeForge (kubernetes needs swap off): ||' {{file}}"
+        }
+      ],
+      "verify": [
+        {
+          "description": "no swap is active",
+          "command": "swapon --noheadings --show",
+          "expect": "no_output"
+        },
+        {
+          "description": "no active swap line remains in /etc/fstab",
+          "command": "grep -HnE '^[[:space:]]*[^#[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+swap[[:space:]]' /etc/fstab 2>/dev/null",
+          "expect": "no_output"
+        }
+      ]
+    },
+    {
+      "id": "sysctl-ip-forward",
+      "investigate": [
+        {
+          "id": "runtime",
+          "description": "net.ipv4.ip_forward is off right now",
+          "command": "sysctl -n net.ipv4.ip_forward 2>/dev/null || echo missing",
+          "parse": "lines",
+          "value_pattern": "0|missing",
+          "require": true
+        },
+        {
+          "id": "overrides",
+          "description": "files that force net.ipv4.ip_forward=0",
+          "command": "grep -HnE '^[[:space:]]*net\\.ipv4\\.ip_forward[[:space:]]*=[[:space:]]*0' /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null || true",
+          "parse": "file_line"
+        }
+      ],
+      "target_paths": [
+        "^/etc/sysctl\\.conf$",
+        "^/etc/sysctl\\.d/[A-Za-z0-9._-]+\\.conf$"
+      ],
+      "remediation": [
+        {
+          "action": "backup_sysctl_file",
+          "for_each_file": "overrides",
+          "description": "Back up the sysctl file that forces the value to 0",
+          "command": "mkdir -p /var/backups/kubeforge/sysctl && cp -a {{file}} /var/backups/kubeforge/sysctl/{{basename}}.{{stamp}}",
+          "rollback": "cp -a /var/backups/kubeforge/sysctl/{{basename}}.{{stamp}} {{file}}"
+        },
+        {
+          "action": "disable_override",
+          "for_each": "overrides",
+          "description": "Comment out exactly the line that sets net.ipv4.ip_forward=0 (it would win again at the next boot)",
+          "command": "sed -i '{{line}}s|^|# disabled by KubeForge (kubernetes needs this on): |' {{file}}",
+          "rollback": "sed -i '{{line}}s|^# disabled by KubeForge (kubernetes needs this on): ||' {{file}}"
+        },
+        {
+          "action": "persist_sysctl",
+          "description": "Persist net.ipv4.ip_forward=1",
+          "command": "mkdir -p /etc/sysctl.d && printf 'net.ipv4.ip_forward = 1\\n' > /etc/sysctl.d/99-zz-kubeforge-ip-forward.conf",
+          "rollback": "rm -f /etc/sysctl.d/99-zz-kubeforge-ip-forward.conf"
+        },
+        {
+          "action": "apply_sysctl",
+          "description": "Apply net.ipv4.ip_forward=1 now",
+          "command": "sysctl -w net.ipv4.ip_forward=1",
+          "rollback": null
+        }
+      ],
+      "verify": [
+        {
+          "description": "net.ipv4.ip_forward is 1 now",
+          "command": "sysctl -n net.ipv4.ip_forward",
+          "expect": "output_contains:1"
+        },
+        {
+          "description": "no /etc sysctl file forces net.ipv4.ip_forward=0 at boot",
+          "command": "grep -HnE '^[[:space:]]*net\\.ipv4\\.ip_forward[[:space:]]*=[[:space:]]*0' /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null",
+          "expect": "no_output"
+        }
+      ]
+    },
+    {
+      "id": "sysctl-bridge-nf-call-iptables",
+      "investigate": [
+        {
+          "id": "runtime",
+          "description": "net.bridge.bridge-nf-call-iptables is off right now",
+          "command": "sysctl -n net.bridge.bridge-nf-call-iptables 2>/dev/null || echo missing",
+          "parse": "lines",
+          "value_pattern": "0|missing",
+          "require": true
+        },
+        {
+          "id": "overrides",
+          "description": "files that force net.bridge.bridge-nf-call-iptables=0",
+          "command": "grep -HnE '^[[:space:]]*net\\.bridge\\.bridge-nf-call-iptables[[:space:]]*=[[:space:]]*0' /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null || true",
+          "parse": "file_line"
+        }
+      ],
+      "target_paths": [
+        "^/etc/sysctl\\.conf$",
+        "^/etc/sysctl\\.d/[A-Za-z0-9._-]+\\.conf$"
+      ],
+      "remediation": [
+        {
+          "action": "load_module",
+          "description": "Load the br_netfilter kernel module now",
+          "command": "modprobe br_netfilter",
+          "rollback": null
+        },
+        {
+          "action": "persist_module",
+          "description": "Load br_netfilter on every boot",
+          "command": "mkdir -p /etc/modules-load.d && printf 'br_netfilter\\n' > /etc/modules-load.d/kubeforge-br_netfilter.conf",
+          "rollback": "rm -f /etc/modules-load.d/kubeforge-br_netfilter.conf"
+        },
+        {
+          "action": "backup_sysctl_file",
+          "for_each_file": "overrides",
+          "description": "Back up the sysctl file that forces the value to 0",
+          "command": "mkdir -p /var/backups/kubeforge/sysctl && cp -a {{file}} /var/backups/kubeforge/sysctl/{{basename}}.{{stamp}}",
+          "rollback": "cp -a /var/backups/kubeforge/sysctl/{{basename}}.{{stamp}} {{file}}"
+        },
+        {
+          "action": "disable_override",
+          "for_each": "overrides",
+          "description": "Comment out exactly the line that sets net.bridge.bridge-nf-call-iptables=0 (it would win again at the next boot)",
+          "command": "sed -i '{{line}}s|^|# disabled by KubeForge (kubernetes needs this on): |' {{file}}",
+          "rollback": "sed -i '{{line}}s|^# disabled by KubeForge (kubernetes needs this on): ||' {{file}}"
+        },
+        {
+          "action": "persist_sysctl",
+          "description": "Persist net.bridge.bridge-nf-call-iptables=1",
+          "command": "mkdir -p /etc/sysctl.d && printf 'net.bridge.bridge-nf-call-iptables = 1\\n' > /etc/sysctl.d/99-zz-kubeforge-bridge.conf",
+          "rollback": "rm -f /etc/sysctl.d/99-zz-kubeforge-bridge.conf"
+        },
+        {
+          "action": "apply_sysctl",
+          "description": "Apply net.bridge.bridge-nf-call-iptables=1 now",
+          "command": "sysctl -w net.bridge.bridge-nf-call-iptables=1",
+          "rollback": null
+        }
+      ],
+      "verify": [
+        {
+          "description": "net.bridge.bridge-nf-call-iptables is 1 now",
+          "command": "sysctl -n net.bridge.bridge-nf-call-iptables",
+          "expect": "output_contains:1"
+        },
+        {
+          "description": "no /etc sysctl file forces net.bridge.bridge-nf-call-iptables=0 at boot",
+          "command": "grep -HnE '^[[:space:]]*net\\.bridge\\.bridge-nf-call-iptables[[:space:]]*=[[:space:]]*0' /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null",
+          "expect": "no_output"
+        }
+      ]
+    },
+    {
+      "id": "time-sync-drift",
+      "investigate": [
+        {
+          "id": "unsynced",
+          "description": "the clock is not NTP-synchronized",
+          "parse": "lines",
+          "command": "timedatectl show -p NTPSynchronized --value 2>/dev/null || true",
+          "value_pattern": "no",
+          "require": true
+        },
+        {
+          "id": "time_service",
+          "description": "the time service installed on this VM",
+          "parse": "lines",
+          "command": "for u in chrony chronyd systemd-timesyncd ntp ntpsec ntpd; do systemctl list-unit-files \"$u.service\" --no-legend 2>/dev/null | awk '{print $1}'; done | sed 's/[.]service$//' | head -1",
+          "value_pattern": "chrony|chronyd|systemd-timesyncd|ntp|ntpsec|ntpd",
+          "require": true
+        }
+      ],
+      "remediation": [
+        {
+          "action": "enable_time_service",
+          "for_each": "time_service",
+          "description": "Enable and restart the time service this VM actually has",
+          "command": "systemctl enable {{value}} && systemctl restart {{value}}",
+          "rollback": null
+        },
+        {
+          "action": "enable_ntp",
+          "description": "Turn NTP synchronization on",
+          "command": "timedatectl set-ntp true",
+          "rollback": null
+        }
+      ],
+      "verify": [
+        {
+          "description": "the clock becomes NTP-synchronized (waits up to 60s)",
+          "command": "for i in $(seq 1 30); do [ \"$(timedatectl show -p NTPSynchronized --value)\" = yes ] && echo yes && break; sleep 2; done",
+          "expect": "output_contains:yes"
+        }
+      ]
+    },
+    {
+      "id": "containerd-cgroup-driver-mismatch",
+      "investigate": [
+        {
+          "id": "cgroup_false",
+          "description": "SystemdCgroup = false in /etc/containerd/config.toml",
+          "parse": "file_line",
+          "command": "grep -HnE '^[[:space:]]*SystemdCgroup[[:space:]]*=[[:space:]]*false' /etc/containerd/config.toml 2>/dev/null || true",
+          "require_group": "cgroup"
+        },
+        {
+          "id": "config_absent",
+          "description": "no containerd config exists yet",
+          "parse": "lines",
+          "command": "[ -s /etc/containerd/config.toml ] || echo absent",
+          "value_pattern": "absent",
+          "require_group": "cgroup"
+        }
+      ],
+      "target_paths": [
+        "^/etc/containerd/config\\.toml$"
+      ],
+      "remediation": [
+        {
+          "action": "backup_config",
+          "for_each_file": "cgroup_false",
+          "description": "Back up the existing containerd config",
+          "command": "mkdir -p /var/backups/kubeforge/containerd && cp -a {{file}} /var/backups/kubeforge/containerd/{{basename}}.{{stamp}}",
+          "rollback": "cp -a /var/backups/kubeforge/containerd/{{basename}}.{{stamp}} {{file}}"
+        },
+        {
+          "action": "set_systemd_cgroup",
+          "for_each": "cgroup_false",
+          "description": "Flip exactly the SystemdCgroup line; registry/mirror settings in the file are kept",
+          "command": "sed -i '{{line}}s|false|true|' {{file}}",
+          "rollback": "sed -i '{{line}}s|true|false|' {{file}}"
+        },
+        {
+          "action": "generate_config",
+          "for_each": "config_absent",
+          "description": "No config exists: generate the default one with the systemd cgroup driver",
+          "command": "mkdir -p /etc/containerd && containerd config default | sed 's/SystemdCgroup = false/SystemdCgroup = true/' > /etc/containerd/config.toml",
+          "rollback": "rm -f /etc/containerd/config.toml"
+        },
+        {
+          "action": "restart_runtime",
+          "description": "Restart containerd, and kubelet if it is running",
+          "command": "systemctl restart containerd && systemctl try-restart kubelet",
+          "rollback": null
+        }
+      ],
+      "verify": [
+        {
+          "description": "containerd uses the systemd cgroup driver",
+          "command": "grep -E '^[[:space:]]*SystemdCgroup[[:space:]]*=[[:space:]]*true' /etc/containerd/config.toml",
+          "expect": "output_nonempty"
+        },
+        {
+          "description": "containerd is running",
+          "command": "systemctl is-active --quiet containerd",
+          "expect": "exit_0"
+        }
+      ]
+    },
+    {
+      "id": "win-service-start-failed",
+      "investigate": [
+        {
+          "id": "stopped",
+          "description": "KubeForge-managed services that are stopped but not disabled",
+          "parse": "lines",
+          "command": "Get-Service -Name 'Tomcat-*','postgresql*','MySQL*','nginx*','W3SVC','WAS','docker' -ErrorAction SilentlyContinue | Where-Object { $_.StartType -ne 'Disabled' -and $_.Status -ne 'Running' } | ForEach-Object { $_.Name }",
+          "value_pattern": "[A-Za-z0-9_.-]{1,60}",
+          "require": true
+        }
+      ],
+      "remediation": [
+        {
+          "action": "start_service",
+          "for_each": "stopped",
+          "description": "Start exactly the stopped service that was found",
+          "command": "Start-Service -Name {{value}} -ErrorAction Stop; (Get-Service -Name {{value}}).Status.ToString()",
+          "rollback": null
+        }
+      ],
+      "verify": [
+        {
+          "description": "no KubeForge-managed service is left stopped",
+          "command": "Get-Service -Name 'Tomcat-*','postgresql*','MySQL*','nginx*','W3SVC','WAS','docker' -ErrorAction SilentlyContinue | Where-Object { $_.StartType -ne 'Disabled' -and $_.Status -ne 'Running' } | ForEach-Object { $_.Name }",
+          "expect": "no_output"
+        }
+      ],
+      "risk_level": "low"
+    }
+  ]
+}

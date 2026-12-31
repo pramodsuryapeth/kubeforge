@@ -8,6 +8,7 @@ import detailCache from './detailCache.ts';
 import portHolders from './portHolders.ts';
 import preflight from './preflight.ts';
 import harness from '../services/repairHarness.ts';
+import rebootWaiter from '../services/rebootWaiter.ts';
 const { derivePassphrase, encryptCbc, decrypt } = mod_9;
 const MAX_FIX_ATTEMPTS = 3;
 const running = new Set();
@@ -389,7 +390,7 @@ async function run(project: any, vmName: any, id: any, emit: any, { approve = fa
         return { state, message, ...extra };
       };
 
-      const preflightGate = async (vals: any): Promise<{ stop: any; host: string[] }> => {
+      const preflightGate = async (vals: any, waitForRestart = true): Promise<{ stop: any; host: string[] }> => {
         const none = { stop: null, host: [] as string[] };
         const osName = vm.os || 'linux';
         if (!['linux', 'windows'].includes(osName) || entry.noPreflight) return none;
@@ -428,6 +429,21 @@ async function run(project: any, vmName: any, id: any, emit: any, { approve = fa
           return { stop: await finish('failed', `Port in use (checked before installing): ${busy.join(', ')}`, { manualAction: message, portPrompt }), host: [] };
         }
         if (res.rebootPending) {
+          // Restarting a server stays the user's decision, but they should not
+          // have to come back here afterwards: watch the VM and carry on.
+          const waitMs = rebootWaiter.restartWaitMs();
+          if (waitForRestart && waitMs > 0) {
+            emit({ type: 'step', message: `${vm.name} has a pending Windows restart (${res.rebootPending}). Restart it now; KubeForge checks every 10s for up to ${Math.round(waitMs / 60000)} minutes and continues automatically.` });
+            const back = await rebootWaiter.waitForReboot(vm, {
+              before: await rebootWaiter.mark(vm), timeoutMs: waitMs,
+              onUpdate: (line: string) => emit({ type: 'step', message: line }),
+            });
+            if (back.state === 'back') {
+              emit({ type: 'step', message: `${back.message}; checking it again` });
+              await driver.appendHistory(r, id, 'vm_restarted', back.message, { seconds: back.seconds });
+              return preflightGate(vals, false);
+            }
+          }
           const message = preflight.rebootMessage(entry.label, vm.name, res.rebootPending);
           const manualPrompt = {
             id: 'preflight-reboot', title: 'Restart the Windows VM', reason: message, matchedId: 'win-reboot-pending',

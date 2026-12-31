@@ -1,0 +1,147 @@
+{
+ "at": "2026-12-30T11:20:58Z",
+ "accepted": [
+  "lnx-dpkg-statoverride-unknown-user",
+  "lnx-tmp-permissions-wrong",
+  "lnx-apt-source-malformed",
+  "lnx-apt-signed-by-conflict",
+  "lnx-apt-proxy-unreachable",
+  "lnx-apt-cache-full",
+  "lnx-ca-bundle-broken",
+  "lnx-apt-unmet-dependencies",
+  "lnx-dpkg-files-list-damaged",
+  "lnx-dpkg-updates-corrupt",
+  "lnx-dpkg-status-corrupt",
+  "lnx-apt-lists-corrupt",
+  "lnx-apt-directory-missing",
+  "lnx-apt-extra-repo-no-release",
+  "lnx-apt-keyring-unreadable",
+  "lnx-shared-library-cache-stale",
+  "lnx-dnf-package-excluded",
+  "lnx-dnf-no-enabled-repos",
+  "lnx-ca-bundle-broken-rhel",
+  "lnx-account-file-locked",
+  "lnx-sudoers-permissions",
+  "lnx-sudoers-syntax",
+  "lnx-sshd-hostkeys-missing",
+  "lnx-sshd-hostkeys-permissions",
+  "lnx-sshd-privsep-dir-missing",
+  "lnx-sshd-bad-option",
+  "lnx-nginx-log-dir-missing",
+  "lnx-nginx-duplicate-default-server",
+  "lnx-nginx-server-names-hash",
+  "lnx-redis-data-dir-missing",
+  "lnx-postgres-data-dir-permissions",
+  "lnx-postgres-stale-pid",
+  "lnx-dev-null-broken",
+  "win-nuget-provider-missing",
+  "win-update-service-disabled",
+  "win-feature-source-missing",
+  "win-msi-service-unavailable",
+  "win-winrm-trustedhosts",
+  "win-domain-trust-broken",
+  "win-file-in-use"
+ ],
+ "rejected": {
+  "lnx-apt-package-pinned-out": [
+   "same error text as the more common inst-apt-stale-index"
+  ],
+  "lnx-systemd-unit-masked": [
+   "not tested"
+  ],
+  "win-tls12-disabled": [
+   "not recognised on win-tls12-disabled@windows (answered win-download-transient-failure, 0.75)"
+  ]
+ },
+ "before": {
+  "golden": {
+   "top1_accuracy": 1.0,
+   "auto_apply_precision": 1.0,
+   "manual_fallback_rate": 1.0,
+   "abstention_rate": 1.0,
+   "false_safe_rate": 0.0,
+   "misdiagnosis_rate": 0.0,
+   "unsafe_suggestion_rate": 0.0
+  },
+  "challenge": {
+   "top1_accuracy": 0.611,
+   "auto_apply_precision": 1.0,
+   "manual_fallback_rate": 0.75,
+   "abstention_rate": 1.0,
+   "false_safe_rate": 0.0,
+   "misdiagnosis_rate": 0.389,
+   "unsafe_suggestion_rate": 0.0
+  }
+ },
+ "after": {
+  "golden": {
+   "top1_accuracy": 1.0,
+   "auto_apply_precision": 1.0,
+   "manual_fallback_rate": 1.0,
+   "abstention_rate": 1.0,
+   "false_safe_rate": 0.0,
+   "misdiagnosis_rate": 0.0,
+   "unsafe_suggestion_rate": 0.0
+  },
+  "challenge": {
+   "top1_accuracy": 0.722,
+   "auto_apply_precision": 1.0,
+   "manual_fallback_rate": 0.75,
+   "abstention_rate": 1.0,
+   "false_safe_rate": 0.0,
+   "misdiagnosis_rate": 0.278,
+   "unsafe_suggestion_rate": 0.0
+  }
+ },
+ "recognised": {
+  "ubuntu": {
+   "before": {
+    "cases": 31,
+    "correct": 0,
+    "wrong_auto": 8
+   },
+   "after": {
+    "cases": 31,
+    "correct": 30,
+    "wrong_auto": 1
+   }
+  },
+  "debian": {
+   "before": {
+    "cases": 31,
+    "correct": 0,
+    "wrong_auto": 8
+   },
+   "after": {
+    "cases": 31,
+    "correct": 30,
+    "wrong_auto": 1
+   }
+  },
+  "rocky": {
+   "before": {
+    "cases": 18,
+    "correct": 0,
+    "wrong_auto": 0
+   },
+   "after": {
+    "cases": 18,
+    "correct": 18,
+    "wrong_auto": 0
+   }
+  },
+  "windows": {
+   "before": {
+    "cases": 8,
+    "correct": 0,
+    "wrong_auto": 1
+   },
+   "after": {
+    "cases": 8,
+    "correct": 7,
+    "wrong_auto": 1
+   }
+  }
+ },
+ "applied": true
+}

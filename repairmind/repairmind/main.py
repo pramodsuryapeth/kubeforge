@@ -18,9 +18,9 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
-from repairmind import cases, dynamic_kb, experience, local_model, packs, reasoning, runtime_config
+from repairmind import cases, commands, dynamic_kb, experience, local_model, packs, reasoning, runtime_config
 from repairmind.schemas import (
-    ApprovalRequest, DiagnoseRequest, DiagnoseResponse, DynamicCandidateRequest,
+    ApprovalRequest, CommandExplainRequest, CommandSearchRequest, DiagnoseRequest, DiagnoseResponse, DynamicCandidateRequest,
     DynamicOutcomeRequest, ExperienceRequest, FeedbackRequest, ProbeRequest, ProbeResponse,
     RejectRequest, VerifiedCaseRequest,
 )
@@ -326,6 +326,20 @@ def knowledge_endpoint(pack: Optional[str] = None):
             }
             for entry in current.kb
         ]
+
+
+# ---- Command knowledge (documentation, never proven fixes) -----------------
+
+@app.post("/commands/search")
+def commands_search(req: CommandSearchRequest):
+    """Which documented command fits a task. Suggestions only: nothing is run."""
+    return {"commands": commands.search(req.query, req.system, req.limit)}
+
+
+@app.post("/commands/explain")
+def commands_explain(req: CommandExplainRequest):
+    """What a command line does, how careful to be, and parameters that do not exist."""
+    return commands.explain(req.command)
 
 
 # ---- Dynamic knowledge (approval-gated) ---------------------------------

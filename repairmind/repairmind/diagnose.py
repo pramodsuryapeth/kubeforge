@@ -11,8 +11,8 @@ reused standalone — main.py is the only HTTP adapter.
 """
 import re
 
-from repairmind import experience, local_model, packs, reasoning
-from repairmind.retriever import phrase_in, retrieve
+from repairmind import experience, local_model, pods, packs, reasoning
+from repairmind.retriever import phrase_in, playbooks_with, retrieve
 
 MIN_MATCH_SCORE = 0.10
 MIN_AUTO_CONFIDENCE = 0.62
@@ -24,8 +24,13 @@ MAX_DYNAMIC_FIX_STEPS = 3
 PROVEN_CONFIDENCE = 0.85
 
 
+# Normal parts of healthy output that contain a product's name: a container ID is
+# not a sign that containerd is broken.
+_HARMLESS = re.compile(r"\b(?:containerd|docker|cri-o)://[0-9a-f]{12,}|container image \S+ already present on machine[^\n]*", re.I)
+
+
 def _clip(value, limit: int = 1500) -> str:
-    text = str(value if value is not None else "")
+    text = _HARMLESS.sub(" ", str(value if value is not None else ""))
     return text[:limit]
 
 
@@ -45,7 +50,7 @@ def _salient(value, limit: int = 1500) -> str:
     """Error-preserving clip. Short text is returned unchanged. Long text keeps
     the error-bearing lines (latest first, since a log ends on its cause) and
     then fills the remaining budget with the tail of the log."""
-    text = str(value if value is not None else "")
+    text = _HARMLESS.sub(" ", str(value if value is not None else ""))
     if len(text) <= limit:
         return text
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -129,11 +134,13 @@ def build_query(
 
 
 def _evidence_corpus(evidence) -> str:
-    """Lower-cased text of freshly collected host evidence."""
+    """Lower-cased output of freshly collected host evidence.
+
+    The command itself is left out: "systemctl status nginx" was typed by us
+    and says nothing about what is wrong with nginx."""
     parts = []
     for item in (evidence or [])[:MAX_EVIDENCE_ITEMS]:
         if isinstance(item, dict):
-            parts.append(_clip(item.get("command"), 1500))
             parts.extend(_salient(item.get(key), 1500) for key in ("stdout", "stderr"))
         else:
             parts.append(_salient(item, 1500))
@@ -151,15 +158,34 @@ def _matched_phrases(signals) -> list:
     return []
 
 
-def _evidence_corroborates(signals, evidence) -> bool:
+# An error text used by more playbooks than this does not point to one of them.
+MAX_SHARED_SIGNATURE = 3
+
+
+def _distinctive(signals, os) -> bool:
+    """True when a matched signature belongs to few playbooks. Unlike a score limit, this does
+    not shift when unrelated knowledge is added."""
+    return any(playbooks_with(phrase, os) <= MAX_SHARED_SIGNATURE for phrase in _matched_phrases(signals))
+
+
+def _product_seen(entry, text, software=None) -> bool:
+    """A product's fix needs a sign of that product: "syntax error" alone does not say it is Tomcat's."""
+    products = [str(name).strip().lower() for name in entry.get("software") or []]
+    seen = f"{software or ''} {text or ''}".lower()
+    return not products or any(name in seen for name in products)
+
+
+def _evidence_corroborates(signals, evidence, software=()) -> bool:
     """True when at least one matched signature also appears in host evidence.
 
     A pattern found only in the caller's free-text failure report is a
     hypothesis, not a verified diagnosis. Requiring the host's own output to
     contain the signature is what keeps an unfamiliar failure from being
-    auto-remediated on the strength of a few coincidental words.
+    auto-remediated on the strength of a few coincidental words. The product's
+    own name is no proof either: it appears in every message the product prints.
     """
-    phrases = _matched_phrases(signals)
+    names = {str(name).strip().lower() for name in software or ()}
+    phrases = [phrase for phrase in _matched_phrases(signals) if phrase not in names]
     if not phrases:
         return False
     corpus = _evidence_corpus(evidence)
@@ -576,6 +602,11 @@ def _diagnose(
         )
         return manual
 
+    pod = pods.read(evidence)
+    if pod and pod["id"] in exclude_ids:
+        pod = None
+    if pod and (not results or results[0].score < MIN_MATCH_SCORE):
+        return pods.answer(pod)
     if not results or results[0].score < MIN_MATCH_SCORE:
         manual = _manual_diagnosis(results, query)
         if skipped:
@@ -599,7 +630,11 @@ def _diagnose(
     # it. When none of the matched signatures appear in the fresh evidence, the
     # caller's free-text report is the only support: keep the suggestion, but
     # withhold unattended auto-remediation.
-    supported = bool(best.exact_key) or _evidence_corroborates(best.signals, evidence)
+    supported = bool(best.exact_key) or (
+        _distinctive(best.signals, os)
+        and _product_seen(best.entry, query, context.get("software"))
+        and _evidence_corroborates(best.signals, evidence, best.entry.get("software"))
+    )
     if not supported:
         confidence = round(min(confidence, MIN_AUTO_CONFIDENCE - 0.02), 2)
 
@@ -625,6 +660,14 @@ def _diagnose(
         f'(ranking score {best.score:.2f}, margin {margin:.2f}). '
         + ("Evidence: " + "; ".join(signals) + "." if signals else "No exact error signature was present.")
     )
+
+    # What the pod itself proves beats a guess by words, and above all beats an
+    # automatic fix of the node. Only the caller's exact key for a real fix, or
+    # a product's own playbook with support in the evidence, goes first.
+    own = best.entry.get("software") or best.entry.get("cni")
+    keeps = (best.exact_key and risk_level != "high") or (own and supported and confidence >= MIN_AUTO_CONFIDENCE)
+    if pod and not keeps:
+        return pods.answer(pod)
 
     result = {
         "root_cause": best.entry.get("root_cause", ""),

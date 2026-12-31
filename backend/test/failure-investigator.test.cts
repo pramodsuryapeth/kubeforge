@@ -24,6 +24,14 @@ assert(windows.evidenceCommands.some((c) => /Get-NetTCPConnection/.test(c)), JSO
 assert(!windows.evidenceCommands.some((c) => /ss -ltnp/.test(c)), 'Linux ss probe must not run on Windows');
 console.log('ok: Windows port conflict uses Get-NetTCPConnection evidence');
 
+// The scripts print this line in every healthy run; it is not a disk problem.
+const healthyStorage = '[t] Backend/planning storage estimate: 268435456 bytes; required with 20% headroom: 322122548; available: 278123155456.';
+const unrelated = investigate({ ...issue, os: 'linux', description: 'NGINX install script failed with exit code 1: Failed to connect to bus: Host is down', output: `${healthyStorage}\nFailed to connect to bus: Host is down` });
+assert.notStrictEqual(unrelated.key, 'inst-insufficient-disk', JSON.stringify(unrelated));
+const reallyFull = investigate({ ...issue, os: 'linux', description: 'ERROR: Insufficient storage: estimate plus 20% headroom is required.', output: healthyStorage });
+assert.strictEqual(reallyFull.key, 'inst-insufficient-disk', JSON.stringify(reallyFull));
+console.log('ok: a healthy storage estimate is not a disk failure');
+
 const linux = investigate({
   ...issue,
   description: 'ERROR: bind() failed: address already in use',
@@ -146,3 +154,16 @@ const tomcatManager = investigate({
 assert.strictEqual(tomcatManager.key, 'inst-tomcat-manager-access', JSON.stringify(tomcatManager));
 assert(!tomcatManager.evidenceCommands.some((c) => /sources\.list/.test(c)), 'must not probe apt sources');
 console.log('ok: Tomcat Manager 401 is investigated as a Tomcat configuration problem');
+
+// A Windows host must never receive Linux commands as evidence, whichever playbook matches.
+for (const [description, expected] of [
+  ['Insufficient free storage (required estimate plus 20% headroom).', /Get-PSDrive/],
+  ['Tomcat download failed: checksum mismatch', /Get-PSDrive/],
+  ['initdb: error: could not create directory', /postgresql/],
+  ['container runtime is not running', /PSVersionTable/],
+]) {
+  const { evidenceCommands } = investigate({ description, os: 'windows' });
+  assert(evidenceCommands.some((c) => expected.test(c)), `${description}: ${evidenceCommands}`);
+  assert(!evidenceCommands.some((c) => /\|\||\/dev\/null|^(df|du|date|cat|ls|getent|systemctl) /.test(c)), `${description}: ${evidenceCommands}`);
+}
+console.log('ok: Windows hosts only get PowerShell evidence');

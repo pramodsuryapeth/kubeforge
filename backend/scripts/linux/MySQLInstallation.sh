@@ -81,19 +81,39 @@ PY
 )"
   curl -fsS --max-time 20 ${API_TOKEN:+-H "Authorization: Bearer $API_TOKEN"} -H 'Content-Type: application/json' -d "$body" "$BACKEND_URL" >/dev/null || log 'WARN: Backend completion callback failed.'
 }
-on_error(){ local rc=$?; audit failed "MySQL setup failed (exit $rc). See local log."; backend failed 'MySQL setup failed; detailed audit remains on the worker.'; [[ -n "${ADMIN_CNF:-}" ]] && rm -f -- "$ADMIN_CNF"; unset ROOT_PASSWORD APP_PASSWORD API_TOKEN; exit "$rc"; }
+# A re-run must leave what is already right untouched. Skips go to the log and
+# the run's audit record; status "running" keeps status.json meaningful mid-run.
+skip(){ log "$1: already done; skipping ($2)"; audit running "$1 skipped: $2"; }
+# cmp lives in diffutils, which minimal RHEL-family images lack; sha256sum is coreutils.
+same_file(){ if command -v cmp >/dev/null 2>&1; then cmp -s "$1" "$2"; else [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; fi; }
+# Writes stdin to $1 only when the content differs. Returns 0 when it wrote, 1 when unchanged.
+put_file(){ local p="$1" m="${2:-0644}" t; t="$(mktemp)"; cat > "$t"; if [[ -f "$p" ]] && same_file "$t" "$p"; then rm -f "$t"; return 1; fi; install -D -m "$m" "$t" "$p"; rm -f "$t"; return 0; }
+# True when the running service started before one of these files was written: an earlier run stopped between
+# writing and restarting. Without this, a retry would see identical files and never apply them.
+stale_service(){
+  local svc="$1" started f; shift
+  if [[ "$(systemctl show -p NeedDaemonReload "$svc" 2>/dev/null)" == *=yes ]]; then systemctl daemon-reload; return 0; fi
+  started="$(systemctl show -p ActiveEnterTimestamp "$svc" 2>/dev/null | cut -d= -f2-)"; [[ -n "$started" ]] || return 1
+  started="$(date -d "$started" +%s 2>/dev/null)" || return 1
+  for f in "$@"; do if [[ -e "$f" ]] && (( $(stat -c %Y "$f") > started )); then return 0; fi; done
+  return 1
+}
+on_error(){ local rc=$?; audit failed "MySQL setup failed (exit $rc). See local log."; backend failed 'MySQL setup failed; detailed audit remains on the worker.'; [[ -n "${ADMIN_CNF:-}" ]] && rm -f -- "$ADMIN_CNF"; [[ -n "${APP_CNF:-}" ]] && rm -f -- "$APP_CNF"; unset ROOT_PASSWORD APP_PASSWORD API_TOKEN; exit "$rc"; }
 trap on_error ERR
 
 [[ $EUID -eq 0 ]] || fail 'Run this script as root (sudo).'
 if [[ "$REQUIRED" =~ ^[0-9]+$ ]] && (( REQUIRED > 0 )); then
   NEED=$(( REQUIRED + REQUIRED / 5 ))
-  AVAIL="$(df -PB1 "$DATA_DIR" 2>/dev/null | awk 'NR==2{print $4}')"
+  # Before the first install $DATA_DIR does not exist: df fails, and under
+  # pipefail + the ERR trap that aborted the run. Let the / fallback below handle it.
+  AVAIL="$({ df -PB1 "$DATA_DIR" 2>/dev/null || true; } | awk 'NR==2{print $4}')"
   [[ "$AVAIL" =~ ^[0-9]+$ ]] || AVAIL="$(df -PB1 / | awk 'NR==2{print $4}')"
   (( AVAIL >= NEED )) || fail "Insufficient storage. Estimated requirement plus 20% headroom: $NEED bytes; available: $AVAIL bytes."
 fi
 
 if command -v mysqld >/dev/null 2>&1; then
   MYSQLD="$(command -v mysqld)"
+  skip package_install "mysqld present at $MYSQLD; no apt-get update or package install"
 elif command -v mariadbd >/dev/null 2>&1; then fail 'MariaDB detected; this automation requires Oracle MySQL.'
 else
   if command -v apt-get >/dev/null 2>&1; then
@@ -127,14 +147,21 @@ if [[ -d /etc/mysql/mysql.conf.d ]]; then CONF_DIR=/etc/mysql/mysql.conf.d
 elif [[ -d /etc/my.cnf.d ]]; then CONF_DIR=/etc/my.cnf.d
 else CONF_DIR=/etc/mysql/conf.d; mkdir -p "$CONF_DIR"; fi
 MANAGED_CNF="$CONF_DIR/zz-software-installation-mysql.cnf"
-cat > "$MANAGED_CNF" <<CNF
+# Write the drop-in only when it differs; restart only then (or start if stopped).
+CNF_CHANGED=0
+if put_file "$MANAGED_CNF" 0644 <<CNF
 [mysqld]
 port=$PORT
 bind-address=127.0.0.1
 CNF
-chmod 0644 "$MANAGED_CNF"
-systemctl enable "$SERVICE" >/dev/null 2>&1 || true
-systemctl restart "$SERVICE"
+then CNF_CHANGED=1; log "Wrote $MANAGED_CNF (port=$PORT)."
+else skip managed_config "$MANAGED_CNF already has port=$PORT"; fi
+if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then skip enable_service "$SERVICE already enabled"
+else systemctl enable "$SERVICE" >/dev/null 2>&1 || true; fi
+if (( ! CNF_CHANGED )) && stale_service "$SERVICE" "$MANAGED_CNF"; then CNF_CHANGED=1; fi
+if ! systemctl is-active --quiet "$SERVICE"; then systemctl start "$SERVICE"; log "Started $SERVICE."
+elif (( CNF_CHANGED )); then systemctl restart "$SERVICE"; log "Restarted $SERVICE to apply $MANAGED_CNF."
+else skip restart_service "$SERVICE already active with current config"; fi
 for _ in $(seq 1 45); do mysqladmin --protocol=socket ping >/dev/null 2>&1 && break; sleep 2; done
 mysqladmin --protocol=socket ping >/dev/null 2>&1 || fail 'MySQL did not become ready on its local socket.'
 if command -v ss >/dev/null 2>&1; then
@@ -161,25 +188,57 @@ if ! mysql_admin -e 'SELECT 1' >/dev/null 2>&1; then
   mysql_admin -e 'SELECT 1' >/dev/null 2>&1 || fail 'Could not authenticate using the supplied root password.'
 fi
 QDB="$(sql_quote "$DB_NAME")"; QU="$(sql_quote "$APP_USER")"
-mysql_admin -e "CREATE DATABASE IF NOT EXISTS $DB_NAME;"
+DB_EXISTS="$(mysql_admin -Nse "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name=$QDB;")"
+if [[ "$DB_EXISTS" == '0' ]]; then mysql_admin -e "CREATE DATABASE IF NOT EXISTS $DB_NAME;"; log "Created database $DB_NAME."
+else skip database "Database $DB_NAME exists"; fi
+# Exit 0 when the app user can log in with the configured password (env
+# KF_MYSQL_CHECK_PASS). The password goes in a 0600 option file, quoted so # and ;
+# are not read as comments; never on a command line.
+app_password_works(){
+  local rc=0
+  APP_CNF="$(mktemp)"; chmod 0600 "$APP_CNF"
+  python3 - "$APP_CNF" "$APP_USER" <<'PY'
+import os,sys
+pw=os.environ['KF_MYSQL_CHECK_PASS'].replace('\\','\\\\').replace('"','\\"')
+with open(sys.argv[1],'w') as f:
+    f.write('[client]\nuser=%s\npassword="%s"\nhost=localhost\nprotocol=socket\n' % (sys.argv[2], pw))
+PY
+  mysql --defaults-extra-file="$APP_CNF" -e 'SELECT 1' >/dev/null 2>&1 || rc=1
+  rm -f -- "$APP_CNF"; APP_CNF=""
+  return "$rc"
+}
 USER_EXISTS="$(mysql_admin -Nse "SELECT COUNT(*) FROM mysql.user WHERE User='$APP_USER' AND Host='localhost';")"
 if [[ "$USER_EXISTS" == '0' ]]; then
   [[ -n "$APP_PASSWORD" ]] || fail 'Application user does not exist and its password environment variable is empty.'
   QAPP="$(sql_quote "$APP_PASSWORD")"
-  mysql_admin -e "CREATE USER $QU@'localhost' IDENTIFIED BY $QAPP;"
-else
+  # SQL through stdin so the password never shows in a process listing.
+  mysql_admin <<<"CREATE USER $QU@'localhost' IDENTIFIED BY $QAPP;"
+  log "Created application user $APP_USER@localhost."
+elif [[ -z "$APP_PASSWORD" ]]; then
   log "Application user $APP_USER@localhost already exists; preserving its password."
+elif KF_MYSQL_CHECK_PASS="$APP_PASSWORD" app_password_works; then
+  skip app_user "Application user $APP_USER@localhost already exists and the configured password works"
+else
+  # The configured password changed: apply it.
+  QAPP="$(sql_quote "$APP_PASSWORD")"
+  mysql_admin <<<"ALTER USER $QU@'localhost' IDENTIFIED BY $QAPP;"
+  log "Application user $APP_USER@localhost already existed; password updated to the configured value."
 fi
-mysql_admin -e "GRANT SELECT, INSERT, UPDATE, DELETE ON $DB_NAME.* TO $QU@'localhost'; FLUSH PRIVILEGES;"
-mysql_admin "$DB_NAME" -e "CREATE TABLE IF NOT EXISTS employee (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100) NOT NULL, department VARCHAR(100));"
+GRANTED="$(mysql_admin -Nse "SELECT COUNT(DISTINCT PRIVILEGE_TYPE) FROM information_schema.SCHEMA_PRIVILEGES WHERE GRANTEE=CONCAT(QUOTE($QU),'@',QUOTE('localhost')) AND TABLE_SCHEMA=$QDB AND PRIVILEGE_TYPE IN ('SELECT','INSERT','UPDATE','DELETE');")"
+if [[ "$GRANTED" == '4' ]]; then skip grants "SELECT, INSERT, UPDATE, DELETE on $DB_NAME.* already granted to $APP_USER@localhost"
+else mysql_admin -e "GRANT SELECT, INSERT, UPDATE, DELETE ON $DB_NAME.* TO $QU@'localhost'; FLUSH PRIVILEGES;"; fi
+TABLE_EXISTS="$(mysql_admin -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=$QDB AND table_name='employee';")"
+if [[ "$TABLE_EXISTS" == '0' ]]; then mysql_admin "$DB_NAME" -e "CREATE TABLE IF NOT EXISTS employee (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100) NOT NULL, department VARCHAR(100));"
+else skip sample_table "$DB_NAME.employee exists"; fi
 ROWS="$(mysql_admin -Nse "SELECT COUNT(*) FROM $DB_NAME.employee WHERE name='Setup Test' AND department='IT';")"
-if (( ROWS == 0 )); then mysql_admin "$DB_NAME" -e "INSERT INTO employee (name,department) VALUES ('Setup Test','IT');"; fi
+if (( ROWS == 0 )); then mysql_admin "$DB_NAME" -e "INSERT INTO employee (name,department) VALUES ('Setup Test','IT');"
+else skip sample_row "Test row present in $DB_NAME.employee"; fi
 
 if [[ -n "$SYMLINK_SOURCE" && -n "$SYMLINK_LINK" ]]; then
   [[ -e "$SYMLINK_SOURCE" ]] || fail "Symlink source does not exist: $SYMLINK_SOURCE"
   if [[ -L "$SYMLINK_LINK" ]]; then
     [[ "$(readlink -f "$SYMLINK_LINK")" == "$(readlink -f "$SYMLINK_SOURCE")" ]] || fail "Symlink destination points elsewhere: $SYMLINK_LINK"
-    log "Symlink already exists: $SYMLINK_LINK"
+    skip symlink "Symlink already exists: $SYMLINK_LINK"
   elif [[ -e "$SYMLINK_LINK" ]]; then fail "Symlink destination already exists: $SYMLINK_LINK"
   else ln -s "$SYMLINK_SOURCE" "$SYMLINK_LINK"; log "Created symlink $SYMLINK_LINK -> $SYMLINK_SOURCE"; fi
 fi

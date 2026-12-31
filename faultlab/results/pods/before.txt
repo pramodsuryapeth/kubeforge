@@ -1,0 +1,4 @@
+all 8 outputs              inventory-api  232 failures | exact   0 (0%) | right direction  52 | no answer   0 | wrong 180
+all 8 outputs              payment-api    261 failures | exact   0 (0%) | right direction  55 | no answer   0 | wrong 206
+only pod, logs, endpoints  inventory-api  232 failures | exact   0 (0%) | right direction  52 | no answer   0 | wrong 180
+only pod, logs, endpoints  payment-api    261 failures | exact   0 (0%) | right direction  55 | no answer   0 | wrong 206

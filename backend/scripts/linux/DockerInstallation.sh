@@ -162,7 +162,9 @@ PY
     [[ -e "$source" ]] || { ERROR_MESSAGE="Symlink source does not exist: $source"; false; }
     if [[ -L "$link" ]]; then
         if [[ "$(readlink -f "$link")" == "$(readlink -f "$source")" ]]; then
-            echo "Symlink already correct: $link -> $source"; return 0
+            echo "Symlink already correct: $link -> $source; already done; skipping."
+            audit_event "Optional symlink creation" "SKIPPED_ALREADY_DONE" "0" "$link -> $source already correct" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            return 0
         fi
         ERROR_MESSAGE="Symlink destination points elsewhere: $link"; false
     fi
@@ -216,6 +218,9 @@ if command -v docker >/dev/null 2>&1; then
     version_output="$(docker --version 2>&1)"
     ended="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     DOCKER_VERSION="$version_output"
+    # Nothing below (storage precheck, installer download/run, package install)
+    # is repeated: Docker is already present.
+    echo "Docker already installed ($version_output); already done; skipping installation."
     audit_event "docker --version (already installed check)" "SKIPPED_ALREADY_INSTALLED" "0" "$version_output" "$started" "$ended"
     FINAL_STATUS="COMPLETED"
     write_status "$FINAL_STATUS" "Docker is already installed; installation skipped."

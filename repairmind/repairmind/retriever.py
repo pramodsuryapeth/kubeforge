@@ -105,6 +105,11 @@ def _stats_for(platform: str = None) -> _CorpusStats:
     return stats.get(str(platform or "").lower(), stats[""])
 
 
+def playbooks_with(phrase: str, platform: str = None) -> int:
+    """How many playbooks for this platform use the keyword."""
+    return _stats_for(platform).phrase_df.get(phrase, 0)
+
+
 def _bm25(query: str, doc_tokens: set, stats: _CorpusStats = None) -> float:
     """Okapi BM25 with idf computed over the pack's knowledge base."""
     stats = stats or _stats_for()
@@ -257,7 +262,7 @@ def _phrase_score(entry: dict, query_lower: str, stats: _CorpusStats = None) -> 
 
 
 
-def _context_score(entry: dict, wanted: dict) -> tuple:
+def _context_score(entry: dict, wanted: dict, query_lower: str = "") -> tuple:
     """Rewards matching context, penalises conflicting context, and stays
     neutral for generic KB entries with no context tags."""
     wanted = wanted or {}
@@ -274,6 +279,12 @@ def _context_score(entry: dict, wanted: dict) -> tuple:
         else:
             bonus -= 0.14
             notes.append(f"not {field}={value}")
+    # A fix written for one install method (kubespray, rke2, kubeadm) needs some
+    # sign of that method. Without it, a generic fix for the same error is better.
+    methods = [str(item).lower() for item in (entry.get("method") or [])]
+    if methods and not str(wanted.get("method") or "").strip() and not any(m in query_lower for m in methods):
+        bonus -= 0.07
+        notes.append("install method not seen")
     return max(-0.35, min(0.24, bonus)), notes
 
 
@@ -345,7 +356,7 @@ def retrieve(
         doc_tokens = _tokens(_doc_text(entry))
         text_score = _text_score(query, doc_tokens=doc_tokens, stats=stats)
         phrase_score, phrases = _phrase_score(entry, query_lower, stats)
-        context_bonus, context_notes = _context_score(entry, wanted)
+        context_bonus, context_notes = _context_score(entry, wanted, query_lower)
         combined = (0.4 * text_score) + (0.6 * phrase_score) + context_bonus
 
         exact_key = bool(preferred_id and entry.get("id") == preferred_id)

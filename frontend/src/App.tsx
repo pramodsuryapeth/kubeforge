@@ -4,6 +4,7 @@ import Projects from './pages/Projects.jsx';
 import NewProject from './pages/NewProject.jsx';
 import ProjectPage from './pages/ProjectPage.jsx';
 import Vault from './pages/Vault.jsx';
+import Commands from './pages/Commands.jsx';
 import Settings from './pages/Settings.jsx';
 import Landing from './pages/Landing.jsx';
 import Docs from './pages/Docs.jsx';
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/projects/new" element={<NewProject />} />
         <Route path="/projects/:id" element={<ProjectPage />} />
         <Route path="/vault" element={<Vault />} />
+        <Route path="/commands" element={<Commands />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/team" element={<Team />} />
         <Route path="/organization" element={<Organization />} />

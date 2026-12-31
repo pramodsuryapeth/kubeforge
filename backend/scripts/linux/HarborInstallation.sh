@@ -21,6 +21,14 @@ kf_read_secret() { local v="$1"; shift; if [[ -n "${KF_NONINTERACTIVE:-}" ]]; th
 log()  { printf '[%s] %s\n' "$(date '+%F %T')" "$*"; }
 warn() { printf '[%s] WARNING: %s\n' "$(date '+%F %T')" "$*" >&2; }
 die()  { printf '[%s] ERROR: %s\n' "$(date '+%F %T')" "$*" >&2; exit 1; }
+# A re-run must leave what is already right untouched; such steps log this and move on.
+skip() { log "$1: already done; skipping ($2)"; }
+# cmp lives in diffutils, which minimal RHEL-family images lack; sha256sum is coreutils.
+same_file() { if command -v cmp >/dev/null 2>&1; then cmp -s "$1" "$2"; else [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; fi; }
+# Written into the install directory after a KubeForge install; holds the Harbor version.
+# Only a directory carrying it is re-checked on a re-run; any other Harbor is never touched.
+KF_MARKER=".kubeforge-managed"
+KF_PENDING=".kubeforge-config-pending"
 
 [[ "$(uname -s)" == Linux ]] || die "This installer supports Linux only. Windows/native PowerShell installation is not supported by Harbor's Docker Compose installer."
 [[ $EUID -eq 0 ]] || die "Run as root: sudo bash ${SCRIPT_NAME}"
@@ -33,7 +41,7 @@ for cmd in awk sed grep df free nproc uname date sort head seq sleep; do command
 
 # Avoid running concurrently with another copy.
 LOCK_FILE=/var/lock/harbor-automation.lock
-exec 9>"$LOCK_FILE"
+exec 9>>"$LOCK_FILE"  # append: taking the lock must not rewrite the file
 flock -n 9 || die "Another Harbor automation process is running."
 
 read_os_release() {
@@ -101,7 +109,8 @@ check_storage() {
 # Harbor is already deployed? Never overwrite an existing installation or its data.
 find_existing_harbor() {
   local candidate
-  for candidate in "$DEFAULT_INSTALL_DIR" /opt/harbor-* /usr/local/harbor; do
+  # The configured install dir comes first so a KubeForge re-run finds its own install.
+  for candidate in ${KF_INSTALL_DIR:+"$KF_INSTALL_DIR"} "$DEFAULT_INSTALL_DIR" /opt/harbor-* /usr/local/harbor; do
     [[ -d "$candidate" ]] || continue
     if [[ -f "$candidate/harbor.yml" || -f "$candidate/docker-compose.yml" ]]; then
       EXISTING_HARBOR_DIR="$candidate"
@@ -137,7 +146,7 @@ check_firewall() {
 
 apply_firewall_rules() {
   [[ "$FIREWALL_ACTIVE" == true ]] || { log "Firewall inactive; skipping firewall changes."; return 0; }
-  local port
+  local port added=false
   case "$FIREWALL_KIND" in
     ufw)
       local ports=("$HTTP_PORT")
@@ -156,10 +165,12 @@ apply_firewall_rules() {
       for port in "${ports[@]}"; do
         if ! firewall-cmd --query-port="${port}/tcp" >/dev/null 2>&1; then
           firewall-cmd --permanent --add-port="${port}/tcp" || die "Failed to add firewalld rule for $port/tcp"
+          added=true
           log "Added firewalld rule: ${port}/tcp"
         else log "firewalld rule ${port}/tcp already exists; skipping."; fi
       done
-      firewall-cmd --reload
+      # Reload only when a rule was added; a reload on every run is a change in itself.
+      if [[ "$added" == true ]]; then firewall-cmd --reload; else skip firewall_reload "no firewalld rule added"; fi
       ;;
     nftables)
       command -v iptables >/dev/null 2>&1 || die "nftables is active but the iptables compatibility command is unavailable. Add the Harbor TCP ports in your managed nftables policy, then rerun."
@@ -168,10 +179,13 @@ apply_firewall_rules() {
       for port in "${ports[@]}"; do
         if ! iptables -C INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null; then
           iptables -I INPUT 1 -p tcp --dport "$port" -j ACCEPT || die "Failed to add active firewall rule for TCP $port"
+          added=true
           log "Added nftables-compatible INPUT accept rule for TCP $port"
         else log "Firewall rule TCP $port already exists; skipping."; fi
       done
-      if command -v netfilter-persistent >/dev/null 2>&1; then
+      if [[ "$added" != true ]]; then
+        skip firewall_persist "no iptables rule added"
+      elif command -v netfilter-persistent >/dev/null 2>&1; then
         netfilter-persistent save || warn "Could not persist firewall rules; verify persistence after reboot."
       elif [[ -d /etc/iptables ]]; then
         iptables-save > /etc/iptables/rules.v4 || warn "Could not save firewall rules persistently."
@@ -324,6 +338,10 @@ for key, value in vals.items():
     # JSON string literals are valid YAML double-quoted scalars and escape
     # backslashes, quotes, control characters and non-ASCII safely.
     replacement=f'{key}: {json.dumps(value, ensure_ascii=False)}\n'
+    # Harbor's ./prepare reads data_volume with grep|awk, not a YAML parser, so
+    # quotes would become part of the path ("includes invalid characters").
+    if key == 'data_volume' and re.fullmatch(r'/[A-Za-z0-9._/-]*', value):
+        replacement=f'{key}: {value}\n'
     for i,line in enumerate(lines):
         if pattern.match(line): lines[i]=replacement; break
     else: raise SystemExit(f'Required top-level key not found in template: {key}')
@@ -343,7 +361,7 @@ for i,line in enumerate(lines):
                 v=json.dumps(os.environ['DB_PASSWORD_VALUE'], ensure_ascii=False)
                 lines[j]=re.sub(r'(:\s*).*', lambda m:m.group(1)+v+'\n', lines[j]); break
         break
-# HTTPS configuration: enable existing section only when requested; otherwise leave template's disabled section untouched.
+# HTTPS configuration: enable the section only when requested; otherwise make sure it is commented out.
 if os.environ['HTTPS_ENABLED'].lower() in ('y','yes','true'):
     cert=os.environ['TLS_CERT_VALUE']; key=os.environ['TLS_KEY_VALUE']; port=os.environ['HTTPS_PORT_VALUE']
     # Harbor's standard template comments out the HTTPS block and its child keys.
@@ -354,10 +372,24 @@ if os.environ['HTTPS_ENABLED'].lower() in ('y','yes','true'):
         if in_https and re.match(r'^\S', line) and not line.lstrip().startswith('#'):
             in_https=False
         if in_https:
-            m=re.match(r'^\s*#\s*(port|certificate|private_key)\s*:',line)
+            # Current templates ship these keys uncommented, older ones commented.
+            m=re.match(r'^\s*#?\s*(port|certificate|private_key)\s*:',line)
             if m:
                 k=m.group(1); value={'port':port,'certificate':cert,'private_key':key}[k]
                 out.append(f'  {k}: {json.dumps(value, ensure_ascii=False)}\n'); continue
+        out.append(line)
+    lines=out
+else:
+    # Current templates ship an active https: block with placeholder certificate
+    # paths, which ./prepare rejects. Comment it out for HTTP-only installs.
+    out=[]; in_https=False
+    for line in lines:
+        if re.match(r'^https\s*:', line):
+            in_https=True; out.append('# '+line); continue
+        if in_https and re.match(r'^\S', line) and not line.lstrip().startswith('#'):
+            in_https=False
+        if in_https and line.strip() and not line.lstrip().startswith('#'):
+            out.append('# '+line); continue
         out.append(line)
     lines=out
 with open(p,'w',encoding='utf-8') as f: f.writelines(lines)
@@ -366,6 +398,96 @@ PY
   unset admin_password db_password
   log "Configured $config (permissions 600)."
   DATA_DIR="$data_dir"
+  # Used by the summary at the end; they were only set inside the python call's
+  # environment, so under set -u the final "URL:" line aborted a finished install.
+  HOSTNAME_VALUE="$hostname"; HTTP_PORT_VALUE="$HTTP_PORT"; HTTPS_PORT_VALUE="$HTTPS_PORT"
+}
+
+# True when every compose service of the current directory is running.
+harbor_all_running() {
+  local want have
+  want=$(docker compose config --services 2>/dev/null | sort) || return 1
+  have=$(docker compose ps --services --status running 2>/dev/null | sort) || return 1
+  [[ -n "$want" && "$want" == "$have" ]]
+}
+
+wait_for_harbor() {
+  log "Waiting for Harbor containers to initialize (up to 5 minutes)."
+  local attempt healthy=false
+  for attempt in $(seq 1 30); do
+    if docker compose ps --format json 2>/dev/null | grep '"State":"running"' >/dev/null; then
+      # Check all compose services report running; health status may be absent for some services.
+      if ! docker compose ps --format json 2>/dev/null | grep -Ei '"State":"(exited|restarting|dead)"' >/dev/null; then healthy=true; break; fi
+    fi
+    sleep 10
+  done
+  docker compose ps
+  [[ "$healthy" == true ]] || die "Harbor containers did not all reach running state. Inspect: cd '$INSTALL_DIR' && docker compose logs"
+}
+
+print_summary() {
+  log "Install directory: $INSTALL_DIR"
+  log "Harbor data directory: $DATA_DIR"
+  if [[ "${HTTPS_ENABLED:-n}" =~ ^[Yy]$ ]]; then log "URL: https://${HOSTNAME_VALUE}:${HTTPS_PORT_VALUE}"; else log "URL: http://${HOSTNAME_VALUE}:${HTTP_PORT_VALUE}"; fi
+  log "Admin username: admin (password was entered interactively; not written to this log)."
+  log "Validation: run 'cd $INSTALL_DIR && docker compose ps' and test the Harbor UI/API."
+}
+
+# Re-run on a Harbor this automation installed: render harbor.yml from the
+# shipped template with the current answers and apply it only when it differs.
+# Same version only; a different version is an upgrade and is refused.
+manage_kubeforge_harbor() {
+  local dir="$1" installed rendered changed=false
+  INSTALL_DIR="$dir"
+  installed=$(sed -n 1p "$dir/$KF_MARKER")
+  log "Harbor ${installed:-unknown} at $dir was installed by an earlier KubeForge run; checking it against the requested configuration."
+  kf_read DATA_DIR "Harbor data directory [$DEFAULT_DATA_DIR]: "
+  DATA_DIR=${DATA_DIR:-$DEFAULT_DATA_DIR}
+  check_storage "$DATA_DIR"
+  check_firewall
+  kf_read VERSION_CHOICE "Harbor version [Enter keeps installed ${installed:-unknown}]: "
+  VERSION_CHOICE="${VERSION_CHOICE#v}"
+  if [[ -n "$VERSION_CHOICE" && "$VERSION_CHOICE" != latest && "$VERSION_CHOICE" != "$installed" ]]; then
+    die "Harbor $installed is installed at $dir; switching to $VERSION_CHOICE is an upgrade. Use Harbor's documented upgrade procedure instead."
+  fi
+  [[ -n "$installed" ]] || die "$dir/$KF_MARKER does not name the installed Harbor version."
+  HARBOR_VERSION="$installed"
+  skip download "Harbor $installed already extracted at $dir"
+  set_version_requirements
+  install_docker_if_needed
+  [[ -f "$dir/harbor.yml.tmpl" ]] || die "harbor.yml.tmpl not found in $dir."
+  rendered=$(mktemp)
+  cp "$dir/harbor.yml.tmpl" "$rendered"
+  configure_yaml "$rendered"
+  if [[ -f "$dir/harbor.yml" ]] && same_file "$rendered" "$dir/harbor.yml"; then
+    rm -f "$rendered"
+    # Left by a run that wrote harbor.yml but stopped before Harbor used it.
+    [[ ! -e "$dir/$KF_PENDING" ]] || changed=true
+    skip harbor_yml "$dir/harbor.yml already matches the requested configuration"
+  else
+    : > "$dir/$KF_PENDING"
+    install -m 600 "$rendered" "$dir/harbor.yml"; rm -f "$rendered"
+    changed=true
+    log "Updated $dir/harbor.yml (permissions 600)."
+  fi
+  check_storage "$DATA_DIR"
+  apply_firewall_rules
+  cd "$dir"
+  if [[ "$changed" == true || ! -f docker-compose.yml ]]; then
+    log "Preparing Harbor configuration."
+    ./prepare || die "Harbor prepare step failed. Review the log and harbor.yml."
+    log "Applying the configuration with Docker Compose."
+    docker compose up -d || die "docker compose up -d failed."
+    rm -f -- "$KF_PENDING"
+  elif harbor_all_running; then
+    skip compose_up "configuration unchanged and every Harbor container is running"
+  else
+    log "Configuration unchanged; starting Harbor containers that are not running."
+    docker compose up -d || die "docker compose up -d failed."
+  fi
+  wait_for_harbor
+  log "Harbor is running with the requested configuration."
+  print_summary
 }
 
 main() {
@@ -375,6 +497,10 @@ main() {
   check_hardware
 
   if find_existing_harbor; then
+    if [[ -f "$EXISTING_HARBOR_DIR/$KF_MARKER" ]]; then
+      manage_kubeforge_harbor "$EXISTING_HARBOR_DIR"
+      return 0
+    fi
     warn "Existing Harbor installation detected at: $EXISTING_HARBOR_DIR"
     if [[ "$EXISTING_HARBOR_DIR" == "<docker-containers-detected>" ]]; then
       docker ps -a --format 'table {{.Names}}\t{{.Status}}' | grep -Ei 'harbor|registry' || true
@@ -416,6 +542,7 @@ main() {
   tar -xzf "$TMP_DIR/$TARBALL" -C "$TMP_DIR" || die "Cannot extract Harbor installer archive."
   [[ -d "$TMP_DIR/harbor" ]] || die "Archive did not contain expected harbor/ directory."
   mv "$TMP_DIR/harbor" "$INSTALL_DIR"
+  printf '%s\n' "$HARBOR_VERSION" > "$INSTALL_DIR/$KF_MARKER"
   trap - EXIT
   rm -rf "$TMP_DIR"
 
@@ -432,24 +559,10 @@ main() {
   log "Starting Harbor containers with Docker Compose."
   docker compose up -d || die "docker compose up -d failed."
 
-  log "Waiting for Harbor containers to initialize (up to 5 minutes)."
-  local attempt healthy=false
-  for attempt in $(seq 1 30); do
-    if docker compose ps --format json 2>/dev/null | grep '"State":"running"' >/dev/null; then
-      # Check all compose services report running; health status may be absent for some services.
-      if ! docker compose ps --format json 2>/dev/null | grep -Ei '"State":"(exited|restarting|dead)"' >/dev/null; then healthy=true; break; fi
-    fi
-    sleep 10
-  done
-  docker compose ps
-  [[ "$healthy" == true ]] || die "Harbor containers did not all reach running state. Inspect: cd '$INSTALL_DIR' && docker compose logs"
+  wait_for_harbor
 
   log "Harbor deployment started successfully."
-  log "Install directory: $INSTALL_DIR"
-  log "Harbor data directory: $DATA_DIR"
-  if [[ "${HTTPS_ENABLED:-n}" =~ ^[Yy]$ ]]; then log "URL: https://${HOSTNAME_VALUE}:${HTTPS_PORT_VALUE}"; else log "URL: http://${HOSTNAME_VALUE}:${HTTP_PORT_VALUE}"; fi
-  log "Admin username: admin (password was entered interactively; not written to this log)."
-  log "Validation: run 'cd $INSTALL_DIR && docker compose ps' and test the Harbor UI/API."
+  print_summary
 }
 
 # Optional symlink: both KF_SYMLINK_SOURCE and KF_SYMLINK_LINK must be set.
@@ -459,7 +572,7 @@ ensure_symlink() {
   [[ -n "$source" && -n "$link" ]] || return 0
   [[ -e "$source" ]] || die "Symlink source does not exist: $source"
   if [[ -L "$link" ]]; then
-    if [[ "$(readlink -f "$link")" == "$(readlink -f "$source")" ]]; then log "Symlink already correct: $link"; return 0; fi
+    if [[ "$(readlink -f "$link")" == "$(readlink -f "$source")" ]]; then skip symlink "Symlink already correct: $link"; return 0; fi
     die "Symlink destination points elsewhere: $link"
   fi
   [[ ! -e "$link" ]] || die "Symlink destination already exists: $link"

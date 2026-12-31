@@ -5,6 +5,8 @@ import { isAllowlistedDynamicCommand, containsSecretMaterial } from '../services
 import { isHardBlocked } from '../services/safetyEngine.ts';
 import { getTenantId } from '../services/tenant.ts';
 const {
+  searchCommands,
+  explainCommand,
   listDynamicKnowledge,
   proposeDynamicCandidate,
   approveDynamicKnowledge,
@@ -152,6 +154,32 @@ router.post('/dynamic/:id/outcome', async (req, res, next) => {
     const success = Boolean(req.body && req.body.success);
     const data = await reportDynamicOutcome(req.params.id, success, getTenantId(req));
     if (!data) return res.status(502).json({ error: 'KubeForge AI could not record that outcome' });
+    return res.json(data);
+  } catch (err) { return next(err); }
+});
+
+const SYSTEMS = ['', 'linux', 'windows', 'kubernetes'];
+
+// POST /api/knowledge/commands/search — which documented command fits a task (any signed-in user; read-only)
+router.post('/commands/search', async (req, res, next) => {
+  try {
+    const query = String(req.body?.query || '').trim();
+    const system = String(req.body?.system || '');
+    if (query.length < 2 || query.length > 300) return res.status(400).json({ error: 'Write the task in 2 to 300 characters' });
+    if (!SYSTEMS.includes(system)) return res.status(400).json({ error: 'system must be linux, windows or kubernetes' });
+    const data = await searchCommands(query, system);
+    if (!data) return unavailable(res, 'search commands');
+    return res.json(data);
+  } catch (err) { return next(err); }
+});
+
+// POST /api/knowledge/commands/explain — what a command line does; it is never executed
+router.post('/commands/explain', async (req, res, next) => {
+  try {
+    const command = String(req.body?.command || '').trim();
+    if (!command || command.length > 4000) return res.status(400).json({ error: 'Paste a command of at most 4000 characters' });
+    const data = await explainCommand(command);
+    if (!data) return unavailable(res, 'explain this command');
     return res.json(data);
   } catch (err) { return next(err); }
 });

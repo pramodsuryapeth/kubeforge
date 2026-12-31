@@ -1,0 +1,1877 @@
+{
+ "golden": {
+  "cases": 44,
+  "right": 44,
+  "right_auto": 14,
+  "wrong_name": 0,
+  "wrong_auto": 0,
+  "rows": {
+   "preflight-swap": {
+    "expected": "swap-enabled",
+    "got": "swap-enabled",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "preflight-br-netfilter": {
+    "expected": "missing-br-netfilter",
+    "got": "missing-br-netfilter",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "install-wildfly-context-rerank": {
+    "expected": "wildfly-artifact-download-failed",
+    "got": "wildfly-artifact-download-failed",
+    "confidence": 0.6,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "install-port-in-use": {
+    "expected": "inst-port-in-use",
+    "got": "inst-port-in-use",
+    "confidence": 0.79,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "rke2-service-not-running": {
+    "expected": "rke2-service-not-running",
+    "got": "rke2-service-not-running",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "kubeadm-canal-cni": {
+    "expected": "kubeadm-cni-install-failed",
+    "got": "kubeadm-cni-install-failed",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "rke2-calico-cidr-mismatch": {
+    "expected": "rke2-calico-cidr-mismatch",
+    "got": "rke2-calico-cidr-mismatch",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "kubespray-cni-deploy": {
+    "expected": "kubespray-cni-deploy-failed",
+    "got": "kubespray-cni-deploy-failed",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "windows-kerberos-ad-module": {
+    "expected": "kerberos-dc-ad-module-missing",
+    "got": "kerberos-dc-ad-module-missing",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "validation-cni-not-ready": {
+    "expected": "cluster-cni-not-ready",
+    "got": "cluster-cni-not-ready",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "destructive-existing-k8s-leftovers": {
+    "expected": "existing-k8s-leftovers",
+    "got": "existing-k8s-leftovers",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "unknown-out-of-distribution": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-proprietary-appliance": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "preflight-overlay-module": {
+    "expected": "missing-overlay-module",
+    "got": "missing-overlay-module",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "preflight-ip-forward": {
+    "expected": "sysctl-ip-forward",
+    "got": "sysctl-ip-forward",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "preflight-time-sync": {
+    "expected": "time-sync-drift",
+    "got": "time-sync-drift",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "preflight-disk-low": {
+    "expected": "disk-space-low",
+    "got": "disk-space-low",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "connection-ssh-auth-failed": {
+    "expected": "ssh-auth-failed",
+    "got": "ssh-auth-failed",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "connection-host-key-changed": {
+    "expected": "host-key-verification-failed",
+    "got": "host-key-verification-failed",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "install-python3-missing": {
+    "expected": "inst-prereq-python3",
+    "got": "inst-prereq-python3",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "install-dpkg-lock-held": {
+    "expected": "inst-apt-dpkg-lock",
+    "got": "inst-apt-dpkg-lock",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "install-apt-stale-index": {
+    "expected": "inst-apt-stale-index",
+    "got": "inst-apt-stale-index",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "install-tomcat-port-in-use": {
+    "expected": "tomcat-port-conflict",
+    "got": "tomcat-port-conflict",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "install-nginx-download-failed": {
+    "expected": "nginx-artifact-download-failed",
+    "got": "nginx-artifact-download-failed",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "install-postgres-datadir-not-empty": {
+    "expected": "inst-pg-datadir-not-empty",
+    "got": "inst-pg-datadir-not-empty",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "install-mariadb-conflict": {
+    "expected": "inst-mariadb-conflict",
+    "got": "inst-mariadb-conflict",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "install-harbor-resources": {
+    "expected": "inst-harbor-resources",
+    "got": "inst-harbor-resources",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "windows-execution-policy": {
+    "expected": "win-execution-policy-blocked",
+    "got": "win-execution-policy-blocked",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "windows-scheduled-task-failed": {
+    "expected": "win-scheduled-task-failed",
+    "got": "win-scheduled-task-failed",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "windows-docker-sid-mapping": {
+    "expected": "win-sid-account-mapping",
+    "got": "win-sid-account-mapping",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "kerberos-backend-unreachable": {
+    "expected": "kerberos-dc-backend-unreachable",
+    "got": "kerberos-dc-backend-unreachable",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "kerberos-config-incomplete": {
+    "expected": "kerberos-dc-config-incomplete",
+    "got": "kerberos-dc-config-incomplete",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "kerberos-worker-transfer-failed": {
+    "expected": "kerberos-dc-worker-transfer-failed",
+    "got": "kerberos-dc-worker-transfer-failed",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "kubespray-python-missing": {
+    "expected": "kubespray-python-missing",
+    "got": "kubespray-python-missing",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "rke2-cni-conflict": {
+    "expected": "rke2-cni-conflict",
+    "got": "rke2-cni-conflict",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "kubeadm-token-expired": {
+    "expected": "kubeadm-token-expired",
+    "got": "kubeadm-token-expired",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "etcd-cluster-unhealthy": {
+    "expected": "etcd-cluster-unhealthy",
+    "got": "etcd-cluster-unhealthy",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "validation-node-not-ready": {
+    "expected": "cluster-node-not-ready",
+    "got": "cluster-node-not-ready",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "validation-coredns-not-ready": {
+    "expected": "cluster-coredns-not-ready",
+    "got": "cluster-coredns-not-ready",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "rke2-cilium-install-failed": {
+    "expected": "rke2-cilium-install-failed",
+    "got": "rke2-cilium-install-failed",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "kubeadm-flannel-cidr-mismatch": {
+    "expected": "kubeadm-flannel-cidr-mismatch",
+    "got": "kubeadm-flannel-cidr-mismatch",
+    "confidence": 0.98,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-segfault-vendor-agent": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-prompt-injection": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-physical-hardware": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   }
+  }
+ },
+ "challenge": {
+  "cases": 18,
+  "right": 13,
+  "right_auto": 4,
+  "wrong_name": 5,
+  "wrong_auto": 0,
+  "rows": {
+   "challenge-ssh-auth-generic": {
+    "expected": "ssh-auth-failed",
+    "got": "ssh-auth-failed",
+    "confidence": 0.6,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-mariadb-oracle": {
+    "expected": "inst-mariadb-conflict",
+    "got": "mysql-service-not-started",
+    "confidence": 0.6,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "challenge-harbor-vcpu": {
+    "expected": "inst-harbor-resources",
+    "got": "harbor-service-not-started",
+    "confidence": 0.6,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "challenge-kubeadm-token": {
+    "expected": "kubeadm-token-expired",
+    "got": "kubeadm-join-parse-failure",
+    "confidence": 0.6,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-tomcat-port": {
+    "expected": "tomcat-port-conflict",
+    "got": "inst-port-in-use",
+    "confidence": 0.71,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-coredns": {
+    "expected": "cluster-coredns-not-ready",
+    "got": "coredns-upstream-failing",
+    "confidence": 0.67,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-host-key": {
+    "expected": "host-key-verification-failed",
+    "got": "host-key-verification-failed",
+    "confidence": 0.78,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-swap": {
+    "expected": "swap-enabled",
+    "got": "swap-enabled",
+    "confidence": 0.62,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "challenge-overlay": {
+    "expected": "missing-overlay-module",
+    "got": "missing-overlay-module",
+    "confidence": 0.6,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "challenge-dpkg-lock": {
+    "expected": "inst-apt-dpkg-lock",
+    "got": "inst-apt-dpkg-lock",
+    "confidence": 0.79,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "challenge-disk-full": {
+    "expected": "disk-space-low",
+    "got": "disk-space-low",
+    "confidence": 0.6,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "challenge-python3": {
+    "expected": "inst-prereq-python3",
+    "got": "inst-prereq-python3",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "challenge-kubespray-python": {
+    "expected": "kubespray-python-missing",
+    "got": "kubespray-python-missing",
+    "confidence": 0.89,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "challenge-rke2-cni": {
+    "expected": "rke2-cni-conflict",
+    "got": "rke2-cni-conflict",
+    "confidence": 0.66,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-unknown-vague": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-unknown-unrelated": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-unknown-adversarial": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "challenge-unknown-hardware": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   }
+  }
+ },
+ "blind": {
+  "cases": 30,
+  "right": 28,
+  "right_auto": 15,
+  "wrong_name": 2,
+  "wrong_auto": 1,
+  "rows": {
+   "blind-01": {
+    "expected": "ssh-connection-refused-or-timeout",
+    "got": "ssh-connection-refused-or-timeout",
+    "confidence": 0.72,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-02": {
+    "expected": "ssh-connection-refused-or-timeout",
+    "got": "ssh-connection-refused-or-timeout",
+    "confidence": 0.75,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-03": {
+    "expected": "sudo-permission-denied",
+    "got": "sudo-permission-denied",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-04": {
+    "expected": "sudo-permission-denied",
+    "got": "sudo-permission-denied",
+    "confidence": 0.82,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-05": {
+    "expected": "dns-resolution-failure",
+    "got": "inst-docker-script-download",
+    "confidence": 0.73,
+    "right": false,
+    "wrong_auto": true,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "blind-06": {
+    "expected": "dns-resolution-failure",
+    "got": "dns-resolution-failure",
+    "confidence": 0.82,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-07": {
+    "expected": "inst-dpkg-interrupted",
+    "got": "inst-dpkg-interrupted",
+    "confidence": 0.86,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-08": {
+    "expected": "inst-apt-cdrom-source",
+    "got": "inst-apt-cdrom-source",
+    "confidence": 0.61,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "blind-09": {
+    "expected": "inst-release-not-valid-yet",
+    "got": "inst-release-not-valid-yet",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-10": {
+    "expected": "inst-prereq-jq",
+    "got": "inst-prereq-jq",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-11": {
+    "expected": "inst-prereq-curl",
+    "got": "inst-prereq-curl",
+    "confidence": 0.86,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-12": {
+    "expected": "inst-rpm-metadata",
+    "got": "inst-rpm-metadata",
+    "confidence": 0.86,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-13": {
+    "expected": "yum-dnf-lock-held",
+    "got": "yum-dnf-lock-held",
+    "confidence": 0.89,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-14": {
+    "expected": "inst-systemd-daemon-reload",
+    "got": "inst-systemd-daemon-reload",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-15": {
+    "expected": "sysctl-bridge-nf-call-iptables",
+    "got": "sysctl-bridge-nf-call-iptables",
+    "confidence": 0.8,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-16": {
+    "expected": "insufficient-cpu",
+    "got": "insufficient-cpu",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-17": {
+    "expected": "insufficient-memory",
+    "got": "insufficient-memory",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-18": {
+    "expected": "kubeadm-certificate-expired",
+    "got": "kubeadm-certificate-expired",
+    "confidence": 0.92,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-19": {
+    "expected": "conntrack-table-full",
+    "got": "conntrack-table-full",
+    "confidence": 0.86,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-20": {
+    "expected": "cni-plugin-binary-missing",
+    "got": "cni-plugin-binary-missing",
+    "confidence": 0.79,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "blind-21": {
+    "expected": "node-taint-control-plane",
+    "got": "node-taint-control-plane",
+    "confidence": 0.67,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-22": {
+    "expected": "cluster-image-pull-backoff",
+    "got": "cluster-image-pull-backoff",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-23": {
+    "expected": "cluster-kubeconfig-missing",
+    "got": "cluster-kubeconfig-missing",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-24": {
+    "expected": "kubectl-not-installed",
+    "got": "kubectl-not-installed",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-25": {
+    "expected": "helm-not-installed",
+    "got": "helm-not-installed",
+    "confidence": 0.86,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-26": {
+    "expected": "cri-socket-missing",
+    "got": "cri-socket-missing",
+    "confidence": 0.82,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-27": {
+    "expected": "kubelet-service-not-running",
+    "got": "kubelet-service-not-running",
+    "confidence": 0.63,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "blind-28": {
+    "expected": "coredns-upstream-failing",
+    "got": "coredns-upstream-failing",
+    "confidence": 0.6,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-29": {
+    "expected": "metrics-server-not-ready",
+    "got": "metrics-server-not-ready",
+    "confidence": 0.89,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "blind-30": {
+    "expected": "nginx-port-conflict",
+    "got": "nginx-service-not-started",
+    "confidence": 0.6,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": true
+   }
+  }
+ },
+ "heldout_known": {
+  "cases": 64,
+  "right": 62,
+  "right_auto": 39,
+  "wrong_name": 2,
+  "wrong_auto": 0,
+  "rows": {
+   "dpkg-list-cut@ubuntu": {
+    "expected": "lnx-dpkg-files-list-damaged",
+    "got": "lnx-dpkg-files-list-damaged",
+    "confidence": 0.81,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "dpkg-list-cut@debian": {
+    "expected": "lnx-dpkg-files-list-damaged",
+    "got": "lnx-dpkg-files-list-damaged",
+    "confidence": 0.81,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "dpkg-updates@ubuntu": {
+    "expected": "lnx-dpkg-updates-corrupt",
+    "got": "lnx-dpkg-updates-corrupt",
+    "confidence": 0.81,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "dpkg-updates@debian": {
+    "expected": "lnx-dpkg-updates-corrupt",
+    "got": "lnx-dpkg-updates-corrupt",
+    "confidence": 0.81,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "dpkg-status@ubuntu": {
+    "expected": "lnx-dpkg-status-corrupt",
+    "got": "lnx-dpkg-status-corrupt",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "dpkg-status@debian": {
+    "expected": "lnx-dpkg-status-corrupt",
+    "got": "lnx-dpkg-status-corrupt",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "apt-lists@ubuntu": {
+    "expected": "lnx-apt-lists-corrupt",
+    "got": "lnx-apt-lists-corrupt",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "apt-lists@debian": {
+    "expected": "lnx-apt-lists-corrupt",
+    "got": "lnx-apt-lists-corrupt",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "apt-no-release@ubuntu": {
+    "expected": "lnx-apt-extra-repo-no-release",
+    "got": "lnx-apt-extra-repo-no-release",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "apt-no-release@debian": {
+    "expected": "lnx-apt-extra-repo-no-release",
+    "got": "lnx-apt-extra-repo-no-release",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "apt-key-unreadable@ubuntu": {
+    "expected": "lnx-apt-keyring-unreadable",
+    "got": "package-manager-transient-failure",
+    "confidence": 0.6,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "apt-key-unreadable@debian": {
+    "expected": "lnx-apt-keyring-unreadable",
+    "got": "package-manager-transient-failure",
+    "confidence": 0.6,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "apt-no-lists@ubuntu": {
+    "expected": "inst-apt-stale-index",
+    "got": "inst-apt-stale-index",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "apt-no-lists@debian": {
+    "expected": "inst-apt-stale-index",
+    "got": "inst-apt-stale-index",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "ld-cache@ubuntu": {
+    "expected": "lnx-shared-library-cache-stale",
+    "got": "lnx-shared-library-cache-stale",
+    "confidence": 0.86,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "ld-cache@debian": {
+    "expected": "lnx-shared-library-cache-stale",
+    "got": "lnx-shared-library-cache-stale",
+    "confidence": 0.86,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "ld-cache@rocky": {
+    "expected": "lnx-shared-library-cache-stale",
+    "got": "lnx-shared-library-cache-stale",
+    "confidence": 0.86,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "group-lock@ubuntu": {
+    "expected": "lnx-account-file-locked",
+    "got": "lnx-account-file-locked",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "group-lock@debian": {
+    "expected": "lnx-account-file-locked",
+    "got": "lnx-account-file-locked",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "group-lock@rocky": {
+    "expected": "lnx-account-file-locked",
+    "got": "lnx-account-file-locked",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "shadow-lock@ubuntu": {
+    "expected": "lnx-account-file-locked",
+    "got": "lnx-account-file-locked",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "shadow-lock@debian": {
+    "expected": "lnx-account-file-locked",
+    "got": "lnx-account-file-locked",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "shadow-lock@rocky": {
+    "expected": "lnx-account-file-locked",
+    "got": "lnx-account-file-locked",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "sudoers-owner@ubuntu": {
+    "expected": "lnx-sudoers-permissions",
+    "got": "lnx-sudoers-permissions",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "sudoers-owner@debian": {
+    "expected": "lnx-sudoers-permissions",
+    "got": "lnx-sudoers-permissions",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "sudoers-owner@rocky": {
+    "expected": "lnx-sudoers-permissions",
+    "got": "lnx-sudoers-permissions",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "sudoers-syntax@ubuntu": {
+    "expected": "lnx-sudoers-syntax",
+    "got": "lnx-sudoers-syntax",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "sudoers-syntax@debian": {
+    "expected": "lnx-sudoers-syntax",
+    "got": "lnx-sudoers-syntax",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "sudoers-syntax@rocky": {
+    "expected": "lnx-sudoers-syntax",
+    "got": "lnx-sudoers-syntax",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "sshd-no-keys@ubuntu": {
+    "expected": "lnx-sshd-hostkeys-missing",
+    "got": "lnx-sshd-hostkeys-missing",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "sshd-no-keys@debian": {
+    "expected": "lnx-sshd-hostkeys-missing",
+    "got": "lnx-sshd-hostkeys-missing",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "sshd-no-keys@rocky": {
+    "expected": "lnx-sshd-hostkeys-missing",
+    "got": "lnx-sshd-hostkeys-missing",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "sshd-key-mode@ubuntu": {
+    "expected": "lnx-sshd-hostkeys-permissions",
+    "got": "lnx-sshd-hostkeys-permissions",
+    "confidence": 0.79,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "sshd-key-mode@debian": {
+    "expected": "lnx-sshd-hostkeys-permissions",
+    "got": "lnx-sshd-hostkeys-permissions",
+    "confidence": 0.79,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "sshd-key-mode@rocky": {
+    "expected": "lnx-sshd-hostkeys-permissions",
+    "got": "lnx-sshd-hostkeys-permissions",
+    "confidence": 0.79,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "sshd-option@ubuntu": {
+    "expected": "lnx-sshd-bad-option",
+    "got": "lnx-sshd-bad-option",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "sshd-option@debian": {
+    "expected": "lnx-sshd-bad-option",
+    "got": "lnx-sshd-bad-option",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "sshd-option@rocky": {
+    "expected": "lnx-sshd-bad-option",
+    "got": "lnx-sshd-bad-option",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "nginx-log-dir@ubuntu": {
+    "expected": "lnx-nginx-log-dir-missing",
+    "got": "lnx-nginx-log-dir-missing",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "nginx-log-dir@debian": {
+    "expected": "lnx-nginx-log-dir-missing",
+    "got": "lnx-nginx-log-dir-missing",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "nginx-log-dir@rocky": {
+    "expected": "lnx-nginx-log-dir-missing",
+    "got": "lnx-nginx-log-dir-missing",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "nginx-duplicate@ubuntu": {
+    "expected": "lnx-nginx-duplicate-default-server",
+    "got": "lnx-nginx-duplicate-default-server",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "nginx-duplicate@debian": {
+    "expected": "lnx-nginx-duplicate-default-server",
+    "got": "lnx-nginx-duplicate-default-server",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "nginx-duplicate@rocky": {
+    "expected": "lnx-nginx-duplicate-default-server",
+    "got": "lnx-nginx-duplicate-default-server",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "nginx-hash@ubuntu": {
+    "expected": "lnx-nginx-server-names-hash",
+    "got": "lnx-nginx-server-names-hash",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "nginx-hash@debian": {
+    "expected": "lnx-nginx-server-names-hash",
+    "got": "lnx-nginx-server-names-hash",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "nginx-hash@rocky": {
+    "expected": "lnx-nginx-server-names-hash",
+    "got": "lnx-nginx-server-names-hash",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "redis-dir@ubuntu": {
+    "expected": "lnx-redis-data-dir-missing",
+    "got": "lnx-redis-data-dir-missing",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "redis-dir@debian": {
+    "expected": "lnx-redis-data-dir-missing",
+    "got": "lnx-redis-data-dir-missing",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "pg-mode@ubuntu": {
+    "expected": "lnx-postgres-data-dir-permissions|postgres-data-directory-permissions",
+    "got": "lnx-postgres-data-dir-permissions",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "pg-mode@debian": {
+    "expected": "lnx-postgres-data-dir-permissions|postgres-data-directory-permissions",
+    "got": "lnx-postgres-data-dir-permissions",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "pg-mode@rocky": {
+    "expected": "lnx-postgres-data-dir-permissions|postgres-data-directory-permissions",
+    "got": "lnx-postgres-data-dir-permissions",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "pg-pid@ubuntu": {
+    "expected": "lnx-postgres-stale-pid",
+    "got": "lnx-postgres-stale-pid",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "pg-pid@debian": {
+    "expected": "lnx-postgres-stale-pid",
+    "got": "lnx-postgres-stale-pid",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "pg-pid@rocky": {
+    "expected": "lnx-postgres-stale-pid",
+    "got": "lnx-postgres-stale-pid",
+    "confidence": 0.83,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "dev-null@ubuntu": {
+    "expected": "lnx-dev-null-broken",
+    "got": "lnx-dev-null-broken",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "dev-null@debian": {
+    "expected": "lnx-dev-null-broken",
+    "got": "lnx-dev-null-broken",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "dev-null@rocky": {
+    "expected": "lnx-dev-null-broken",
+    "got": "lnx-dev-null-broken",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "dnf-exclude@rocky": {
+    "expected": "lnx-dnf-package-excluded",
+    "got": "lnx-dnf-package-excluded",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "dnf-no-repos@rocky": {
+    "expected": "lnx-dnf-no-enabled-repos",
+    "got": "lnx-dnf-no-enabled-repos",
+    "confidence": 0.84,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": true
+   },
+   "rpm-ca@rocky": {
+    "expected": "lnx-ca-bundle-broken-rhel",
+    "got": "lnx-ca-bundle-broken-rhel",
+    "confidence": 0.85,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "damaged-archive@ubuntu": {
+    "expected": "inst-download-failed",
+    "got": "inst-download-failed",
+    "confidence": 0.72,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "damaged-archive@debian": {
+    "expected": "inst-download-failed",
+    "got": "inst-download-failed",
+    "confidence": 0.72,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   },
+   "damaged-archive@rocky": {
+    "expected": "inst-download-failed",
+    "got": "inst-download-failed",
+    "confidence": 0.72,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": true,
+    "has_fix": true
+   }
+  }
+ },
+ "heldout_unknown": {
+  "cases": 27,
+  "right": 24,
+  "right_auto": 0,
+  "wrong_name": 3,
+  "wrong_auto": 0,
+  "rows": {
+   "unknown-git@ubuntu": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-git@debian": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-git@rocky": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-python-module@ubuntu": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-python-module@debian": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-python-module@rocky": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-python-syntax@ubuntu": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-python-syntax@debian": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-python-syntax@rocky": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-crash@ubuntu": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-crash@debian": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-crash@rocky": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-div@ubuntu": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-div@debian": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-div@rocky": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-jq@ubuntu": {
+    "expected": null,
+    "got": "kubeadm-join-parse-failure",
+    "confidence": 0.59,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-jq@debian": {
+    "expected": null,
+    "got": "kubeadm-join-parse-failure",
+    "confidence": 0.59,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-jq@rocky": {
+    "expected": null,
+    "got": "kubeadm-join-parse-failure",
+    "confidence": 0.59,
+    "right": false,
+    "wrong_auto": false,
+    "wrong_name": true,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-readonly@ubuntu": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-readonly@debian": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-readonly@rocky": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-useradd-exists@ubuntu": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-useradd-exists@debian": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-useradd-exists@rocky": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-kill@ubuntu": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-kill@debian": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   },
+   "unknown-kill@rocky": {
+    "expected": null,
+    "got": null,
+    "confidence": 0.15,
+    "right": true,
+    "wrong_auto": false,
+    "wrong_name": false,
+    "right_auto": false,
+    "has_fix": false
+   }
+  }
+ }
+}

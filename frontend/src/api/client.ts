@@ -173,6 +173,8 @@ export const api = {
   startKerberos: (id: any, payload: any) => request(`/projects/${id}/kerberos`, { method: 'POST', body: JSON.stringify(payload) }),
   getKerberos: (id: any) => request(`/projects/${id}/kerberos`),
 
+  searchCommands: (query: string, system: string) => request('/knowledge/commands/search', { method: 'POST', body: JSON.stringify({ query, system }) }),
+  explainCommand: (command: string) => request('/knowledge/commands/explain', { method: 'POST', body: JSON.stringify({ command }) }),
   listCredentials: () => request('/vault/credentials'),
   createCredential: (payload: any) => request('/vault/credentials', { method: 'POST', body: JSON.stringify(payload) }),
   updateCredential: (ref: any, payload: any) => request(`/vault/credentials/${encodeURIComponent(ref)}`, { method: 'PUT', body: JSON.stringify(payload) }),

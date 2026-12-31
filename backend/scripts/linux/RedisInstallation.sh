@@ -14,6 +14,28 @@ STARTED="$(date -Is)"
 fail(){ echo "ERROR: $*" >&2; exit 1; }
 log(){ printf '[%s] %s\n' "$(date -Is)" "$*" | tee -a "$LOG"; }
 audit(){ jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg event "$1" --arg detail "${2:-}" '{timestamp:$ts,event:$event,detail:$detail}' >> "$AUDIT"; }
+# A re-run must leave what is already right untouched: steps that find their
+# work done log and audit "skipped" instead of rewriting or restarting.
+skip(){ log "$1: already done; skipping ($2)"; audit "$1" "skipped $2"; }
+# cmp lives in diffutils, which minimal RHEL-family images lack; sha256sum is coreutils.
+same_file(){ if command -v cmp >/dev/null 2>&1; then cmp -s "$1" "$2"; else [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; fi; }
+# Writes stdin to $1 only when the content differs. Returns 0 when it wrote, 1 when unchanged.
+put_file(){ local p="$1" m="${2:-0644}" t; t="$(mktemp)"; cat > "$t"; if [[ -f "$p" ]] && same_file "$t" "$p"; then rm -f "$t"; return 1; fi; install -D -m "$m" "$t" "$p"; rm -f "$t"; return 0; }
+# True when the running service started before one of these files was written: an earlier run stopped between
+# writing and restarting. Without this, a retry would see identical files and never apply them.
+stale_service(){
+  local svc="$1" started f; shift
+  if [[ "$(systemctl show -p NeedDaemonReload "$svc" 2>/dev/null)" == *=yes ]]; then systemctl daemon-reload; return 0; fi
+  started="$(systemctl show -p ActiveEnterTimestamp "$svc" 2>/dev/null | cut -d= -f2-)"; [[ -n "$started" ]] || return 1
+  started="$(date -d "$started" +%s 2>/dev/null)" || return 1
+  for f in "$@"; do if [[ -e "$f" ]] && (( $(stat -c %Y "$f") > started )); then return 0; fi; done
+  return 1
+}
+# chown/chmod only when owner, group or mode differ, so unchanged paths keep their ctime.
+ensure_owner_mode(){ local path="$1" owner="$2" group="$3" mode="$4"
+  [[ "$(stat -c '%U:%G %a' "$path")" == "$owner:$group $mode" ]] && return 0
+  chown "$owner:$group" "$path"; chmod "$mode" "$path"; audit ownership_fixed "$path=$owner:$group/$mode"
+}
 status(){ jq -n --arg status "$1" --arg message "$2" --arg started "$STARTED" --arg updated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{status:$status,message:$message,started_at:$started,updated_at:$updated}' > "$STATUS"; }
 cleanup(){
   rc=$?
@@ -106,9 +128,14 @@ quiet_distro_service() {
   local unit
   for unit in redis-server.service redis.service redis6.service valkey.service; do
     if systemctl cat "$unit" >/dev/null 2>&1; then
-      systemctl disable --now "$unit" >/dev/null 2>&1 || true
-      log "Stopped and disabled the distro default $unit (KubeForge runs redis-<instance>.service units)."
-      audit distro_service_disabled "$unit"
+      # Only act when it is still enabled or running; a re-run then changes nothing.
+      if systemctl is-enabled --quiet "$unit" 2>/dev/null || systemctl is-active --quiet "$unit" 2>/dev/null; then
+        systemctl disable --now "$unit" >/dev/null 2>&1 || true
+        log "Stopped and disabled the distro default $unit (KubeForge runs redis-<instance>.service units)."
+        audit distro_service_disabled "$unit"
+      else
+        skip distro_service_disabled "$unit already stopped and disabled"
+      fi
     fi
   done
 }
@@ -116,7 +143,7 @@ quiet_distro_service() {
 if [[ -n "$SERVER_BIN" ]] && owned_by_kubeforge; then
   log "Redis at $SERVER_BIN was installed by an earlier KubeForge run; reusing it."
   audit redis_reused "$SERVER_BIN"
-  touch "$OWNED_MARKER"
+  [[ -f "$OWNED_MARKER" ]] || touch "$OWNED_MARKER"
   quiet_distro_service
 elif [[ -z "$SERVER_BIN" ]]; then
   log "Installing Redis from the operating-system repository."
@@ -167,8 +194,11 @@ for ((i=0;i<COUNT;i++)); do
   if [[ "$REMOTE" == true && -z "$PASSWORD" ]]; then
     fail "Instance $NAME: remote access needs a Redis password. Set one, or keep remote access off."
   fi
+  RUN_GROUP="$(id -gn "$RUN_USER")"
   mkdir -p "$DATA" "$CONF_DIR" "$LOG_PATH"
-  chown "$RUN_USER": "$DATA" "$LOG_PATH"; chown root:"$RUN_USER" "$CONF_DIR"; chmod 750 "$DATA" "$LOG_PATH" "$CONF_DIR"
+  ensure_owner_mode "$DATA" "$RUN_USER" "$RUN_GROUP" 750
+  ensure_owner_mode "$LOG_PATH" "$RUN_USER" "$RUN_GROUP" 750
+  ensure_owner_mode "$CONF_DIR" root "$RUN_USER" 750
   # Data kept by an uninstall may belong to an older account with another uid.
   if [[ -n "$(find "$DATA" -mindepth 1 \( ! -user "$RUN_USER" -o ! -group "$RUN_USER" \) -print -quit 2>/dev/null)" ]]; then
     chown -R "$RUN_USER": "$DATA"; audit data_reowned "$DATA"
@@ -179,12 +209,15 @@ for ((i=0;i<COUNT;i++)); do
     mkdir -p "$(dirname "$DEST_LINK")"
     if [[ -L "$DEST_LINK" ]]; then
       [[ "$(readlink -f "$DEST_LINK")" == "$(readlink -f "$SOURCE_LINK")" ]] || fail "Symlink destination points elsewhere: $DEST_LINK"
-      log "Correct symlink exists; skipping $DEST_LINK."
+      skip symlink "Correct symlink exists: $DEST_LINK"
     elif [[ -e "$DEST_LINK" ]]; then fail "Symlink destination exists and is not a symlink: $DEST_LINK"
     else ln -s "$SOURCE_LINK" "$DEST_LINK"; audit symlink_created "$DEST_LINK -> $SOURCE_LINK"; fi
   fi
   if [[ "$REMOTE" == true ]]; then BIND="0.0.0.0"; else BIND="127.0.0.1"; fi
-  if [[ ! -f "$CONF" ]]; then
+  # Render the config and write it only on a difference: an unchanged config is
+  # left alone (no restart), a changed one (new port, password, ...) is applied.
+  CHANGED=0; CONF_EXISTED=false; [[ -f "$CONF" ]] && CONF_EXISTED=true
+  if put_file "$CONF" 640 < <(
     {
       echo "# Managed by KubeForge (RedisInstallation.sh) - instance $NAME"
       echo "bind $BIND"
@@ -199,12 +232,17 @@ for ((i=0;i<COUNT;i++)); do
       echo "maxmemory-policy $POLICY"
       # Under set -e a group must not end on a failed test, so use if, not &&.
       if [[ -n "$PASSWORD" ]]; then echo "requirepass \"$PASSWORD\""; fi
-    } > "$CONF"
-    chown root:"$RUN_USER" "$CONF"; chmod 640 "$CONF"
-    audit redis_config_created "instance=$NAME;port=$PORT;bind=$BIND"
-  else log "Existing config $CONF preserved."; audit redis_config_preserved "$CONF"; fi
-  if [[ ! -f "$UNIT" ]]; then
-    cat > "$UNIT" <<EOF
+    }); then
+    CHANGED=1
+    chown root:"$RUN_USER" "$CONF"
+    if [[ "$CONF_EXISTED" == true ]]; then audit redis_config_updated "instance=$NAME;port=$PORT;bind=$BIND"
+    else audit redis_config_created "instance=$NAME;port=$PORT;bind=$BIND"; fi
+  else
+    skip redis_config "$CONF already matches the configuration"
+    ensure_owner_mode "$CONF" root "$RUN_USER" 640
+  fi
+  UNIT_EXISTED=false; [[ -f "$UNIT" ]] && UNIT_EXISTED=true
+  if put_file "$UNIT" 644 <<EOF
 [Unit]
 Description=Redis instance $NAME
 After=network.target
@@ -219,22 +257,34 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
-    audit systemd_unit_created "$SERVICE"
-  else log "Existing unit $SERVICE preserved."; audit systemd_unit_preserved "$SERVICE"; fi
-  systemctl daemon-reload
-  systemctl enable --now "$SERVICE"
+  then
+    CHANGED=1
+    if [[ "$UNIT_EXISTED" == true ]]; then audit systemd_unit_updated "$SERVICE"; else audit systemd_unit_created "$SERVICE"; fi
+    systemctl daemon-reload
+  else
+    skip systemd_unit "$UNIT unchanged; no daemon-reload"
+  fi
+  if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then skip service_enabled "$SERVICE already enabled"
+  else systemctl enable "$SERVICE"; audit service_enabled "$SERVICE"; fi
+  # Restart only when this instance's config or unit changed; start when stopped.
+  if (( ! CHANGED )) && stale_service "$SERVICE" "$CONF" "$UNIT"; then CHANGED=1; fi
+  if ! systemctl is-active --quiet "$SERVICE"; then systemctl start "$SERVICE"; audit service_started "$SERVICE"
+  elif (( CHANGED )); then systemctl restart "$SERVICE"; audit service_restarted "$SERVICE"
+  else skip service_running "$SERVICE already active with current config"; fi
   ok=false
   for _ in $(seq 1 20); do
-    if REDISCLI_AUTH="$PASSWORD" "$CLI_BIN" -h 127.0.0.1 -p "$PORT" ping 2>/dev/null | grep -q PONG; then ok=true; break; fi
+    if REDISCLI_AUTH="$PASSWORD" "$CLI_BIN" -h 127.0.0.1 -p "$PORT" ping 2>/dev/null | grep PONG >/dev/null; then ok=true; break; fi
     sleep 1
   done
   [[ "$ok" == true ]] || fail "Redis instance $NAME did not answer PING on port $PORT: systemctl status $SERVICE; journalctl -u $SERVICE"
   # Firewall is opt-in and only modified if an already-active supported firewall exists.
   if [[ "$REMOTE" == true ]]; then
     if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-      firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1 || { firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; }
+      if firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1; then skip firewall_rule "firewalld:$PORT/tcp already open"
+      else firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; fi
     elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep 'Status: active' >/dev/null; then
-      ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null || { ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; }
+      if ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null; then skip firewall_rule "ufw:$PORT/tcp already allowed"
+      else ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; fi
     else log "No supported active firewall detected; leaving firewall unchanged."; audit firewall_skipped "inactive or unsupported"; fi
   else audit firewall_skipped "remote_access=false"; fi
   log "Instance $NAME active: redis://$BIND:$PORT ($SERVICE)"; audit instance_ready "name=$NAME;port=$PORT;service=$SERVICE"

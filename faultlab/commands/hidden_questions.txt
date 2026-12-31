@@ -1,0 +1,113 @@
+# os | question | accepted programs. Written 2026-12-31 BEFORE the command knowledge was built. Never tune on this file.
+linux | which process is using port 8080 | ss lsof fuser netstat
+linux | how much free disk space is left | df
+linux | find which folder is eating the disk | du ncdu
+linux | show memory usage of the server | free top htop vmstat
+linux | see the last lines of a log and keep watching it | tail journalctl
+linux | check why a service did not start | systemctl journalctl
+linux | make a service start at boot | systemctl chkconfig update-rc.d
+linux | kill a program that is stuck | kill pkill killall
+linux | open a port in the firewall on redhat | firewall-cmd
+linux | allow port 443 in ubuntu firewall | ufw
+linux | change the owner of a folder and everything in it | chown
+linux | make a script executable | chmod
+linux | load a kernel module | modprobe insmod
+linux | list loaded kernel modules | lsmod
+linux | change a kernel setting without reboot | sysctl
+linux | turn off swap | swapoff
+linux | look up the ip address of a domain name | dig nslookup host getent
+linux | show my server's ip addresses | ip ifconfig hostname
+linux | show the default gateway | ip route netstat
+linux | set the server host name | hostnamectl hostname
+linux | sync the clock with time servers | chronyc chronyd ntpdate ntpq timedatectl
+linux | set the timezone | timedatectl
+linux | which package does this file belong to | dpkg rpm dnf apt-file yum dpkg-query
+linux | remove a package together with its config files | apt apt-get dpkg
+linux | stop a package from being upgraded | apt-mark dnf yum
+linux | unpack a tar.gz file | tar
+linux | download a file from a url | curl wget
+linux | copy a folder to another server | scp rsync
+linux | check when a tls certificate expires | openssl
+linux | make a new ssh key | ssh-keygen
+linux | put my public key on a remote machine | ssh-copy-id
+linux | add a user to a group | usermod gpasswd adduser
+linux | lock a user account | passwd usermod
+linux | see who is logged in now | who w users
+linux | schedule a job every night | crontab at systemd-run
+linux | search for a word inside all files of a directory | grep rg egrep
+linux | replace text in a file | sed perl
+linux | show selinux mode | getenforce sestatus
+linux | temporarily disable selinux | setenforce
+linux | list disks and partitions | lsblk fdisk parted blkid
+linux | mount a network share | mount mount.nfs mount.cifs mount.smb3
+linux | grow an ext4 filesystem after enlarging the disk | resize2fs
+linux | extend a logical volume | lvextend lvresize
+linux | see cpu information | lscpu nproc
+linux | trace the network path to a host | traceroute tracepath mtr
+linux | capture network packets | tcpdump tshark
+linux | list running containers | docker podman crictl ctr nerdctl
+linux | read logs of a container | docker podman crictl nerdctl
+linux | add a helm chart repository | helm
+linux | check disk input output load | iostat iotop vmstat
+windows | restart a windows service | Restart-Service sc net
+windows | list services that are stopped | Get-Service sc
+windows | make a service start automatically | Set-Service sc
+windows | open port 8080 in windows firewall | New-NetFirewallRule netsh
+windows | show firewall rules | Get-NetFirewallRule Show-NetFirewallRule netsh
+windows | see which process listens on a port | Get-NetTCPConnection netstat
+windows | test if a port is reachable on another server | Test-NetConnection
+windows | show ip address settings | Get-NetIPConfiguration Get-NetIPAddress ipconfig
+windows | change dns server of a network card | Set-DnsClientServerAddress netsh
+windows | clear dns cache | Clear-DnsClientCache ipconfig
+windows | look up a dns name | Resolve-DnsName nslookup
+windows | set a static ip | New-NetIPAddress Set-NetIPAddress netsh
+windows | add a network route | New-NetRoute route
+windows | join the computer to a domain | Add-Computer netdom
+windows | rename the computer | Rename-Computer netdom
+windows | reboot the server | Restart-Computer shutdown
+windows | install a windows feature such as iis | Install-WindowsFeature Enable-WindowsOptionalFeature Add-WindowsFeature dism
+windows | see which roles are installed | Get-WindowsFeature Get-WindowsOptionalFeature
+windows | read errors from the event log | Get-WinEvent Get-EventLog wevtutil
+windows | stop a process by name | Stop-Process taskkill
+windows | list running processes | Get-Process tasklist
+windows | show free space on drives | Get-Volume Get-PSDrive Get-Disk
+windows | create a new partition | New-Partition diskpart
+windows | format a disk volume | Format-Volume format
+windows | unzip a file | Expand-Archive
+windows | zip a folder | Compress-Archive
+windows | download a file from the internet | Invoke-WebRequest Start-BitsTransfer curl certutil
+windows | get the checksum of a file | Get-FileHash certutil
+windows | create a local user | New-LocalUser net
+windows | add someone to the local administrators group | Add-LocalGroupMember net
+windows | create an active directory user | New-ADUser
+windows | unlock a domain account | Unlock-ADAccount
+windows | reset the password of a domain user | Set-ADAccountPassword
+windows | find computers in active directory | Get-ADComputer
+windows | set a service principal name | setspn Set-ADUser Set-ADServiceAccount Set-ADComputer
+windows | make a shared folder | New-SmbShare net
+windows | change folder permissions | Set-Acl icacls
+windows | show installed updates | Get-HotFix
+windows | run a command on a remote server | Invoke-Command Enter-PSSession
+windows | turn on powershell remoting | Enable-PSRemoting winrm
+windows | allow scripts to run | Set-ExecutionPolicy
+windows | create a scheduled task | Register-ScheduledTask New-ScheduledTask schtasks
+windows | create a website in iis | New-Website New-IISSite
+windows | restart an application pool | Restart-WebAppPool
+windows | import a pfx certificate | Import-PfxCertificate certutil
+windows | make a self signed certificate | New-SelfSignedCertificate
+windows | create a virtual machine | New-VM
+windows | read a registry value | Get-ItemProperty Get-ItemPropertyValue reg
+windows | show the last lines of a text file | Get-Content
+windows | repair damaged system files | sfc Repair-WindowsImage dism
+kubernetes | list pods in every namespace | kubectl get
+kubernetes | see why a pod is not starting | kubectl describe|kubectl logs|kubectl get
+kubernetes | restart a deployment | kubectl rollout
+kubernetes | stop new pods from landing on a node | kubectl cordon|kubectl taint|kubectl drain
+kubernetes | empty a node before maintenance | kubectl drain
+kubernetes | go back to the previous version of a deployment | kubectl rollout
+kubernetes | open a shell in a pod | kubectl exec
+kubernetes | change the number of replicas | kubectl scale
+kubernetes | show cpu and memory of nodes | kubectl top
+kubernetes | print a new join command for workers | kubeadm token
+kubernetes | check if certificates of the cluster are expired | kubeadm certs
+kubernetes | reach a pod port from my laptop | kubectl port-forward

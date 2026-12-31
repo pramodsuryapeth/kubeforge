@@ -30,6 +30,26 @@ cleanup(){
   fi
 }
 trap cleanup EXIT
+# Idempotency helpers: a re-run with the same config changes nothing on the machine.
+skip(){ log "$1: already done; skipping ($2)"; audit "$1" "skipped $2"; }
+# same_content A B: true when B exists with A's bytes. cmp is in diffutils, which minimal
+# RHEL-family images lack, so fall back to sha256sum (coreutils, always present).
+same_content(){
+  [[ -f "$2" ]] || return 1
+  if command -v cmp >/dev/null; then cmp -s "$1" "$2"; else [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; fi
+}
+# Writes stdin to $1 only when the content differs. Returns 0 when it wrote, 1 when unchanged.
+put_file(){ local p="$1" m="${2:-0644}" t; t="$(mktemp)"; cat > "$t"; if same_content "$t" "$p"; then rm -f "$t"; return 1; fi; install -D -m "$m" "$t" "$p"; rm -f "$t"; return 0; }
+# True when the running service started before one of these files was written: an earlier run stopped between
+# writing and restarting. Without this, a retry would see identical files and never apply them.
+stale_service(){
+  local svc="$1" started f; shift
+  if [[ "$(systemctl show -p NeedDaemonReload "$svc" 2>/dev/null)" == *=yes ]]; then systemctl daemon-reload; return 0; fi
+  started="$(systemctl show -p ActiveEnterTimestamp "$svc" 2>/dev/null | cut -d= -f2-)"; [[ -n "$started" ]] || return 1
+  started="$(date -d "$started" +%s 2>/dev/null)" || return 1
+  for f in "$@"; do if [[ -e "$f" ]] && (( $(stat -c %Y "$f") > started )); then return 0; fi; done
+  return 1
+}
 [[ $EUID -eq 0 ]] || fail "Run with sudo: sudo $0 [config.json]"
 [[ -f "$CONFIG" ]] || fail "Config file not found: $CONFIG"
 [[ -r /etc/os-release ]] || fail "Cannot identify Linux distribution."
@@ -106,11 +126,14 @@ if [[ -n "$FOREIGN" ]]; then
 fi
 
 CURRENT=""
+BIN_CHANGED=0
 [[ -x "$BIN" ]] && CURRENT="$("$BIN" --version 2>&1 | sed -n 's/.*version \([0-9.]*\).*/\1/p' | head -1)"
 if [[ "$CURRENT" == "$VERSION" ]]; then
   log "Node Exporter $VERSION already installed by KubeForge; reusing the binary."
   audit node_exporter_reused "$VERSION"
+  skip binary_install "node_exporter $VERSION already installed"
 else
+  BIN_CHANGED=1
   TMP="$(mktemp -d)"
   NAME="node_exporter-$VERSION.linux-$ARCH"
   URL="https://github.com/prometheus/node_exporter/releases/download/v$VERSION"
@@ -124,19 +147,29 @@ else
   install -m 0755 "$TMP/$NAME/node_exporter" "$BIN"
   audit node_exporter_installed "$VERSION;$ARCH"
 fi
-touch "$OWNED_MARKER"
+# touch only when missing: rewriting its mtime on every run is a needless change.
+[[ -f "$OWNED_MARKER" ]] || touch "$OWNED_MARKER"
 
 if ! getent passwd "$RUN_USER" >/dev/null 2>&1; then
   # Home under a KubeForge-owned path so the uninstaller knows the account is ours.
   useradd --system --no-create-home --home-dir /var/lib/node-exporter --shell /usr/sbin/nologin "$RUN_USER" 2>/dev/null \
     || useradd --system --no-create-home --home-dir /var/lib/node-exporter --shell /sbin/nologin "$RUN_USER"
   audit service_account_created "$RUN_USER"
+else
+  skip service_account "$RUN_USER exists"
 fi
-mkdir -p "$TEXTFILE_DIR"; chown "$RUN_USER": "$TEXTFILE_DIR"; chmod 755 "$TEXTFILE_DIR"
+# Create, re-own and re-mode only what differs.
+if [[ -d "$TEXTFILE_DIR" && "$(stat -c '%U:%G %a' "$TEXTFILE_DIR")" == "$RUN_USER:$(id -gn "$RUN_USER") 755" ]]; then
+  skip textfile_dir "$TEXTFILE_DIR exists with correct owner and mode"
+else
+  mkdir -p "$TEXTFILE_DIR"; chown "$RUN_USER": "$TEXTFILE_DIR"; chmod 755 "$TEXTFILE_DIR"
+  audit textfile_dir_prepared "$TEXTFILE_DIR"
+fi
 
 ARGS="--web.listen-address=:$PORT --collector.textfile.directory=$TEXTFILE_DIR"
 for c in "${DISABLED[@]}"; do ARGS="$ARGS --no-collector.$c"; done
-cat > "$UNIT" <<EOF
+UNIT_CHANGED=0
+if put_file "$UNIT" 0644 <<EOF; then UNIT_CHANGED=1; fi
 [Unit]
 Description=Prometheus Node Exporter (KubeForge)
 After=network-online.target
@@ -154,10 +187,21 @@ ProtectHome=read-only
 [Install]
 WantedBy=multi-user.target
 EOF
-audit systemd_unit_written "$SERVICE;port=$PORT"
-systemctl daemon-reload
-systemctl enable "$SERVICE" >/dev/null 2>&1
-systemctl restart "$SERVICE"
+if (( UNIT_CHANGED )); then
+  audit systemd_unit_written "$SERVICE;port=$PORT"
+  systemctl daemon-reload
+else
+  skip systemd_unit "$UNIT unchanged"
+fi
+if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then skip service_enable "$SERVICE enabled"; else systemctl enable "$SERVICE" >/dev/null 2>&1; fi
+# Restart only for a new binary or unit; start if stopped; otherwise leave it running.
+if (( BIN_CHANGED || UNIT_CHANGED )) || stale_service "$SERVICE" "$BIN" "$UNIT"; then
+  systemctl restart "$SERVICE"; audit service_restarted "$SERVICE"
+elif ! systemctl is-active --quiet "$SERVICE"; then
+  systemctl start "$SERVICE"; audit service_started "$SERVICE"
+else
+  skip service_restart "$SERVICE running with unchanged binary and unit"
+fi
 ok=false
 for _ in $(seq 1 15); do
   # Capture first: with pipefail, curl | grep -q fails on SIGPIPE even when metrics are served.
@@ -169,9 +213,11 @@ done
 
 if [[ "$REMOTE" == true ]]; then
   if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1 || { firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; }
+    if firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1; then skip firewall "firewalld:$PORT/tcp open"
+    else firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; fi
   elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep 'Status: active' >/dev/null; then
-    ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null || { ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; }
+    if ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null; then skip firewall "ufw:$PORT/tcp allowed"
+    else ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; fi
   else log "No supported active firewall detected; leaving firewall unchanged."; audit firewall_skipped "inactive or unsupported"; fi
 else audit firewall_skipped "remote_access=false"; fi
 log "Node Exporter $VERSION serving http://<vm>:$PORT/metrics ($SERVICE)"

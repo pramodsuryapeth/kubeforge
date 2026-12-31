@@ -86,12 +86,29 @@ find_pg_bin(){
   return 1
 }
 get_free_bytes(){ df -PB1 "$1" | awk 'NR==2 {print $4}'; }
+# Re-runs must not touch what is already right: a step that finds its work done
+# records SKIPPED instead of rewriting files or restarting services.
+skip(){ result "$1" SKIPPED "already done; skipping. $2"; }
+# cmp lives in diffutils, which minimal RHEL-family images lack; sha256sum is coreutils.
+same_file(){ if command -v cmp >/dev/null 2>&1; then cmp -s "$1" "$2"; else [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; fi; }
+# Writes stdin to $1 only when the content differs. Returns 0 when it wrote, 1 when unchanged.
+put_file(){ local p="$1" m="${2:-0644}" t; t="$(mktemp)"; cat > "$t"; if [[ -f "$p" ]] && same_file "$t" "$p"; then rm -f "$t"; return 1; fi; sudo_run install -D -m "$m" "$t" "$p"; rm -f "$t"; return 0; }
+# True when the running service started before one of these files was written: an earlier run stopped between
+# writing and restarting. Without this, a retry would see identical files and never apply them.
+stale_service(){
+  local svc="$1" started f; shift
+  if [[ "$(systemctl show -p NeedDaemonReload "$svc" 2>/dev/null)" == *=yes ]]; then sudo_run systemctl daemon-reload; return 0; fi
+  started="$(systemctl show -p ActiveEnterTimestamp "$svc" 2>/dev/null | cut -d= -f2-)"; [[ -n "$started" ]] || return 1
+  started="$(date -d "$started" +%s 2>/dev/null)" || return 1
+  for f in "$@"; do if (( $(sudo_run stat -c %Y "$f" 2>/dev/null || echo 0) > started )); then return 0; fi; done
+  return 1
+}
 ensure_symlink(){
   local enabled="$1" src="$2" dst="$3"
   if ! as_bool "$enabled"; then result symlink SKIPPED "Disabled in JSON."; return; fi
   [[ -n "$src" && -n "$dst" ]] || { echo "symlink.source_path and symlink.link_path required when enabled" >&2; return 1; }
   [[ -e "$src" ]] || { echo "Symlink source does not exist: $src" >&2; return 1; }
-  if [[ -L "$dst" && "$(readlink -f "$dst")" == "$(readlink -f "$src")" ]]; then result symlink SKIPPED "Correct symlink already exists."; return; fi
+  if [[ -L "$dst" && "$(readlink -f "$dst")" == "$(readlink -f "$src")" ]]; then skip symlink "Correct symlink already exists."; return; fi
   [[ ! -e "$dst" && ! -L "$dst" ]] || { echo "Symlink destination already exists and is not the requested link: $dst" >&2; return 1; }
   ln -s "$src" "$dst"; result symlink COMPLETED "Created $dst -> $src"
 }
@@ -137,9 +154,11 @@ install_postgres(){
     echo "Supported package managers: apt-get (Ubuntu, Debian), dnf, yum." >&2; return 1
   fi
 }
+# Sets UNIT_CHANGED=1 when the unit file was (re)written, 0 when it already matched.
 write_systemd_unit(){
   local name="$1" data="$2" bin="$3" port="$4" unit="/etc/systemd/system/postgresql-${name}.service"
-  sudo_run tee "$unit" >/dev/null <<EOF
+  UNIT_CHANGED=0
+  if put_file "$unit" 0644 <<EOF
 [Unit]
 Description=PostgreSQL instance ${name}
 After=network.target
@@ -158,8 +177,19 @@ TimeoutStopSec=120
 [Install]
 WantedBy=multi-user.target
 EOF
-  sudo_run systemctl daemon-reload
-  sudo_run systemctl enable "postgresql-${name}.service"
+  then
+    UNIT_CHANGED=1
+    sudo_run systemctl daemon-reload
+    result "systemd_unit_$name" COMPLETED "Wrote $unit"
+  else
+    skip "systemd_unit_$name" "$unit unchanged; no daemon-reload."
+  fi
+  if systemctl is-enabled --quiet "postgresql-${name}.service" 2>/dev/null; then
+    skip "enable_service_$name" "postgresql-${name}.service already enabled."
+  else
+    sudo_run systemctl enable "postgresql-${name}.service"
+    result "enable_service_$name" COMPLETED "Enabled postgresql-${name}.service"
+  fi
 }
 run_psql_as_postgres(){
   local bin="$1" port="$2" db="$3" sql="$4"
@@ -172,6 +202,39 @@ run_psql_as_postgres(){
     printf -v qdb '%q' "$db"; printf -v qsql '%q' "$sql"
     sudo_run su -s /bin/sh postgres -c "$qbin -h localhost -p $qport -d $qdb -tAc $qsql"
   fi
+}
+# Same as run_psql_as_postgres but reads the SQL from stdin, so statements that
+# carry a password never appear in a process argument list.
+run_psql_stdin_as_postgres(){
+  local bin="$1" port="$2" db="$3"
+  if command -v runuser >/dev/null 2>&1; then sudo_run runuser -u postgres -- "$bin/psql" -h localhost -p "$port" -d "$db" -v ON_ERROR_STOP=1 -tAq -f -
+  else
+    local qbin qport qdb
+    printf -v qbin '%q' "$bin/psql"; printf -v qport '%q' "$port"; printf -v qdb '%q' "$db"
+    sudo_run su -s /bin/sh postgres -c "$qbin -h localhost -p $qport -d $qdb -v ON_ERROR_STOP=1 -tAq -f -"
+  fi
+}
+# Exit 0 when the stored verifier (stdin) matches the password in KF_PG_CHECK_PASS.
+# Comparing against pg_authid works even when pg_hba trusts local logins, where
+# a test login would succeed with any password.
+pg_password_matches(){
+  python3 -c '
+import os,sys,hmac,hashlib,base64,unicodedata
+s=sys.stdin.read().strip(); pw=os.environ["KF_PG_CHECK_PASS"]; user=os.environ["KF_PG_CHECK_USER"]
+ok=False
+try:
+    if s.startswith("SCRAM-SHA-256$"):
+        head,keys=s[len("SCRAM-SHA-256$"):].split("$",1); it,salt=head.split(":",1); stored=keys.split(":",1)[0]
+        for cand in dict.fromkeys([unicodedata.normalize("NFKC",pw),pw]):
+            salted=hashlib.pbkdf2_hmac("sha256",cand.encode(),base64.b64decode(salt),int(it))
+            ck=hmac.new(salted,b"Client Key",hashlib.sha256).digest()
+            ok=ok or hmac.compare_digest(base64.b64encode(hashlib.sha256(ck).digest()).decode(),stored)
+    elif s.startswith("md5"):
+        ok=hmac.compare_digest("md5"+hashlib.md5((pw+user).encode()).hexdigest(),s)
+except Exception:
+    ok=False
+sys.exit(0 if ok else 1)
+'
 }
 save_status(){
   local state="$1"
@@ -272,7 +335,7 @@ PY
     # Deliberately avoid the phrase "already installed": a client-only psql used
     # to make this branch fire and the AI then told users to keep a server that
     # did not exist.
-    result storage_precheck SKIPPED "PostgreSQL $major server binaries present at $server_bin; package installation not required."
+    skip storage_precheck "PostgreSQL $major server binaries present at $server_bin; package installation not required."
   fi
   local bin; bin="$(find_pg_bin "$major")" || { echo "Could not locate PostgreSQL binaries for major $major." >&2; return 1; }
   [[ -x "$bin/initdb" && -x "$bin/pg_ctl" && -x "$bin/psql" ]] || { echo "initdb/pg_ctl/psql missing from $bin." >&2; return 1; }
@@ -297,18 +360,41 @@ PY
       fi
       run_step "initdb_$name" "initdb -D $data" sudo_run runuser -u postgres -- "$bin/initdb" -D "$data" -U postgres --encoding=UTF8
     else
-      result "initdb_$name" SKIPPED "Existing initialized cluster preserved."
+      skip "initdb_$name" "Existing initialized cluster preserved."
     fi
-    sudo_run chown -R postgres:postgres "$data"
-    local conf="$data/postgresql.conf"
-    if grep -Eq '^[[:space:]]*port[[:space:]]*=' "$conf"; then
-      sudo_run sed -i -E "s/^[[:space:]]*port[[:space:]]*=.*/port = $port/" "$conf"
+    # chown -R only when something is not owned by postgres (it would otherwise touch every file each run).
+    if sudo_run find "$data" \( ! -user postgres -o ! -group postgres \) -print -quit | grep . >/dev/null; then
+      sudo_run chown -R postgres:postgres "$data"
+      result "data_ownership_$name" COMPLETED "chown -R postgres:postgres $data"
     else
-      echo "port = $port" | sudo_run tee -a "$conf" >/dev/null
+      skip "data_ownership_$name" "$data already owned by postgres."
     fi
+    local conf="$data/postgresql.conf" conf_tmp svc_changed=0
+    # Render the port edit to a temp file and write back only on a difference.
+    # Writing through tee keeps the file's inode, owner and mode.
+    conf_tmp="$(mktemp)"
+    if grep -Eq '^[[:space:]]*port[[:space:]]*=' "$conf"; then
+      sed -E "s/^[[:space:]]*port[[:space:]]*=.*/port = $port/" "$conf" > "$conf_tmp"
+    else
+      { cat "$conf"; echo "port = $port"; } > "$conf_tmp"
+    fi
+    if same_file "$conf_tmp" "$conf"; then
+      skip "port_config_$name" "port = $port already set in $conf."
+    else
+      sudo_run tee "$conf" < "$conf_tmp" >/dev/null
+      svc_changed=1
+      result "port_config_$name" COMPLETED "Set port = $port in $conf"
+    fi
+    rm -f "$conf_tmp"
     write_systemd_unit "$name" "$data" "$bin" "$port"
+    [[ "$UNIT_CHANGED" -eq 0 ]] || svc_changed=1
+    if [[ "$svc_changed" -eq 0 ]] && stale_service "postgresql-${name}.service" "$conf" "/etc/systemd/system/postgresql-${name}.service"; then svc_changed=1; fi
     if systemctl is-active --quiet "postgresql-${name}.service"; then
-      result "start_service_$name" SKIPPED "Instance service already active."
+      if [[ "$svc_changed" -eq 1 ]]; then
+        run_step "start_service_$name" "systemctl restart postgresql-$name" sudo_run systemctl restart "postgresql-${name}.service"
+      else
+        skip "start_service_$name" "Instance service already active."
+      fi
     else
       run_step "start_service_$name" "systemctl enable --now postgresql-$name" sudo_run systemctl start "postgresql-${name}.service"
     fi
@@ -318,16 +404,25 @@ PY
       ((attempt+=1)); [[ "$attempt" -lt 30 ]] || { echo "PostgreSQL instance $name did not become ready on port $port." >&2; return 1; }; sleep 2
     done
     role_exists="$(run_psql_as_postgres "$bin" "$port" postgres "SELECT 1 FROM pg_roles WHERE rolname='$db_user';" | tr -d '[:space:]')"
+    password_escaped="${db_password//\'/\'\'}"
     if [[ "$role_exists" == 1 ]]; then
-      result "db_user_$name" SKIPPED "Role exists; password preserved."
+      local stored_pw
+      stored_pw="$(run_psql_as_postgres "$bin" "$port" postgres "SELECT coalesce(rolpassword,'') FROM pg_authid WHERE rolname='$db_user';")"
+      if KF_PG_CHECK_PASS="$db_password" KF_PG_CHECK_USER="$db_user" pg_password_matches <<<"$stored_pw"; then
+        skip "db_user_$name" "Role exists; password already matches."
+      else
+        # A changed password in the config is applied; SQL goes through stdin, not argv.
+        run_psql_stdin_as_postgres "$bin" "$port" postgres >/dev/null <<<"ALTER ROLE \"$db_user\" PASSWORD '$password_escaped';"
+        result "db_user_$name" COMPLETED "Role $db_user existed; password updated to the configured value."
+      fi
+      stored_pw=""
     else
-      password_escaped="${db_password//\'/\'\'}"
-      run_psql_as_postgres "$bin" "$port" postgres "CREATE ROLE \"$db_user\" LOGIN PASSWORD '$password_escaped';" >/dev/null
+      run_psql_stdin_as_postgres "$bin" "$port" postgres >/dev/null <<<"CREATE ROLE \"$db_user\" LOGIN PASSWORD '$password_escaped';"
       result "db_user_$name" COMPLETED "Created role $db_user."
     fi
     db_exists="$(run_psql_as_postgres "$bin" "$port" postgres "SELECT 1 FROM pg_database WHERE datname='$db_name';" | tr -d '[:space:]')"
     if [[ "$db_exists" == 1 ]]; then
-      result "database_$name" SKIPPED "Database exists; preserved."
+      skip "database_$name" "Database exists; preserved."
     else
       run_psql_as_postgres "$bin" "$port" postgres "CREATE DATABASE \"$db_name\" OWNER \"$db_user\";" >/dev/null
       result "database_$name" COMPLETED "Created database $db_name."
@@ -338,10 +433,10 @@ PY
     local remote; remote="$(cfg postgresql.firewall.allow_remote false)"
     if as_bool "$remote"; then
       if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-        if firewall-cmd --query-port="$port/tcp" >/dev/null 2>&1; then result "firewall_$name" SKIPPED "Firewalld rule already exists."
+        if firewall-cmd --query-port="$port/tcp" >/dev/null 2>&1; then skip "firewall_$name" "Firewalld rule already exists."
         else sudo_run firewall-cmd --permanent --add-port="$port/tcp"; sudo_run firewall-cmd --reload; result "firewall_$name" COMPLETED "Opened TCP $port in active firewalld."; fi
       elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null|grep '^Status: active' >/dev/null; then
-        if ufw status | grep -E "^${port}/tcp" >/dev/null; then result "firewall_$name" SKIPPED "UFW rule already exists."
+        if ufw status | grep -E "^${port}/tcp" >/dev/null; then skip "firewall_$name" "UFW rule already exists."
         else sudo_run ufw allow "$port/tcp"; result "firewall_$name" COMPLETED "Opened TCP $port in active UFW."; fi
       else
         result "firewall_$name" SKIPPED "No active supported firewall detected; no rule added."

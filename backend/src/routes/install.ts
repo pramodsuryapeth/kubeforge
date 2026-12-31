@@ -5,6 +5,7 @@ import catalog from '../install/catalog.ts';
 import installer from '../install/installer.ts';
 import kerberos from '../install/kerberos.ts';
 import hostStatus from '../install/hostStatus.ts';
+import rebootWaiter from '../services/rebootWaiter.ts';
 const { findOwned, verifyProjectTenant } = mod_23;
 const router = express.Router();
 
@@ -229,8 +230,10 @@ router.get('/projects/:id/kerberos', wrap(async (project: any, req: any, res: an
 }));
 
 router.get('/projects/:id/kerberos/run', stream(async (project: any, req: any, emit: any) => {
-  const result = await kerberos.runDc(project, emit);
-  return result;
+  const dc = (project.vms || []).find((v: any) => v.name === project.kerberos?.dcVm);
+  if (!dc) return kerberos.runDc(project, emit); // reports the missing setup or host
+  const step = (message: string) => emit({ type: 'step', message });
+  return rebootWaiter.runDcThroughReboots(dc, () => kerberos.runDc(project, emit), { onWaiting: step, onUpdate: step, onResume: step });
 }));
 
 export default router;

@@ -8,7 +8,8 @@
         "kubelet",
         "systemctl status kubelet",
         "inactive (dead)",
-        "node NotReady"
+        "node NotReady",
+        "the kubelet isn't running or healthy"
       ],
       "root_cause": "The kubelet is the node agent. When its systemd unit is stopped or disabled the node never registers with the API server.",
       "remediation": [
@@ -693,7 +694,8 @@
       "keywords": [
         "metrics-server",
         "error calling the API server",
-        "FailedToGetCPU"
+        "FailedToGetCPU",
+        "metrics api not available"
       ],
       "root_cause": "Metrics Server needs the API server aggregation layer and a reachable kubelet endpoint.",
       "remediation": [
@@ -724,7 +726,8 @@
       "keywords": [
         "dnf lock",
         "yum lock",
-        "another app is currently holding the yum lock"
+        "another app is currently holding the yum lock",
+        "waiting for process with pid <n> to finish"
       ],
       "root_cause": "A stale package-manager lock prevents package installs needed by the installer.",
       "remediation": [
@@ -2957,7 +2960,8 @@
         "already in use by pid",
         "tcp port is already in use",
         "bind failed",
-        "80"
+        "80",
+        "bind() to <ip>:<port> failed (98: address already in use)"
       ],
       "root_cause": "Another process owns the port required by nginx, so its service cannot bind. KubeForge does not kill that process or change ports by itself; choose a free port in the install form (or tell KubeForge which port to use) and re-run.",
       "remediation": [
@@ -3030,7 +3034,7 @@
         "nginx",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The nginx installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -3212,7 +3216,7 @@
         "tomcat",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The tomcat installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -3394,7 +3398,7 @@
         "wildfly",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The wildfly installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -3576,7 +3580,7 @@
         "mysql",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The mysql installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -3758,7 +3762,7 @@
         "mariadb",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The mariadb installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -3940,7 +3944,7 @@
         "postgres",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The postgres installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -4122,7 +4126,7 @@
         "redis",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The redis installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -4304,7 +4308,7 @@
         "elasticsearch",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The elasticsearch installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -4486,7 +4490,7 @@
         "harbor",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The harbor installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -4667,7 +4671,7 @@
         "docker",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The docker installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -4849,7 +4853,7 @@
         "jenkins",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The jenkins installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -5031,7 +5035,7 @@
         "rabbitmq",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The rabbitmq installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -5213,7 +5217,7 @@
         "mongodb",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The mongodb installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -5395,7 +5399,7 @@
         "grafana",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The grafana installer needs free space for its artifact and extracted files.",
       "remediation": [
@@ -5577,7 +5581,7 @@
         "prometheus",
         "no space left on device",
         "insufficient disk",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The prometheus installer needs free space for its artifact and extracted files.",
       "remediation": [

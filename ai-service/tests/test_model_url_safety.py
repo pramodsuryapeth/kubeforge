@@ -1,7 +1,9 @@
 """SSRF hardening for operator-supplied local model URLs."""
 import unittest
+from unittest import mock
 
-from app.local_model import _safe_model_url
+from app import local_model
+from app.local_model import _local_model_name, _safe_model_url
 
 _DEFAULT = "http://127.0.0.1:11434"
 
@@ -30,6 +32,31 @@ class SafeModelUrlTests(unittest.TestCase):
             "http://metadata",
         ):
             self.assertEqual(_safe_model_url(raw, _DEFAULT), _DEFAULT, raw)
+
+    def test_external_llm_hosts_are_refused(self):
+        public = [(2, 1, 6, "", ("104.18.7.192", 0))]
+        with mock.patch.object(local_model.socket, "getaddrinfo", return_value=public):
+            for raw in (
+                "https://api.openai.com/v1", "https://ollama.com", "http://8.8.8.8:11434",
+                "http://[2606:4700::1111]:11434", "http://134744072", "http://0x08080808", "http://0.0.0.0:11434",
+            ):
+                self.assertEqual(_safe_model_url(raw, _DEFAULT), _DEFAULT, raw)
+
+    def test_dns_names_need_only_private_addresses(self):
+        def answers(*ips):
+            return mock.patch.object(local_model.socket, "getaddrinfo", return_value=[(2, 1, 6, "", (ip, 0)) for ip in ips])
+        url = "http://ollama.corp.example:11434"
+        with answers("10.1.2.3"):
+            self.assertEqual(_safe_model_url(url, _DEFAULT), url)
+        with answers("10.1.2.3", "8.8.8.8"):
+            self.assertEqual(_safe_model_url(url, _DEFAULT), _DEFAULT)
+        with mock.patch.object(local_model.socket, "getaddrinfo", side_effect=OSError):
+            self.assertEqual(_safe_model_url(url, _DEFAULT), _DEFAULT)
+
+    def test_ollama_cloud_models_are_refused(self):
+        for name in ("gpt-oss:120b-cloud", "qwen3-coder:cloud", "", None):
+            self.assertEqual(_local_model_name(name, "local"), "local", name)
+        self.assertEqual(_local_model_name("qwen2.5:3b-instruct", "local"), "qwen2.5:3b-instruct")
 
     def test_default_is_used_when_empty(self):
         self.assertEqual(_safe_model_url("", _DEFAULT), _DEFAULT)

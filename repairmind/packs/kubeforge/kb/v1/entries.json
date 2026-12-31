@@ -153,7 +153,11 @@
         "could not resolve host",
         "curl -I",
         "resolve",
-        "kubernetes.io unreachable"
+        "kubernetes.io unreachable",
+        "temporary failure in name resolution",
+        "temporary failure resolving",
+        "could not resolve host: <word>",
+        "could not resolve '<word>'"
       ],
       "root_cause": "The node can't resolve external hostnames, which breaks pulling install scripts/binaries during provisioning and, later, any pod that depends on external DNS via the host's resolv.conf.",
       "remediation": [
@@ -223,7 +227,8 @@
         "vcpu",
         "cpu cores",
         "insufficient cpu",
-        "control plane requires"
+        "control plane requires",
+        "the number of available cpus <n> is less than the required <n>"
       ],
       "root_cause": "Control plane components (etcd, API server, scheduler, controller-manager) are CPU-sensitive; undersized nodes cause slow scheduling, API latency, and etcd timeouts under load.",
       "remediation": [
@@ -244,7 +249,8 @@
         "memory",
         "insufficient memory",
         "oom",
-        "out of memory"
+        "out of memory",
+        "the system ram (<n> mb) is less than the minimum <n> mb"
       ],
       "root_cause": "Low memory nodes are prone to OOM-killed control-plane pods and kubelet itself, causing node NotReady flapping.",
       "remediation": [
@@ -262,7 +268,7 @@
       "title": "Root filesystem is low on free space",
       "keywords": [
         "df -h",
-        "disk space",
+        "not enough disk space", "insufficient disk space", "low disk space", "free disk space",
         "no space left",
         "low disk"
       ],
@@ -326,7 +332,10 @@
         "connect etimedout",
         "connection timed out",
         "connection refused",
-        "unreachable"
+        "unreachable",
+        "connect to host <word> port <n>: connection timed out",
+        "connect to host <word> port <n>: connection refused",
+        "connect to host <word> port <n>: no route to host"
       ],
       "root_cause": "Either sshd isn't running/listening on port 22, a firewall (host or network) is dropping the connection, the IP address is wrong, or the VM is powered off/unreachable from this backend.",
       "remediation": [
@@ -379,7 +388,7 @@
       "risk_level": "high"
     },
     {
-      "id": "kubeadm-join-parse-failure",
+      "id": "kubeadm-join-parse-failure", "method": ["kubeadm"],
       "title": "Could not parse the kubeadm join command from kubeadm init output",
       "keywords": [
         "kubeadm join",
@@ -878,7 +887,7 @@
         "less than 40 gib free",
         "estimate plus 20% headroom",
         "including 20% headroom",
-        "headroom"
+        "headroom is required"
       ],
       "root_cause": "The target filesystem has less free space than the script needs (requirement plus 20% headroom). Clearing package caches and old journal logs may free enough space; if not, the VM disk must be enlarged.",
       "remediation": [
@@ -901,7 +910,6 @@
       "keywords": [
         "kf_already_installed",
         "already installed",
-        "already present",
         "software already installed",
         "software already present",
         "nginx is already installed",
@@ -1225,7 +1233,6 @@
       "keywords": [
         "import-module addsdeployment",
         "was not loaded because no valid module file",
-        "install-windowsfeature",
         "the term 'install-windowsfeature'",
         "active directory domain services"
       ],
@@ -1328,7 +1335,7 @@
       "risk_level": "high"
     },
     {
-      "id": "rke2-config-invalid",
+      "id": "rke2-config-invalid", "method": ["rke2"],
       "title": "RKE2 configuration is incomplete or invalid",
       "keywords": [
         "rke2 config",
@@ -1351,7 +1358,7 @@
       "risk_level": "high"
     },
     {
-      "id": "rke2-token-mismatch",
+      "id": "rke2-token-mismatch", "method": ["rke2"],
       "title": "RKE2 worker joined with the wrong token or CA hash",
       "keywords": [
         "rke2 agent",
@@ -1373,7 +1380,7 @@
       "risk_level": "high"
     },
     {
-      "id": "rke2-image-pull-failed",
+      "id": "rke2-image-pull-failed", "method": ["rke2"],
       "title": "RKE2 system images could not be pulled",
       "keywords": [
         "rke2 images",
@@ -1395,7 +1402,7 @@
       "risk_level": "high"
     },
     {
-      "id": "rke2-service-not-running",
+      "id": "rke2-service-not-running", "method": ["rke2"],
       "title": "RKE2 server or agent service failed to start",
       "keywords": [
         "rke2-server.service",
@@ -1441,7 +1448,7 @@
       "risk_level": "high"
     },
     {
-      "id": "kubespray-inventory-invalid",
+      "id": "kubespray-inventory-invalid", "method": ["kubespray"],
       "title": "Kubespray inventory is invalid",
       "keywords": [
         "kubespray inventory",
@@ -1464,7 +1471,7 @@
       "risk_level": "high"
     },
     {
-      "id": "kubespray-python-missing",
+      "id": "kubespray-python-missing", "method": ["kubespray"],
       "title": "Kubespray target hosts lack Python",
       "keywords": [
         "/usr/bin/python3: not found",
@@ -1484,7 +1491,7 @@
       "risk_level": "low"
     },
     {
-      "id": "kubespray-ssh-auth-failed",
+      "id": "kubespray-ssh-auth-failed", "method": ["kubespray"],
       "title": "Kubespray could not SSH into a host",
       "keywords": [
         "permission denied (publickey)",
@@ -1603,7 +1610,8 @@
         "kubeconfig missing",
         "rke2.yaml",
         "admin.conf",
-        ".kube/config"
+        ".kube/config",
+        "the connection to the server localhost:8080 was refused"
       ],
       "root_cause": "KubeForge could not find a kubeconfig in the distribution's expected paths for the user that ran validation.",
       "remediation": [
