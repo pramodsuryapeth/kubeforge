@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   BookOpen, Boxes, Building2, ChevronLeft, ChevronRight, ExternalLink, KeyRound,
-  LayoutDashboard, LogOut, Menu, Plus, Settings as SettingsIcon, Users, X,
+  LayoutDashboard, LogOut, Menu, Plus, Settings as SettingsIcon, SquareTerminal, Users, X,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext.jsx';
 
@@ -13,11 +13,13 @@ const NAV = [
   { to: '/team', label: 'Team', icon: Users },
   { to: '/projects/new', label: 'New project', icon: Plus },
   { to: '/vault', label: 'Vault', icon: KeyRound },
+  { to: '/commands', label: 'Commands', icon: SquareTerminal },
   { to: '/settings', label: 'AI settings', icon: SettingsIcon },
 ];
 
 function sectionFor(pathname: string) {
   if (pathname.startsWith('/vault')) return 'Vault';
+  if (pathname.startsWith('/commands')) return 'Commands';
   if (pathname.startsWith('/settings')) return 'AI settings';
   if (pathname.startsWith('/projects/new')) return 'New project';
   if (pathname.startsWith('/projects/')) return 'Project workspace';

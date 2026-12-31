@@ -1,0 +1,5 @@
+hidden linux                                 50  first   30 (60%)  in 3   41 (82%)  in 5   44 (88%)
+hidden windows                               50  first   31 (62%)  in 3   40 (80%)  in 5   41 (82%)
+hidden kubernetes                            12  first    7 (58%)  in 3    9 (75%)  in 5    9 (75%)
+hidden all                                  112  first   68 (61%)  in 3   90 (80%)  in 5   94 (84%)
+kaggle test (other people's questions)      500  first  202 (40%)  in 3  303 (61%)  in 5  336 (67%)

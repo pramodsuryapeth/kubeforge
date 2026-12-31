@@ -445,7 +445,20 @@ async function reportDynamicOutcome(entryId: any, success: any, tenantId: string
   return result.ok ? result.data : null;
 }
 
+/** Command knowledge: documentation lookup only, nothing found here is ever run. */
+async function searchCommands(query: string, system: string, limit = 5) {
+  const result = await request('/commands/search', { method: 'POST', body: { query, system, limit } });
+  return result.ok ? result.data : null;
+}
+
+async function explainCommand(command: string) {
+  const result = await request('/commands/explain', { method: 'POST', body: { command } });
+  return result.ok ? result.data : null;
+}
+
 export default {
+  searchCommands,
+  explainCommand,
   diagnose,
   suggestProbes,
   reportOutcome,
@@ -461,6 +474,8 @@ export default {
   DYNAMIC_APPLY_ENABLED,
 };
 
+export { searchCommands };
+export { explainCommand };
 export { diagnose };
 export { suggestProbes };
 export { reportOutcome };

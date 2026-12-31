@@ -3,3 +3,4 @@ uvicorn[standard]>=0.55.0
 pydantic>=2.14.4
 httpx>=0.29.0
 coverage>=7.18.0
+numpy>=2.1

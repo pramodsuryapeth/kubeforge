@@ -1,0 +1,105 @@
+# os | question | accepted programs. For choosing the ranking weights. No question here is in the hidden test.
+linux | show running processes | ps top htop
+linux | rename a file | mv rename
+linux | delete a directory with all its content | rm
+linux | make a new folder | mkdir
+linux | print the first 20 lines of a file | head
+linux | count lines in a file | wc
+linux | create an empty file | touch
+linux | make a shortcut link to a file | ln
+linux | compare two files | diff cmp vimdiff
+linux | show kernel version | uname
+linux | how long has the server been up | uptime
+linux | restart the network manager service | systemctl service nmcli
+linux | reload systemd unit files | systemctl
+linux | show kernel messages | dmesg journalctl
+linux | list all open files of a user | lsof
+linux | create a new user account | useradd adduser
+linux | force a user to change the password at next login | chage passwd
+linux | delete a user | userdel deluser
+linux | create a group | groupadd addgroup
+linux | update all packages on ubuntu | apt apt-get
+linux | search for a package in yum | yum dnf
+linux | install a local rpm file | rpm dnf yum
+linux | list files that a deb package installed | dpkg dpkg-query
+linux | clean the package cache | apt dnf yum apt-get
+linux | unmount a drive | umount
+linux | check a filesystem for errors | fsck e2fsck xfs_repair
+linux | create an xfs filesystem | mkfs.xfs mkfs
+linux | create a physical volume for lvm | pvcreate
+linux | show volume groups | vgs vgdisplay
+linux | grow an xfs filesystem | xfs_growfs
+linux | get the uuid of a disk | blkid lsblk
+linux | test if a remote port is open | nc ncat telnet nmap
+linux | send a ping five times | ping
+linux | add a static route | ip route
+linux | bring a network interface down | ip ifdown ifconfig nmcli
+linux | list firewall rules of iptables | iptables iptables-save
+linux | restore selinux labels of a folder | restorecon
+linux | set a selinux boolean | setsebool
+linux | generate a private key and certificate request | openssl
+linux | get a kerberos ticket | kinit
+linux | list my kerberos tickets | klist
+linux | run a command every 2 seconds | watch
+linux | keep a program running after logout | nohup screen tmux disown
+linux | sync two folders | rsync
+linux | show environment variables | env printenv
+linux | sort lines and remove duplicates | sort uniq
+linux | build a docker image | docker
+linux | delete unused docker images | docker
+linux | show which services failed | systemctl
+linux | show hardware memory modules | dmidecode lshw
+windows | stop a service | Stop-Service sc net
+windows | delete a windows service | Remove-Service sc
+windows | show details of a network adapter | Get-NetAdapter
+windows | disable a network card | Disable-NetAdapter
+windows | turn off the windows firewall | Set-NetFirewallProfile netsh
+windows | remove a firewall rule | Remove-NetFirewallRule netsh
+windows | ping another computer | Test-Connection ping
+windows | show the routing table | Get-NetRoute route
+windows | copy files and folders | Copy-Item robocopy xcopy copy
+windows | delete a folder and everything inside | Remove-Item rmdir rd
+windows | make a new directory | New-Item mkdir md
+windows | find text in files | Select-String findstr
+windows | shut down the machine | Stop-Computer shutdown
+windows | uninstall a windows feature | Uninstall-WindowsFeature Remove-WindowsFeature Disable-WindowsOptionalFeature dism
+windows | install a msi or start a program and wait | Start-Process msiexec
+windows | show computer and operating system information | Get-ComputerInfo systeminfo
+windows | bring a disk online | Set-Disk diskpart
+windows | initialize a new disk | Initialize-Disk diskpart
+windows | make a partition bigger | Resize-Partition diskpart
+windows | list local users | Get-LocalUser net
+windows | disable a local account | Disable-LocalUser net
+windows | list members of a domain group | Get-ADGroupMember
+windows | add a user to a domain group | Add-ADGroupMember
+windows | promote a server to domain controller | Install-ADDSDomainController Install-ADDSForest
+windows | check replication between domain controllers | Get-ADReplicationPartnerMetadata Get-ADReplicationFailure repadmin
+windows | add a dns record | Add-DnsServerResourceRecordA Add-DnsServerResourceRecord dnscmd
+windows | create a dhcp scope | Add-DhcpServerv4Scope
+windows | map a network drive | New-PSDrive New-SmbMapping net
+windows | list shared folders | Get-SmbShare net
+windows | show who has access to a folder | Get-Acl icacls
+windows | set a registry value | Set-ItemProperty New-ItemProperty reg
+windows | list scheduled tasks | Get-ScheduledTask schtasks
+windows | stop an iis site | Stop-Website Stop-IISSite
+windows | add an https binding to a site | New-WebBinding New-IISSiteBinding
+windows | list certificates in the store | Get-ChildItem certutil
+windows | export a certificate | Export-Certificate Export-PfxCertificate certutil
+windows | start a virtual machine | Start-VM
+windows | take a snapshot of a virtual machine | Checkpoint-VM
+windows | check the time service | w32tm
+windows | force a group policy update | gpupdate Invoke-GPUpdate
+windows | load a powershell module | Import-Module
+windows | set an environment variable | setx Set-Item set
+kubernetes | delete a pod | kubectl delete
+kubernetes | show logs of the previous container | kubectl logs
+kubernetes | apply a yaml file | kubectl apply
+kubernetes | list nodes | kubectl get
+kubernetes | allow pods on a node again | kubectl uncordon
+kubernetes | expose a deployment as a service | kubectl expose
+kubernetes | create a secret | kubectl create|kubectl secret
+kubernetes | change the image of a deployment | kubectl set
+kubernetes | switch to another cluster context | kubectl config|kubectx
+kubernetes | initialise the control plane | kubeadm init
+kubernetes | copy a file out of a pod | kubectl cp
+kubernetes | see recent events | kubectl events|kubectl get
