@@ -95,6 +95,11 @@ for spec in "${PORTS[@]}"; do
     unit=""; [[ "$pid" != 0 ]] && unit="$(unit_of_pid "$pid")"
     owned=false
     if [[ -n "$own" && -n "$unit" && "$unit" =~ ^(${own})$ ]]; then owned=true; fi
+    # Harbor publishes its ports through Docker, not a unit: ours when the container's folder has KubeForge's marker.
+    if [[ "$own" == kubeforge-harbor ]] && command -v docker >/dev/null 2>&1; then
+      dir="$(docker ps --filter "publish=$port" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sed -n 1p || true)"
+      if [[ -n "$dir" && -f "$dir/.kubeforge-managed" ]]; then owned=true; fi
+    fi
     emit "{\"check\":\"port\",\"port\":$port,\"status\":\"busy\",\"pid\":${pid:-0},\"process\":$(jstr "$name"),\"unit\":$(jstr "$unit"),\"owned\":$owned}"
   done < <(listeners "$port")
   (( busy )) || emit "{\"check\":\"port\",\"port\":$port,\"status\":\"free\"}"
@@ -171,8 +176,10 @@ case "$SOFTWARE" in
     if [[ -n "$nginx_bin" ]]; then
       # Installed by an earlier KubeForge run? Then the script reuses it.
       owned=false
-      if [[ -f /var/lib/nginx-automation/kubeforge-installed-package ]] \
-        || grep -ls '"event":"nginx_installed"' /var/log/nginx-automation/*.jsonl >/dev/null 2>&1; then
+      # KubeForge runs the script with its own state and log folders; the
+      # /var paths are the script's defaults when it is run by hand.
+      if [[ -f /opt/kubeforge/nginx/status/kubeforge-installed-package || -f /var/lib/nginx-automation/kubeforge-installed-package ]] \
+        || grep -hs '"event":"nginx_installed"' /opt/kubeforge/nginx/logs/*.jsonl /var/log/nginx-automation/*.jsonl | grep -q .; then
         owned=true
       fi
       emit "{\"check\":\"present\",\"software\":\"nginx\",\"status\":\"present\",\"path\":$(jstr "$nginx_bin"),\"owned\":$owned}"
@@ -182,7 +189,9 @@ case "$SOFTWARE" in
     for d in /opt/harbor /opt/harbor-* /usr/local/harbor; do
       [[ -d "$d" ]] || continue
       if [[ -f "$d/harbor.yml" || -f "$d/docker-compose.yml" ]]; then
-        emit "{\"check\":\"present\",\"software\":\"harbor\",\"status\":\"present\",\"path\":$(jstr "$d"),\"owned\":false}"
+        # The script continues an install that carries KubeForge's own marker.
+        owned=false; [[ -f "$d/.kubeforge-managed" ]] && owned=true
+        emit "{\"check\":\"present\",\"software\":\"harbor\",\"status\":\"present\",\"path\":$(jstr "$d"),\"owned\":$owned}"
       fi
     done
     ;;

@@ -37,6 +37,31 @@ cleanup(){
   fi
 }
 trap cleanup EXIT
+# Idempotency helpers: a re-run with the same config changes nothing on the machine.
+skip(){ log "$1: already done; skipping ($2)"; audit "$1" "skipped $2"; }
+# same_content A B: true when B exists with A's bytes. cmp is in diffutils, which minimal
+# RHEL-family images lack, so fall back to sha256sum (coreutils, always present).
+same_content(){
+  [[ -f "$2" ]] || return 1
+  if command -v cmp >/dev/null; then cmp -s "$1" "$2"; else [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; fi
+}
+# Writes stdin to $1 only when the content differs. Returns 0 when it wrote, 1 when unchanged.
+put_file(){ local p="$1" m="${2:-0644}" t; t="$(mktemp)"; cat > "$t"; if same_content "$t" "$p"; then rm -f "$t"; return 1; fi; install -D -m "$m" "$t" "$p"; rm -f "$t"; return 0; }
+# True when the running service started before one of these files was written: an earlier run stopped between
+# writing and restarting. Without this, a retry would see identical files and never apply them.
+stale_service(){
+  local svc="$1" started f; shift
+  if [[ "$(systemctl show -p NeedDaemonReload "$svc" 2>/dev/null)" == *=yes ]]; then systemctl daemon-reload; return 0; fi
+  started="$(systemctl show -p ActiveEnterTimestamp "$svc" 2>/dev/null | cut -d= -f2-)"; [[ -n "$started" ]] || return 1
+  started="$(date -d "$started" +%s 2>/dev/null)" || return 1
+  for f in "$@"; do if [[ -e "$f" ]] && (( $(stat -c %Y "$f") > started )); then return 0; fi; done
+  return 1
+}
+# Sets owner and mode only when they differ (always returns 0; sets PERM_CHANGED=1 when it changed something).
+ensure_perm(){ # ensure_perm <path> <user:group> <octal mode without leading 0>
+  [[ "$(stat -c '%U:%G %a' "$1")" == "$2 $3" ]] && return 0
+  chown "$2" "$1"; chmod "$3" "$1"; PERM_CHANGED=1
+}
 [[ $EUID -eq 0 ]] || fail "Run with sudo: sudo $0 [config.json]"
 [[ -f "$CONFIG" ]] || fail "Config file not found: $CONFIG"
 [[ -r /etc/os-release ]] || fail "Cannot identify Linux distribution."
@@ -129,11 +154,14 @@ if command -v ss >/dev/null && ss -H -ltn "sport = :$PORT" 2>/dev/null | grep . 
 fi
 
 CURRENT=""
+BIN_CHANGED=0
 [[ -x "$BIN" ]] && CURRENT="$("$BIN" --version 2>&1 | sed -n 's/.*version \([0-9.]*\).*/\1/p' | head -1)"
 if [[ "$CURRENT" == "$VERSION" && -x "$PROMTOOL" ]]; then
   log "Prometheus $VERSION already installed by KubeForge; reusing the binaries."
   audit prometheus_reused "$VERSION"
+  skip binary_install "prometheus $VERSION already installed"
 else
+  BIN_CHANGED=1
   TMP="$(mktemp -d)"
   NAME="prometheus-$VERSION.linux-$ARCH"
   URL="https://github.com/prometheus/prometheus/releases/download/v$VERSION"
@@ -149,24 +177,34 @@ else
   audit prometheus_installed "$VERSION;$ARCH"
   if [[ -n "$CURRENT" ]]; then log "Upgraded Prometheus $CURRENT -> $VERSION."; fi
 fi
-touch "$OWNED_MARKER"
+# touch only when missing: rewriting its mtime on every run is a needless change.
+[[ -f "$OWNED_MARKER" ]] || touch "$OWNED_MARKER"
 
 if ! getent passwd "$RUN_USER" >/dev/null 2>&1; then
   # Home under a KubeForge-owned path so the uninstaller knows the account is ours.
   useradd --system --no-create-home --home-dir /var/lib/prometheus --shell /usr/sbin/nologin "$RUN_USER" 2>/dev/null \
     || useradd --system --no-create-home --home-dir /var/lib/prometheus --shell /sbin/nologin "$RUN_USER"
   audit service_account_created "$RUN_USER"
+else
+  skip service_account "$RUN_USER exists"
 fi
-mkdir -p "$DATA_DIR" "$TARGETS_DIR"
-chown "$RUN_USER": "$DATA_DIR"; chmod 750 "$DATA_DIR"
+PERM_CHANGED=0
+for d in "$DATA_DIR" "$TARGETS_DIR"; do [[ -d "$d" ]] || { mkdir -p "$d"; PERM_CHANGED=1; }; done
+RUN_GROUP="$(id -gn "$RUN_USER")"
+ensure_perm "$DATA_DIR" "$RUN_USER:$RUN_GROUP" 750
 # Data kept by an uninstall (without --purge-data) may belong to an older, deleted
 # account with another uid: re-own it, or Prometheus cannot open its TSDB.
 if [[ -n "$(find "$DATA_DIR" -mindepth 1 \( ! -user "$RUN_USER" -o ! -group "$RUN_USER" \) -print -quit 2>/dev/null)" ]]; then
-  chown -R "$RUN_USER": "$DATA_DIR"; audit data_reowned "$DATA_DIR"
+  chown -R "$RUN_USER": "$DATA_DIR"; audit data_reowned "$DATA_DIR"; PERM_CHANGED=1
 fi
-chown root:"$RUN_USER" "$CONF_DIR" "$TARGETS_DIR"; chmod 750 "$CONF_DIR" "$TARGETS_DIR"
+ensure_perm "$CONF_DIR" "root:$RUN_USER" 750
+ensure_perm "$TARGETS_DIR" "root:$RUN_USER" 750
+if (( PERM_CHANGED )); then audit directories_prepared "$DATA_DIR;$CONF_DIR;$TARGETS_DIR"; else skip directories "owners and modes already correct"; fi
 
 # Targets: one file_sd entry per job. Prometheus re-reads this file on its own.
+# Both files are rendered to temp files in their own directory and compared: only a
+# changed file is moved into place (rename keeps the file_sd watcher from seeing a
+# half-written file), so a re-run leaves them, and their mtimes, untouched.
 TARGETS_JSON="$(jq '[(.targets // [])[] | {targets: .targets, labels: {job: .job}}]' "$CONFIG")"
 NEW_CONF="$(mktemp "$CONF_DIR/.prometheus.yml.XXXXXX")"
 NEW_TARGETS="$(mktemp "$TARGETS_DIR/.kubeforge.json.XXXXXX")"
@@ -185,15 +223,37 @@ scrape_configs:
     file_sd_configs:
       - files: ['$TARGETS_DIR/*.json']
 EOF
-"$PROMTOOL" check config "$NEW_CONF" >>"$LOG" 2>&1 || { rm -f -- "$NEW_CONF" "$NEW_TARGETS"; fail "promtool rejected the generated configuration; see $LOG."; }
-if [[ -f "$CONF" ]] && ! cmp -s "$CONF" "$NEW_CONF"; then cp -p -- "$CONF" "$CONF.bak-$STAMP"; fi
-mv -f -- "$NEW_TARGETS" "$TARGETS_DIR/kubeforge.json"
-mv -f -- "$NEW_CONF" "$CONF"
-chown root:"$RUN_USER" "$CONF" "$TARGETS_DIR/kubeforge.json"; chmod 640 "$CONF" "$TARGETS_DIR/kubeforge.json"
-audit config_written "$CONF;jobs=$(jq -r '[(.targets // [])[].job]|join(",")' "$CONFIG")"
+CONF_CHANGED=0; TARGETS_CHANGED=0
+if same_content "$NEW_CONF" "$CONF"; then
+  rm -f -- "$NEW_CONF"
+else
+  "$PROMTOOL" check config "$NEW_CONF" >>"$LOG" 2>&1 || { rm -f -- "$NEW_CONF" "$NEW_TARGETS"; fail "promtool rejected the generated configuration; see $LOG."; }
+  CONF_CHANGED=1
+fi
+if same_content "$NEW_TARGETS" "$TARGETS_DIR/kubeforge.json"; then
+  rm -f -- "$NEW_TARGETS"
+else
+  # Owner and mode before the rename: file_sd reads the file the moment it appears.
+  chown root:"$RUN_USER" "$NEW_TARGETS"; chmod 640 "$NEW_TARGETS"
+  mv -f -- "$NEW_TARGETS" "$TARGETS_DIR/kubeforge.json"; TARGETS_CHANGED=1
+fi
+if (( CONF_CHANGED )); then
+  if [[ -f "$CONF" ]]; then cp -p -- "$CONF" "$CONF.bak-$STAMP"; fi
+  chown root:"$RUN_USER" "$NEW_CONF"; chmod 640 "$NEW_CONF"
+  mv -f -- "$NEW_CONF" "$CONF"
+fi
+PERM_CHANGED=0
+ensure_perm "$CONF" "root:$RUN_USER" 640
+ensure_perm "$TARGETS_DIR/kubeforge.json" "root:$RUN_USER" 640
+if (( CONF_CHANGED || TARGETS_CHANGED || PERM_CHANGED )); then
+  audit config_written "$CONF;jobs=$(jq -r '[(.targets // [])[].job]|join(",")' "$CONFIG")"
+else
+  skip config "$CONF and $TARGETS_DIR/kubeforge.json unchanged"
+fi
 
 if [[ "$REMOTE" == true ]]; then LISTEN=":$PORT"; else LISTEN="127.0.0.1:$PORT"; fi
-cat > "$UNIT" <<EOF
+UNIT_CHANGED=0
+if put_file "$UNIT" 0644 <<EOF; then UNIT_CHANGED=1; fi
 [Unit]
 $UNIT_MARK
 Documentation=https://prometheus.io/docs/
@@ -214,10 +274,22 @@ ProtectHome=read-only
 [Install]
 WantedBy=multi-user.target
 EOF
-audit systemd_unit_written "$SERVICE;listen=$LISTEN;retention=$RETENTION"
-systemctl daemon-reload
-systemctl enable "$SERVICE" >/dev/null 2>&1
-systemctl restart "$SERVICE"
+if (( UNIT_CHANGED )); then
+  audit systemd_unit_written "$SERVICE;listen=$LISTEN;retention=$RETENTION"
+  systemctl daemon-reload
+else
+  skip systemd_unit "$UNIT unchanged"
+fi
+if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then skip service_enable "$SERVICE enabled"; else systemctl enable "$SERVICE" >/dev/null 2>&1; fi
+# Restart only for a new binary, unit or prometheus.yml. A targets-only change needs
+# none: file_sd re-reads kubeforge.json on its own.
+if (( BIN_CHANGED || UNIT_CHANGED || CONF_CHANGED )) || stale_service "$SERVICE" "$BIN" "$CONF" "$UNIT"; then
+  systemctl restart "$SERVICE"; audit service_restarted "$SERVICE"
+elif ! systemctl is-active --quiet "$SERVICE"; then
+  systemctl start "$SERVICE"; audit service_started "$SERVICE"
+else
+  skip service_restart "$SERVICE running with unchanged binary, unit and config"
+fi
 ok=false
 for _ in $(seq 1 60); do
   # Capture first: with pipefail, curl | grep -q can fail on SIGPIPE.
@@ -229,9 +301,11 @@ done
 
 if [[ "$REMOTE" == true ]]; then
   if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1 || { firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; }
+    if firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1; then skip firewall "firewalld:$PORT/tcp open"
+    else firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; fi
   elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep 'Status: active' >/dev/null; then
-    ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null || { ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; }
+    if ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null; then skip firewall "ufw:$PORT/tcp allowed"
+    else ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; fi
   else log "No supported active firewall detected; leaving firewall unchanged."; audit firewall_skipped "inactive or unsupported"; fi
 else audit firewall_skipped "remote_access=false"; fi
 log "Prometheus $VERSION ready at http://<vm>:$PORT/ ($SERVICE, listen $LISTEN, retention $RETENTION)"

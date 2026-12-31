@@ -32,6 +32,26 @@ cleanup(){
   fi
 }
 trap cleanup EXIT
+# Idempotency helpers: a re-run with the same config changes nothing on the machine.
+skip(){ log "$1: already done; skipping ($2)"; audit "$1" "skipped $2"; }
+# same_content A B: true when B exists with A's bytes. cmp is in diffutils, which minimal
+# RHEL-family images lack, so fall back to sha256sum (coreutils, always present).
+same_content(){
+  [[ -f "$2" ]] || return 1
+  if command -v cmp >/dev/null; then cmp -s "$1" "$2"; else [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; fi
+}
+# Writes stdin to $1 only when the content differs. Returns 0 when it wrote, 1 when unchanged.
+put_file(){ local p="$1" m="${2:-0644}" t; t="$(mktemp)"; cat > "$t"; if same_content "$t" "$p"; then rm -f "$t"; return 1; fi; install -D -m "$m" "$t" "$p"; rm -f "$t"; return 0; }
+# True when the running service started before one of these files was written: an earlier run stopped between
+# writing and restarting. Without this, a retry would see identical files and never apply them.
+stale_service(){
+  local svc="$1" started f; shift
+  if [[ "$(systemctl show -p NeedDaemonReload "$svc" 2>/dev/null)" == *=yes ]]; then systemctl daemon-reload; return 0; fi
+  started="$(systemctl show -p ActiveEnterTimestamp "$svc" 2>/dev/null | cut -d= -f2-)"; [[ -n "$started" ]] || return 1
+  started="$(date -d "$started" +%s 2>/dev/null)" || return 1
+  for f in "$@"; do if [[ -e "$f" ]] && (( $(stat -c %Y "$f") > started )); then return 0; fi; done
+  return 1
+}
 [[ $EUID -eq 0 ]] || fail "Run with sudo: sudo $0 [config.json]"
 [[ -f "$CONFIG" ]] || fail "Config file not found: $CONFIG"
 [[ -r /etc/os-release ]] || fail "Cannot identify Linux distribution."
@@ -112,23 +132,25 @@ fi
 if [[ -n "$EXISTING" ]]; then
   log "Grafana at $EXISTING was installed by an earlier KubeForge run; reusing it."
   audit grafana_reused "$EXISTING"
+  skip package_install "grafana already installed at $EXISTING; repository and package left as they are"
 else
   log "Adding the Grafana package repository."
   case "$PKG" in
     apt-get)
       command -v gpg >/dev/null || pkg_install gnupg
-      pkg_install ca-certificates
+      # dpkg -s first: pkg_install runs apt-get update, which is not needed when it is present.
+      dpkg -s ca-certificates >/dev/null 2>&1 || pkg_install ca-certificates
       mkdir -p /etc/apt/keyrings
       TMP="$(mktemp -d)"
       curl -fsSL --retry 3 --max-time 60 -o "$TMP/grafana.key" https://apt.grafana.com/gpg.key || fail "Could not download https://apt.grafana.com/gpg.key. Check outbound HTTPS (cloud VMs in a private subnet need a NAT gateway)."
-      gpg --dearmor < "$TMP/grafana.key" > /etc/apt/keyrings/grafana.gpg
-      chmod 644 /etc/apt/keyrings/grafana.gpg
-      echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
+      # Keyring and source list are rewritten only when they differ (e.g. left by an earlier failed run).
+      gpg --dearmor < "$TMP/grafana.key" > "$TMP/grafana.gpg"
+      if put_file /etc/apt/keyrings/grafana.gpg 0644 < "$TMP/grafana.gpg"; then :; fi
+      if echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" | put_file /etc/apt/sources.list.d/grafana.list 0644; then :; fi
       ;;
     dnf|yum|tdnf|zypper)
       if [[ "$PKG" == zypper ]]; then REPO=/etc/zypp/repos.d/grafana.repo; else REPO=/etc/yum.repos.d/grafana.repo; fi
-      mkdir -p "$(dirname "$REPO")"
-      cat > "$REPO" <<'EOF'
+      REPO_TEXT="$(cat <<'EOF'
 [grafana]
 name=grafana
 baseurl=https://rpm.grafana.com
@@ -139,7 +161,9 @@ gpgkey=https://rpm.grafana.com/gpg.key
 sslverify=1
 sslcacert=/etc/pki/tls/certs/ca-bundle.crt
 EOF
-      [[ -f /etc/pki/tls/certs/ca-bundle.crt ]] || sed -i '/^sslcacert=/d' "$REPO"
+)"
+      [[ -f /etc/pki/tls/certs/ca-bundle.crt ]] || REPO_TEXT="$(sed '/^sslcacert=/d' <<<"$REPO_TEXT")"
+      if printf '%s\n' "$REPO_TEXT" | put_file "$REPO" 0644; then :; fi
       if [[ "$PKG" == zypper ]]; then rpm --import https://rpm.grafana.com/gpg.key; zypper --non-interactive --gpg-auto-import-keys refresh grafana; fi
       ;;
   esac
@@ -148,26 +172,27 @@ EOF
   pkg_install grafana || fail "Installing the grafana package failed; see $LOG."
   EXISTING="$(command -v grafana-server 2>/dev/null || command -v grafana 2>/dev/null || true)"
   [[ -n "$EXISTING" ]] || fail "The grafana package did not provide a grafana-server binary."
-  touch "$OWNED_MARKER"
+  [[ -f "$OWNED_MARKER" ]] || touch "$OWNED_MARKER"
   audit grafana_installed "$(dpkg-query -W -f='${Version}' grafana 2>/dev/null || rpm -q --qf '%{VERSION}' grafana 2>/dev/null || echo unknown)"
 fi
-touch "$OWNED_MARKER"
+# touch only when missing: rewriting its mtime on every run is a needless change.
+[[ -f "$OWNED_MARKER" ]] || touch "$OWNED_MARKER"
 systemctl cat "$SERVICE" >/dev/null 2>&1 || fail "The grafana package did not provide $SERVICE."
 
 if [[ "$REMOTE" == true ]]; then BIND="0.0.0.0"; else BIND="127.0.0.1"; fi
-mkdir -p "$DROPIN_DIR"
-cat > "$DROPIN" <<EOF
+# Track what changed so the service is restarted only when it has to pick something up.
+DROPIN_CHANGED=0; DS_CHANGED=0
+if put_file "$DROPIN" 0644 <<EOF; then DROPIN_CHANGED=1; fi
 # Managed by KubeForge (GrafanaInstallation.sh)
 [Service]
 Environment=GF_SERVER_HTTP_PORT=$PORT
 Environment=GF_SERVER_HTTP_ADDR=$BIND
 Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
 EOF
-audit systemd_dropin_written "$DROPIN;port=$PORT;bind=$BIND"
+if (( DROPIN_CHANGED )); then audit systemd_dropin_written "$DROPIN;port=$PORT;bind=$BIND"; else skip systemd_dropin "$DROPIN unchanged"; fi
 
 if [[ -n "$PROM_URL" ]]; then
-  mkdir -p "$(dirname "$DS_FILE")"
-  cat > "$DS_FILE" <<EOF
+  if put_file "$DS_FILE" 0640 <<EOF; then DS_CHANGED=1; fi
 # Managed by KubeForge (GrafanaInstallation.sh)
 apiVersion: 1
 datasources:
@@ -179,15 +204,26 @@ datasources:
     isDefault: true
     editable: true
 EOF
-  chown root:grafana "$DS_FILE" 2>/dev/null || true; chmod 640 "$DS_FILE"
-  audit datasource_provisioned "$PROM_URL"
+  if [[ "$(stat -c '%U:%G %a' "$DS_FILE")" != "root:grafana 640" ]]; then
+    chown root:grafana "$DS_FILE" 2>/dev/null || true; chmod 640 "$DS_FILE"
+  fi
+  if (( DS_CHANGED )); then audit datasource_provisioned "$PROM_URL"; else skip datasource "$DS_FILE unchanged"; fi
 elif [[ -f "$DS_FILE" ]]; then
-  rm -f -- "$DS_FILE"; audit datasource_removed "$DS_FILE"
+  rm -f -- "$DS_FILE"; audit datasource_removed "$DS_FILE"; DS_CHANGED=1
+else
+  skip datasource "no prometheus_url and no provisioned data source"
 fi
 
-systemctl daemon-reload
-systemctl enable "$SERVICE" >/dev/null 2>&1
-systemctl restart "$SERVICE"
+if (( DROPIN_CHANGED )); then systemctl daemon-reload; else skip daemon_reload "no unit change"; fi
+if systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then skip service_enable "$SERVICE enabled"; else systemctl enable "$SERVICE" >/dev/null 2>&1; fi
+# Grafana reads its drop-in environment and provisioning files only at start.
+if (( DROPIN_CHANGED || DS_CHANGED )) || stale_service "$SERVICE" "$DROPIN" "$DS_FILE" "$(dirname "$DS_FILE")"; then
+  systemctl restart "$SERVICE"; audit service_restarted "$SERVICE"
+elif ! systemctl is-active --quiet "$SERVICE"; then
+  systemctl start "$SERVICE"; audit service_started "$SERVICE"
+else
+  skip service_restart "$SERVICE running with unchanged drop-in and data source"
+fi
 ok=false
 for _ in $(seq 1 90); do
   body="$(curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/health" 2>/dev/null || true)"
@@ -214,6 +250,7 @@ api(){ # api <user:password> <method> <path> [json]
 if [[ "$(api "admin:$PASSWORD" GET /api/user)" == 200 ]]; then
   log "Admin password already set."
   audit admin_password_verified admin
+  skip admin_password "configured password already accepted"
 else
   BODY="$(jq -cn --arg new "$PASSWORD" '{oldPassword:"admin",newPassword:$new,confirmNew:$new}')"
   code="$(api admin:admin PUT /api/user/password "$BODY")"
@@ -225,9 +262,11 @@ unset PASSWORD BODY
 
 if [[ "$REMOTE" == true ]]; then
   if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1 || { firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; }
+    if firewall-cmd --query-port="$PORT/tcp" >/dev/null 2>&1; then skip firewall "firewalld:$PORT/tcp open"
+    else firewall-cmd --permanent --add-port="$PORT/tcp"; firewall-cmd --reload; audit firewall_rule_added "firewalld:$PORT/tcp"; fi
   elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep 'Status: active' >/dev/null; then
-    ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null || { ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; }
+    if ufw status | grep -E "^$PORT/tcp[[:space:]]" >/dev/null; then skip firewall "ufw:$PORT/tcp allowed"
+    else ufw allow "$PORT/tcp"; audit firewall_rule_added "ufw:$PORT/tcp"; fi
   else log "No supported active firewall detected; leaving firewall unchanged."; audit firewall_skipped "inactive or unsupported"; fi
 else audit firewall_skipped "remote_access=false"; fi
 log "Grafana ready at http://<vm>:$PORT/ ($SERVICE, bind $BIND). Sign in as admin."
