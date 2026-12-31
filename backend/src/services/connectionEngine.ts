@@ -25,7 +25,7 @@ function connectionHint(message: string, vm: any): string {
       : 'SSH rejected the login. AWS uses key-pair login with ubuntu (Ubuntu), ec2-user (Amazon Linux/RHEL) or admin (Debian); Azure uses the admin user you chose, often azureuser. Store the .pem key in Vault as an SSH key.';
   }
   if (/self[- ]signed|certificate|unable to verify|cert/.test(m)) {
-    return 'The WinRM HTTPS certificate is not trusted. Pin its SHA-256 fingerprint on the host, or turn off TLS verification for this lab host only.';
+    return 'The WinRM HTTPS certificate is not trusted. Use a certificate from a trusted CA, or turn off TLS verification for this lab host only.';
   }
   return '';
 }

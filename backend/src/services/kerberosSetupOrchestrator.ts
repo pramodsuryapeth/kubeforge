@@ -2,6 +2,7 @@ import kerberos from '../install/kerberos.ts';
 import installer from '../install/installer.ts';
 import drivers from '../install/drivers.ts';
 import harness from './repairHarness.ts';
+import rebootWaiter from './rebootWaiter.ts';
 const WORKER_TIMEOUT_MS = 5 * 60 * 1000;
 const POLL_MS = 4000;
 const sleep = (ms: any) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -51,6 +52,27 @@ function recordFixEntries(project: any, emit: any, host: any, entries: any) {
   }
 }
 
+/** Runs the DC script and, when promotion restarts the DC, waits for it and continues without the user. */
+function runDc(project: any, dc: any, emit: any) {
+  return rebootWaiter.runDcThroughReboots(dc, () => kerberos.runDc(project, (event: any) => {
+    if (event.type === 'log') log(emit, dc.name, event.line, event.line);
+    else if (event.type === 'step') log(emit, dc.name, '[step]', event.message);
+    else if (event.type === 'status') setStatus(project, emit, event.state);
+  }), {
+    onWaiting: async (message) => {
+      setStatus(project, emit, 'Awaiting Reboot');
+      log(emit, dc.name, '[REBOOT]', message);
+      await project.save();
+    },
+    onUpdate: (message) => log(emit, dc.name, '[REBOOT]', message),
+    onResume: async (message) => {
+      setStatus(project, emit, 'Setting Up');
+      log(emit, dc.name, '[REBOOT]', message);
+      await project.save();
+    },
+  });
+}
+
 /** Uses the shared harness for the Windows DC script, which previously had no AI repair path at all. */
 async function repairDcFailure(project: any, dc: any, initialResult: any, emit: any) {
   const initial = dcFailure(dc, initialResult);
@@ -69,7 +91,7 @@ async function repairDcFailure(project: any, dc: any, initialResult: any, emit: 
       return entries;
     },
     verify: async () => {
-      const rerun = await kerberos.runDc(project, emit);
+      const rerun = await runDc(project, dc, emit);
       if (dcComplete(rerun)) return { success: true };
       if (rerun.state === 'waiting_for_reboot') {
         return { success: false, terminal: true, message: rerun.message };
@@ -170,11 +192,7 @@ async function runSetup(project: any, emit: any) {
 
   log(emit, host, '[KERBEROS]', `${session.workers.length} worker(s) prepared; running the domain controller script`);
 
-  const dcResult = await kerberos.runDc(project, (event: any) => {
-    if (event.type === 'log') log(emit, host, event.line, event.line);
-    else if (event.type === 'step') log(emit, host, '[step]', event.message);
-    else if (event.type === 'status') setStatus(project, emit, event.state);
-  });
+  const dcResult = await runDc(project, dc, emit);
 
   if (dcResult.state === 'waiting_for_reboot') {
     setStatus(project, emit, 'Awaiting Reboot');

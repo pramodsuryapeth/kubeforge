@@ -141,7 +141,7 @@ async function runDc(project: any, emit: any) {
       outcome = await win.execute(r, dcVm, id, entry, built, 'unused', emit, (l: any) => String(l).split(tokenFor(project.id)).join('****'), { KF_DC_TOKEN: tokenFor(project.id) });
     } catch (err) {
       // promotion to a domain controller reboots the machine mid-run; the status file written before that says so
-      const msg = 'The DC stopped responding (usually the reboot after promotion). Wait for it to come back, then run the DC script again.';
+      const msg = 'The DC stopped responding (usually the reboot after promotion).';
       await setDc(project, 'waiting_for_reboot', msg);
       emit({ type: 'status', state: 'waiting_for_reboot', message: msg });
       return { state: 'waiting_for_reboot', message: msg, detail: err.message, status: {} };
@@ -154,7 +154,7 @@ async function runDc(project: any, emit: any) {
     const message = status.message || (outcome.code === 0 ? 'DC script finished' : `DC script exited with code ${outcome.code}`);
     await setDc(project, state, message);
     emit({ type: 'status', state, message });
-    if (state === 'waiting_for_reboot') emit({ type: 'step', message: 'The DC is rebooting to finish promotion. Wait for it to come back, then run the DC script again.' });
+    if (state === 'waiting_for_reboot') emit({ type: 'step', message: 'The DC is rebooting to finish promotion.' });
     // The harness needs the real error text, not just the friendly status.
     // Tokens are masked exactly as they are in streamed logs.
     const redact = (text: any) => String(text || '').split(tokenFor(project.id)).join('****');
